@@ -19,6 +19,30 @@ public class VoiceTests
     static string Row(string vt, string file, string text, string sex = "female") =>
         $"{vt}\t{file}\t{text}\t\t\t{sex}\tData\\Sound\\Voice\\MyMod.esm\\{vt}\\{file}.wem\t000800:MyMod.esm\t1\r\n";
 
+    /// <summary>A plugin made of a TES4 header only (HEDR, the MAST fields, DATA after each), as a builder writes it.</summary>
+    static byte[] Tes4(params string[] masters)
+    {
+        var body = new MemoryStream();
+        void Sub(string type, byte[] data)
+        {
+            body.Write(System.Text.Encoding.ASCII.GetBytes(type));
+            body.Write(BitConverter.GetBytes((ushort)data.Length));
+            body.Write(data);
+        }
+        Sub("HEDR", new byte[12]);
+        foreach (var m in masters)
+        {
+            Sub("MAST", System.Text.Encoding.UTF8.GetBytes(m + "\0"));
+            Sub("DATA", new byte[8]);
+        }
+        var rec = new MemoryStream();
+        rec.Write(System.Text.Encoding.ASCII.GetBytes("TES4"));
+        rec.Write(BitConverter.GetBytes((uint)body.Length));
+        rec.Write(new byte[16]);
+        rec.Write(body.ToArray());
+        return rec.ToArray();
+    }
+
     /// <summary>A made-up mod with a built plugin in dist, a fake game with the Creation Kit's voice tools, a fake
     /// Wwise (WWISEROOT) and sf-mod-check on PATH. The fake programs write what the real ones would.</summary>
     sealed class Rig : IDisposable
@@ -58,6 +82,41 @@ public class VoiceTests
         static List<string> Split(string args) =>
             Regex.Matches(args, "\"([^\"]*)\"|(\\S+)").Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).ToList();
 
+        /// <summary>The voice-lines list of another plugin (a replaced master), by file name.</summary>
+        public Dictionary<string, string> PluginTsv { get; } = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Made-up archives: full path to (name inside, lower case with /) to content.</summary>
+        public Dictionary<string, Dictionary<string, string>> Archives { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public List<string> Listed { get; } = new();
+
+        /// <summary>A made-up .ba2 at the relative path holding the files (name, content).</summary>
+        public string Archive(string relative, params (string Name, string Content)[] files)
+        {
+            var full = T.File(relative, "made-up ba2");
+            Archives[full] = files.ToDictionary(f => f.Name.ToLowerInvariant(), f => f.Content);
+            return full;
+        }
+
+        /// <summary>Makes dist\MyMod.esm a real plugin header with these masters.</summary>
+        public void Masters(params string[] masters) => File.WriteAllBytes(Mod("dist", "MyMod.esm"), Tes4(masters));
+
+        ProcessResult Ba2(List<string> a)
+        {
+            Listed.Add(a[2]);
+            if (!Archives.TryGetValue(a[2], out var files)) return new ProcessResult(2, "RESULT: CANNOT READ (not an archive)");
+            if (a[1] == "list")
+            {
+                var prefix = a[3].TrimEnd('*').Replace('\\', '/').ToLowerInvariant();
+                var hits = files.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList();
+                return hits.Count == 0 ? new ProcessResult(1, "RESULT: NOT FOUND")
+                    : new ProcessResult(0, string.Join("\n", hits.Select(h => $"         1,234  stored   {h}")));
+            }
+            Assert.Equal("extract", a[1]);
+            var to = Path.Combine(a[a.IndexOf("--out") + 1], a[3].Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.WriteAllText(to, files[a[3]]);
+            return new ProcessResult(0, "RESULT: OK (wrote 1 of 1 files)");
+        }
+
         ProcessResult Exec(string exe, string args, string workDir)
         {
             var a = Split(args);
@@ -65,9 +124,10 @@ public class VoiceTests
             {
                 case "sf-mod-check":
                     if (CheckerExit != 0) return new ProcessResult(CheckerExit, "RESULT: CANNOT CHECK (a missing master)");
+                    if (a[0] == "ba2") return Ba2(a);
                     Assert.Equal("voice-lines", a[0]);
                     Assert.Contains("--utf8", a);
-                    File.WriteAllText(a[a.IndexOf("--out") + 1], Tsv);
+                    File.WriteAllText(a[a.IndexOf("--out") + 1], PluginTsv.TryGetValue(Path.GetFileName(a[1]), out var other) ? other : Tsv);
                     return new ProcessResult(0, "RESULT: 2 rows");
                 case "WwiseConsole":
                     Assert.Equal("convert-external-source", a[0]);
@@ -372,5 +432,282 @@ public class VoiceTests
         Assert.Equal(0, App.Run(new[] { "validate", r.Sfmod }, r.Env, sw));
         Assert.Contains("voice:    WAVs from", sw.ToString());
         Assert.Contains("2 line WAV(s)", sw.ToString());
+    }
+
+    // ---- 0.7.0: lines another plugin owns (reuse and replace) and one source per path ----
+
+    const string ReuseJson = """
+        {
+          "plugin": "MyMod.esm",
+          "version": "0.1.0",
+          "builder": { "prebuilt": "Original/MyMod.esm" },
+          "voice": { "source": "Voice", "reuse": [ { "from": "HelperCrew.esm" } ] }
+        }
+        """;
+
+    static (string, string) Voiced(string plugin, string vt, string file, string ext, string content) =>
+        ($"sound/voice/{plugin.ToLowerInvariant()}/{vt}/{file.ToLowerInvariant()}{ext}", content);
+
+    [Fact]
+    public void ReuseCopiesTheRecordingWithTheSameNumberFromAMastersArchive()
+    {
+        using var r = new Rig(ReuseJson);
+        r.Tsv += Row("npcfmyvoice", "0001A2B5", "An old line, said again.");
+        var masters = r.T.Dir("masters");
+        r.Archive(Path.Combine("masters", "HelperCrew - Main.ba2"),
+            Voiced("HelperCrew.esm", "npcfmyvoice", "0001A2B5", ".wem", "her recording"), Voiced("HelperCrew.esm", "npcfmyvoice", "0001A2B5", ".ffxanim", "her lips"));
+        Assert.Equal(0, r.Run(out var o, "--masters-dir", masters));
+        Assert.DoesNotContain("stay silent", o);
+        Assert.Contains("1 reused", o);
+        Assert.Contains("RESULT: OK, 3 voice line(s)", o);
+        Assert.Equal("her recording", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B5.wem")));
+        Assert.Equal("her lips", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B5.ffxanim")));
+        // only the two lines with WAVs went through Wwise
+        Assert.Equal(2, Regex.Matches(r.WwiseSources.Single(), "<Source ").Count);
+        // a rerun copies it again and keeps it; pack puts all six files in Main
+        Assert.Equal(0, r.Run(out o, "--masters-dir", masters));
+        Assert.True(File.Exists(r.Data("npcfmyvoice", "0001A2B5.wem")));
+        var sw = new StringWriter();
+        Assert.Equal(0, App.Run(new[] { "pack", r.Sfmod, "--game", r.Game }, r.Env, sw));
+        Assert.Contains("staged   6 voice and lip file(s)", sw.ToString());
+    }
+
+    [Fact]
+    public void ReuseLooksInSourcesFirstThenLooseThenThePatchArchiveAndSkipsOtherLanguagesAndTextures()
+    {
+        using var r = new Rig(ReuseJson.Replace("{ \"from\": \"HelperCrew.esm\" }", "{ \"from\": \"HelperCrew.esm\", \"sources\": [\"../extra\"] }"));
+        r.Tsv = Header + Row("npcfmyvoice", "00000001", "One.") + Row("npcfmyvoice", "00000002", "Two.") + Row("npcfmyvoice", "00000003", "Three.") + Row("npcfmyvoice", "00000004", "Four.");
+        r.Wav("npcfmyvoice", "0001A2B3", "x");   // the default WAVs now match no line
+        // 1: in the entry's own source folder (loose) and in Data: the source wins
+        r.T.File(Path.Combine("extra", "Sound", "Voice", "HelperCrew.esm", "npcfmyvoice", "00000001.wem"), "from sources");
+        r.T.File(Path.Combine("game", "Data", "Sound", "Voice", "HelperCrew.esm", "npcfmyvoice", "00000001.wem"), "from data, loose");
+        // 2: loose in Data wins over Data's archives
+        r.T.File(Path.Combine("game", "Data", "Sound", "Voice", "HelperCrew.esm", "npcfmyvoice", "00000002.wem"), "loose two");
+        // 3: in both voice archives: the Patch archive wins; its lip file is only in Voices01
+        r.Archive(Path.Combine("game", "Data", "HelperCrew - Voices01.ba2"),
+            Voiced("HelperCrew.esm", "npcfmyvoice", "00000002", ".wem", "archived two"),
+            Voiced("HelperCrew.esm", "npcfmyvoice", "00000003", ".wem", "old three"), Voiced("HelperCrew.esm", "npcfmyvoice", "00000003", ".ffxanim", "lips three"));
+        r.Archive(Path.Combine("game", "Data", "HelperCrew - VoicesPatch.ba2"), Voiced("HelperCrew.esm", "npcfmyvoice", "00000003", ".wem", "patched three"));
+        // 4: only in another language's archive: not used
+        var german = r.Archive(Path.Combine("game", "Data", "HelperCrew - Voices_de.ba2"), Voiced("HelperCrew.esm", "npcfmyvoice", "00000004", ".wem", "vier"));
+        var textures = r.Archive(Path.Combine("game", "Data", "HelperCrew - Textures.ba2"));
+        Assert.Equal(0, r.Run(out var o));
+        Assert.Equal("from sources", File.ReadAllText(r.Data("npcfmyvoice", "00000001.wem")));
+        Assert.Equal("loose two", File.ReadAllText(r.Data("npcfmyvoice", "00000002.wem")));
+        Assert.Equal("patched three", File.ReadAllText(r.Data("npcfmyvoice", "00000003.wem")));
+        Assert.Equal("lips three", File.ReadAllText(r.Data("npcfmyvoice", "00000003.ffxanim")));
+        Assert.False(File.Exists(r.Data("npcfmyvoice", "00000004.wem")));
+        Assert.DoesNotContain(german, r.Listed);
+        Assert.DoesNotContain(textures, r.Listed);
+        // line 4 has nothing anywhere: silent, as a line with no WAV; lines 1 and 2 have no lip file: a warning
+        Assert.Contains("1 line(s) have no WAV", o);
+        Assert.Contains("npcfmyvoice\\00000004", o);
+        Assert.Contains("WARNING  2 reused line(s) have no lip file", o);
+        Assert.Equal(0, r.Ran("WwiseConsole"));
+    }
+
+    [Fact]
+    public void TheFirstReusePluginThatHasTheFileWinsAndAWavWinsOverReuse()
+    {
+        using var r = new Rig(ReuseJson.Replace("{ \"from\": \"HelperCrew.esm\" }", "{ \"from\": \"HelperCrew.esm\" }, { \"from\": \"Starfield.esm\" }"));
+        r.Tsv += Row("npcfmyvoice", "0001A2B5", "Five.") + Row("npcfmyvoice", "0001A2B6", "Six.");
+        r.Archive(Path.Combine("game", "Data", "HelperCrew - Main.ba2"),
+            Voiced("HelperCrew.esm", "npcfmyvoice", "0001A2B5", ".wem", "helper five"), Voiced("HelperCrew.esm", "npcfmyvoice", "0001A2B3", ".wem", "helper three"));
+        r.Archive(Path.Combine("game", "Data", "Starfield - Voices01.ba2"),
+            Voiced("Starfield.esm", "npcfmyvoice", "0001A2B5", ".wem", "vanilla five"), Voiced("Starfield.esm", "npcfmyvoice", "0001A2B6", ".wem", "vanilla six"));
+        Assert.Equal(0, r.Run(out var o));
+        Assert.Equal("helper five", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B5.wem")));
+        Assert.Equal("vanilla six", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B6.wem")));
+        Assert.Equal("wem of wav one", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B3.wem")));
+        Assert.Contains("2 reused", o);
+    }
+
+    [Fact]
+    public void AReuseOnlySectionNeedsNoWavFolder()
+    {
+        using var r = new Rig(ReuseJson.Replace("\"source\": \"Voice\", ", ""));
+        r.Tsv = Header + Row("npcfmyvoice", "00000009", "Nine.");
+        r.Archive(Path.Combine("game", "Data", "HelperCrew - Main.ba2"), Voiced("HelperCrew.esm", "npcfmyvoice", "00000009", ".wem", "nine"), Voiced("HelperCrew.esm", "npcfmyvoice", "00000009", ".ffxanim", "lips"));
+        Assert.Equal(0, r.Run(out var o));
+        Assert.Contains("RESULT: OK, 1 voice line(s)", o);
+        Assert.Equal("nine", File.ReadAllText(r.Data("npcfmyvoice", "00000009.wem")));
+        var sw = new StringWriter();
+        Assert.Equal(0, App.Run(new[] { "validate", r.Sfmod }, r.Env, sw));
+        Assert.Contains("voice:    no WAVs (reuse only)", sw.ToString());
+        Assert.Contains("reuse: lines with no WAV take HelperCrew.esm's recording", sw.ToString());
+    }
+
+    [Fact]
+    public void AnArchiveTheCheckerCantReadStopsTheStep()
+    {
+        using var r = new Rig(ReuseJson);
+        r.Tsv += Row("npcfmyvoice", "0001A2B5", "Five.");
+        r.T.File(Path.Combine("game", "Data", "HelperCrew - Main.ba2"), "damaged");   // not in the made-up archives: the checker can't read it
+        Assert.Equal(2, r.Run(out var o));
+        Assert.Contains("RESULT: CANNOT MAKE VOICE (sf-mod-check ba2 list couldn't read", o);
+    }
+
+    const string ReplaceJson = """
+        {
+          "plugin": "MyMod.esm",
+          "version": "0.1.0",
+          "builder": { "prebuilt": "Original/MyMod.esm" },
+          "voice": { "source": "Voice", "replace": [ "HelperCrew.esm" ] }
+        }
+        """;
+
+    [Fact]
+    public void ReplaceMakesNewFilesAtTheMastersPathsWithTheMastersText()
+    {
+        using var r = new Rig(ReplaceJson);
+        r.Masters("Starfield.esm", "HelperCrew.esm");
+        var masters = r.T.Dir("masters");
+        r.T.File(Path.Combine("masters", "HelperCrew.esm"), "made-up master");
+        // the master has a line with the same voice type and number as one of mine
+        r.PluginTsv["HelperCrew.esm"] = Header + Row("npcfmyvoice", "0001A2B3", "Her words.") + Row("npcfmyvoice", "00000077", "Not replaced.");
+        r.T.File(Path.Combine("mod", "Voice", "Sound", "Voice", "HelperCrew.esm", "npcfmyvoice", "0001A2B3.wav"), "new take of hers");
+        r.T.File(Path.Combine("mod", "Voice", "Sound", "Voice", "HelperCrew.esm", "npcfmyvoice", "000000FF.wav"), "no such line");
+        Assert.Equal(0, r.Run(out var o, "--masters-dir", masters));
+        Assert.Contains("replace  HelperCrew.esm: 1 line(s) with a new recording (1 to make, 0 unchanged)", o);
+        Assert.Contains("WARNING  1 WAV(s) in", o);
+        Assert.Contains("match no line of HelperCrew.esm", o);
+        var theirs = r.Mod(".build", "voice", "data", "Sound", "Voice", "HelperCrew.esm", "npcfmyvoice", "0001A2B3");
+        Assert.Equal("wem of new take of hers", File.ReadAllText(theirs + ".wem"));
+        Assert.True(File.Exists(theirs + ".ffxanim"));
+        Assert.Equal("wem of wav one", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B3.wem")));
+        // one Wwise run per plugin folder, and LipGenerator got the master's words
+        Assert.Equal(2, r.Ran("WwiseConsole"));
+        Assert.Contains(r.LipArgs, a => a.Contains("Her words."));
+        Assert.Contains("RESULT: OK, 3 voice line(s)", o);
+        // nothing changed: a rerun makes nothing and keeps both
+        r.Env.Execs.Clear();
+        Assert.Equal(0, r.Run(out o, "--masters-dir", masters));
+        Assert.Contains("0 to make, 1 unchanged", o);
+        Assert.Equal(0, r.Ran("WwiseConsole"));
+        Assert.True(File.Exists(theirs + ".wem"));
+    }
+
+    [Fact]
+    public void ReplacingAPluginThatIsntAMasterIsRefused()
+    {
+        using var r = new Rig(ReplaceJson);
+        r.Masters("Starfield.esm");
+        r.T.File(Path.Combine("mod", "Voice", "Sound", "Voice", "HelperCrew.esm", "npcfmyvoice", "0001A2B3.wav"), "new take");
+        Assert.Equal(2, r.Run(out var o));
+        Assert.Contains("HelperCrew.esm is in voice.replace, but it isn't a master of MyMod.esm", o);
+        Assert.Equal(0, r.Ran("WwiseConsole"));
+    }
+
+    [Fact]
+    public void WavsForAPluginThatIsntMineOrReplacedAreAWarning()
+    {
+        using var r = new Rig();
+        r.T.File(Path.Combine("mod", "Voice", "Sound", "Voice", "OtherMod.esm", "npcfmyvoice", "0001A2B3.wav"), "a stray take");
+        Assert.Equal(0, r.Run(out var o));
+        Assert.Contains("OtherMod.esm holds WAVs for a plugin that is neither MyMod.esm nor in voice.replace", o);
+    }
+
+    [Fact]
+    public void ReadMastersReadsTheMastFields()
+    {
+        using var t = new TempDir();
+        var plugin = t.File("Some.esm");
+        File.WriteAllBytes(plugin, Tes4("Starfield.esm", "HelperCrew.esm"));
+        Assert.Equal(new[] { "Starfield.esm", "HelperCrew.esm" }, Voice.ReadMasters(plugin, out _));
+        File.WriteAllText(plugin, "not a plugin");
+        Assert.Null(Voice.ReadMasters(plugin, out var why));
+        Assert.Contains("TES4", why);
+    }
+
+    // Row 16: a .wem an archives source folder ships counts as shipped, and a WAV for a shipped line is refused
+    const string ArchivesJson = """
+        {
+          "plugin": "MyMod.esm",
+          "version": "0.1.0",
+          "builder": { "prebuilt": "Original/MyMod.esm" },
+          "archives": [ { "suffix": "Voices", "source": "Voices", "compression": "none" } ],
+          "voice": { "source": "Voice" }
+        }
+        """;
+
+    [Fact]
+    public void ALineAnArchivesSourceShipsNeedsNoWav()
+    {
+        using var r = new Rig(ArchivesJson);
+        r.T.File(Path.Combine("mod", "Voices", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B5.wem"), "an old recording");
+        r.Tsv += Row("npcfmyvoice", "0001A2B5", "Recorded long ago.");
+        Assert.Equal(0, r.Run(out var o));
+        Assert.DoesNotContain("have no WAV", o);
+        Assert.Contains("1 already in an archives source", o);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWavForALineThatIsAlreadyShippedIsRefusedBeforeWwise(bool archives)
+    {
+        using var r = new Rig(archives ? ArchivesJson : Json.Replace("\"voice\"", "\"assets\": { \"source\": \"Assets\" }, \"voice\""));
+        r.T.File(Path.Combine("mod", archives ? "Voices" : "Assets", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B3.wem"), "an old recording");
+        Assert.Equal(2, r.Run(out var o));
+        Assert.Contains("RESULT: CANNOT MAKE VOICE (1 line(s) would have two sound files", o);
+        Assert.Contains(archives ? "the archives source for \"MyMod - Voices.ba2\"" : "assets.source", o);
+        Assert.Equal(0, r.Ran("WwiseConsole"));
+    }
+
+    [Fact]
+    public void PackRefusesAVoiceFileThatAnArchivesSourceAlsoHas()
+    {
+        using var r = new Rig(ArchivesJson);
+        r.T.File(Path.Combine("mod", "Voices", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B5.wem"), "another line");
+        Assert.Equal(0, r.Run(out _));
+        // a step after voice puts the same file in the archives source
+        r.T.File(Path.Combine("mod", "Voices", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B3.wem"), "a second copy");
+        var sw = new StringWriter();
+        Assert.Equal(2, App.Run(new[] { "pack", r.Sfmod, "--game", r.Game }, r.Env, sw));
+        Assert.Contains("the voice step also made", sw.ToString());
+    }
+
+    [Theory]
+    [InlineData("\"reuse\": [ { \"from\": \"Helper\" } ]", "isn't a plugin file name")]
+    [InlineData("\"reuse\": [ { \"from\": \"Data/Helper.esm\" } ]", "isn't a plugin file name")]
+    [InlineData("\"reuse\": [ { \"from\": \"MyMod.esm\" } ]", "is this mod's own plugin")]
+    [InlineData("\"reuse\": [ { \"from\": \"A.esm\" }, { \"from\": \"a.esm\" } ]", "in the reuse list twice")]
+    [InlineData("\"reuse\": [ { \"from\": \"A.esm\", \"sources\": [\"NoSuchFolder\"] } ]", "isn't there")]
+    [InlineData("\"reuse\": [ { \"from\": \"A.esm\", \"sources\": [\"Original/MyMod.esm\"] } ]", "not a .ba2 archive")]
+    [InlineData("\"reuse\": [ { \"from\": \"A.esm\", \"sources\": [\"dist\"] } ]", "is, holds or is inside dist")]
+    [InlineData("\"reuse\": [ { \"from\": \"A.esm\", \"sources\": [\".build\"] } ]", "is, holds or is inside")]
+    [InlineData("\"reuse\": [ { \"from\": \"A.esm\", \"extra\": 1 } ]", "extra")]
+    [InlineData("\"reuse\": { \"from\": \"A.esm\" }", "not a list")]
+    [InlineData("\"replace\": [ \"MyMod.esm\" ]", "is this mod's own plugin")]
+    [InlineData("\"replace\": [ \"A.esm\", \"A.esm\" ]", "in the replace list twice")]
+    [InlineData("\"replace\": [ \"A.txt\" ]", "isn't a plugin file name")]
+    public void BadReuseAndReplaceEntriesAreProblems(string field, string expected)
+    {
+        using var t = new TempDir();
+        t.File(Path.Combine("Original", "MyMod.esm"));
+        t.File(Path.Combine("dist", "MyMod.esm"));
+        t.Dir(Path.Combine(".build", "voice"));
+        t.File(Path.Combine("Voice", "npcfa", "00000001.wav"));
+        var problems = new List<ProjectProblem>();
+        Assert.Null(SfModProject.Load(t.File("sfmod.json", Json.Replace("\"source\": \"Voice\"", "\"source\": \"Voice\", " + field)), problems));
+        Assert.Contains(problems, x => !x.IsWarning && (x.Problem + x.Field).Contains(expected));
+    }
+
+    [Fact]
+    public void ReplaceWithNoWavFolderIsAProblemButReuseAloneIsFine()
+    {
+        using var t = new TempDir();
+        t.File(Path.Combine("Original", "MyMod.esm"));
+        var problems = new List<ProjectProblem>();
+        Assert.Null(SfModProject.Load(t.File("sfmod.json", Json.Replace("\"source\": \"Voice\"", "\"reuse\": [ { \"from\": \"A.esm\" } ], \"replace\": [ \"A.esm\" ]")), problems));
+        Assert.Contains(problems, x => x.Field == "voice.replace" && x.Problem.Contains("voice.source isn't given"));
+        problems.Clear();
+        Assert.Null(SfModProject.Load(t.File("sfmod.json", Json.Replace("\"source\": \"Voice\"", "\"source\": null, \"reuse\": [ { \"from\": \"A.esm\" } ], \"replace\": [ \"A.esm\" ]")), problems));
+        Assert.Contains(problems, x => x.Field == "voice.replace" && x.Problem.Contains("voice.source isn't given"));
+        problems.Clear();
+        var p = SfModProject.Load(t.File("sfmod.json", Json.Replace("\"source\": \"Voice\"", "\"reuse\": [ { \"from\": \"Starfield.esm\" } ]")), problems);
+        Assert.NotNull(p);
+        Assert.Null(p!.Voice!.Source);
+        Assert.Equal("Starfield.esm", p.Voice.Reuse.Single().From);
     }
 }

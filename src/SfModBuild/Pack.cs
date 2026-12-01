@@ -174,8 +174,9 @@ internal static class Pack
         keep.AddRange(project.Archives.Where(a => a.Source != null).Select(a => a.Source!));
         if (project.Voice != null)
         {
-            keep.Add(project.Voice.Source);
+            if (project.Voice.Source != null) keep.Add(project.Voice.Source);
             keep.Add(project.Voice.Out);
+            foreach (var r in project.Voice.Reuse) keep.AddRange(r.Sources.Where(Directory.Exists));
         }
         return keep;
     }
@@ -391,6 +392,8 @@ internal static class Pack
     static string? ExtraProblem(SfModProject project, string? gameFolder)
     {
         var game = gameFolder == null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(gameFolder));
+        var voiceMade = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in project.Voice?.Files ?? Array.Empty<SfModProject.AssetFile>()) voiceMade.TryAdd(f.Relative, f.Full);
         foreach (var a in project.Archives)
         {
             var what = $"the archives entry for \"{a.Name}\"";
@@ -423,6 +426,10 @@ internal static class Pack
                         return $"{what}: {f.FullName} is at the top of {src}, where the game never looks inside an archive. Fix: put it in the Data folder it belongs to (Sound\\, Meshes\\ and so on), or move it out";
                     if (SfModProject.RefusedAssetExtensions.Contains(f.Extension, StringComparer.OrdinalIgnoreCase))
                         return $"{what}: {f.FullName} is a {f.Extension} file, which never goes inside an archive. Fix: move it out of {src}";
+                    // a voice or lip file the voice step also made would ship in two archives (the voice step refuses
+                    // this before Wwise runs; checked again here)
+                    if (voiceMade.TryGetValue(rel, out var made))
+                        return $"{what}: {f.FullName} would be {rel} in {a.Name}, and the voice step also made {made} for Main, so the line would have two sound files. Fix: remove the WAV (or the reuse or replace entry) for it, or remove the file from {src}, so the line has one source";
                     count++;
                 }
             }

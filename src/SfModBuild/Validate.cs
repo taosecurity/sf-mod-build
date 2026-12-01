@@ -64,7 +64,16 @@ internal static class Validate
         }
         if (p.Voice != null)
         {
-            o.WriteLine($"voice:    WAVs from {Voice.WavRoot(p.Voice.Source, p.Plugin)}: {Voice.IndexWavs(Voice.WavRoot(p.Voice.Source, p.Plugin)).Count} line WAV(s); made files in {p.Voice.Data}: {p.Voice.Files.Count} (packed into Main, uncompressed)");
+            o.WriteLine((p.Voice.Source != null ? $"voice:    WAVs from {Voice.WavRoot(p.Voice.Source, p.Plugin)}: {Voice.IndexWavs(Voice.WavRoot(p.Voice.Source, p.Plugin)).Count} line WAV(s)" : "voice:    no WAVs (reuse only)")
+                + $"; made files in {p.Voice.Data}: {p.Voice.Files.Count} (packed into Main, uncompressed)");
+            foreach (var r in p.Voice.Reuse)
+                o.WriteLine($"          reuse: lines with no WAV take {r.From}'s recording of the same voice type and number, from "
+                    + string.Join(", ", r.Sources.Append("--masters-dir").Append("the game's Data")));
+            foreach (var m in p.Voice.Replace)
+            {
+                var root = p.Voice.Source != null ? Voice.ReplaceRoot(p.Voice.Source, m) : null;
+                o.WriteLine($"          replace: {m}'s lines get new recordings from " + (root != null ? $"{root}: {Voice.IndexWavs(root).Count} WAV(s)" : $"{p.Voice.Source}\\Sound\\Voice\\{m} (not there yet)"));
+            }
             o.WriteLine($"          Wwise project {p.Voice.WwiseProject ?? "a copy of the Creation Kit's Tools\\wwise\\Starfield"}, conversion \"{p.Voice.Conversion}\"" +
                 (p.Voice.Faces.Count > 0 ? $"; faces {string.Join(", ", p.Voice.Faces.Select(f => $"{f.Key} {f.Value}"))}" : ""));
         }

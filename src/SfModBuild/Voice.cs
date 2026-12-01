@@ -11,6 +11,17 @@
 //   5. Both go into voice.out\data\Sound\Voice\<plugin>\<voice type>\, which pack puts in "<plugin> - Main.ba2"
 //      (uncompressed). Files there that no current line with a WAV has are deleted, so the WAVs must stay.
 //      A line with no text gets its .wem but no lip file (LipGenerator needs the words).
+// Lines another plugin owns (0.7.0):
+//   - voice.reuse: a line of mine with no WAV (and no shipped .wem) takes the recording with the same voice type and
+//     number from the first listed plugin that has one, copied as it is: the .wem, and the .ffxanim when there is one
+//     (a WARNING when not). Looked for in the entry's sources, each --masters-dir folder and the game's Data: loose
+//     files first, then "<plugin> - *.ba2" (read with sf-mod-check ba2 list and extract) in reverse name order. A line
+//     found nowhere stays silent, with the WARNING above.
+//   - voice.replace: WAVs under voice.source\Sound\Voice\<master>\<voice type>\ give a master's lines new recordings
+//     at the master's own paths, made like my own lines with the master's text (from voice-lines on the master). The
+//     master must be one of my plugin's masters, so my archive loads after its own.
+//   - One source per path: a WAV for a line assets.source or an archives source folder already ships is refused
+//     before Wwise runs, and such a line needs no WAV.
 // A line whose WAV, text and face set haven't changed since the last run is skipped (voice.out\cache.json), so a
 // rerun needs no Wwise when nothing changed. Wwise is never shipped or bundled: the voice step uses the modder's own
 // install, found by --wwise, WWISEROOT, or the Audiokinetic folder on each drive.
@@ -28,6 +39,8 @@ internal static class Voice
         "  makes the .wem voice files and .ffxanim lip files of the plugin's new lines from the WAVs in voice.source:\n" +
         "  sf-mod-check voice-lines (0.21.0 or later) lists the lines, your own Wwise 2021.1 converts the WAVs, and the\n" +
         "  Creation Kit's LipGenerator and ffxc make the lip files; they go into voice.out\\data, which pack puts in Main.\n" +
+        "  voice.reuse copies another plugin's recording (same voice type and number) for a line with no WAV;\n" +
+        "  voice.replace makes new recordings for a master's lines from WAVs in voice.source\\Sound\\Voice\\<master>.\n" +
         "  --wwise: the Wwise folder (such as C:\\Audiokinetic\\Wwise2021.1.14.8108) or its WwiseConsole.exe\n" +
         "  (default: WWISEROOT, then the Audiokinetic folder on each drive); unchanged lines are skipped";
 
@@ -80,35 +93,120 @@ internal static class Voice
         if (checker == null) return ExitCodes.BadInput;
 
         // 1. the list of lines
-        var lines = ListLines(project, voice, env, stdout, checker, plugin, Path.Combine(game.Folder, "Data"), masters);
+        var data = Path.Combine(game.Folder, "Data");
+        var lines = ListLines(project, env, stdout, checker, plugin, project.Plugin, Path.Combine(voice.Out, "lines.tsv"), data, masters);
         if (lines == null) return ExitCodes.BadInput;
+        string Rel(string owner, Line l, string ext) => Path.Combine("Sound", "Voice", owner, l.VoiceType, l.File + ext);
 
-        // 2. the WAVs
-        var wavRoot = WavRoot(voice.Source, project.Plugin);
-        var wavs = IndexWavs(wavRoot);
-        var inAssets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var f in project.Assets?.General ?? Array.Empty<SfModProject.AssetFile>())
-            inAssets.Add(f.Relative);
-        string Rel(Line l, string ext) => Path.Combine("Sound", "Voice", project.Plugin, l.VoiceType, l.File + ext);
+        // what assets.source and the archives source folders already ship: such a line needs no WAV, and one with a
+        // WAV (or a replace WAV) would put its path in two places
+        var shipped = Shipped(project, stdout);
+        if (shipped == null) return ExitCodes.BadInput;
 
-        var work = new List<(Line Line, string Wav)>();
-        var noWav = new List<string>();
-        var alreadyInAssets = 0;
+        // 2. the WAVs of my own lines
+        var wavRoot = voice.Source != null ? WavRoot(voice.Source, project.Plugin) : null;
+        var wavs = wavRoot != null ? IndexWavs(wavRoot) : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var own = new List<Item>();
+        var unfilled = new List<Line>();
+        var clashes = new List<string>();
+        int inAssets = 0, inArchives = 0;
         foreach (var l in lines)
         {
-            if (wavs.TryGetValue(l.Key, out var wav)) work.Add((l, wav));
-            else if (inAssets.Contains(Rel(l, ".wem"))) alreadyInAssets++;
-            else noWav.Add(l.Key);
+            var hasWav = wavs.TryGetValue(l.Key, out var wav);
+            if (shipped.TryGetValue(Rel(project.Plugin, l, ".wem"), out var by))
+            {
+                if (hasWav) clashes.Add($"{wav} would make {Rel(project.Plugin, l, ".wem")}, which {by.Field} already ships ({by.File})");
+                else if (by.Field == "assets.source") inAssets++;
+                else inArchives++;
+            }
+            else if (hasWav) own.Add(new Item(project.Plugin, l, wav!));
+            else unfilled.Add(l);
         }
         var listed = new HashSet<string>(lines.Select(l => l.Key), StringComparer.OrdinalIgnoreCase);
         var orphans = wavs.Keys.Where(k => !listed.Contains(k)).Order(StringComparer.OrdinalIgnoreCase).ToList();
-        if (noWav.Count > 0)
-            stdout.WriteLine($"WARNING  {noWav.Count} line(s) have no WAV in {wavRoot}, so they stay silent: {Few(noWav)}. Fix: make each one as <voice type>\\<FILENAME>.wav (the voice-lines list is {Path.Combine(voice.Out, "lines.tsv")}).");
         if (orphans.Count > 0)
             stdout.WriteLine($"WARNING  {orphans.Count} WAV(s) in {wavRoot} match no line of the plugin and aren't used: {Few(orphans)}. Fix: check the voice type folder and the file number, or delete them.");
+        var groups = new List<Group> { new(project.Plugin, wavRoot, own) };
 
-        // 3. the face set of each voice type that has a line with text (LipGenerator needs the line's words, so a
+        // 3. new recordings for a master's lines (voice.replace), from voice.source\Sound\Voice\<master>
+        if (voice.Replace.Count > 0)
+        {
+            var mine = ReadMasters(plugin, out var why);
+            if (mine == null)
+            {
+                stdout.WriteLine($"RESULT: CANNOT MAKE VOICE (the masters of {plugin} can't be read: {why}. Fix: build the plugin again with sf-mod-build plugin).");
+                return ExitCodes.BadInput;
+            }
+            foreach (var m in voice.Replace)
+            {
+                if (!mine.Contains(m, StringComparer.OrdinalIgnoreCase))
+                {
+                    stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({m} is in voice.replace, but it isn't a master of {project.Plugin}, so its archive could load after this mod's and the new recordings would never play. Fix: make {m} a master of the plugin in your builder, or remove it from voice.replace).");
+                    return ExitCodes.BadInput;
+                }
+                var root = ReplaceRoot(voice.Source!, m);
+                var mwavs = root != null ? IndexWavs(root) : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                if (mwavs.Count == 0)
+                {
+                    stdout.WriteLine($"WARNING  voice.replace lists {m}, but there are no WAVs in {Path.Combine(voice.Source!, "Sound", "Voice", m)}, so none of its lines get a new recording. Fix: put them there as <voice type>\\<FILENAME>.wav, or remove {m} from voice.replace.");
+                    continue;
+                }
+                var masterFile = FindPlugin(m, masters, data);
+                if (masterFile == null)
+                {
+                    stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({m} is in voice.replace, but it isn't in a --masters-dir folder or in the game's Data folder {data}, so its lines can't be listed. Fix: give the folder that holds it with --masters-dir).");
+                    return ExitCodes.BadInput;
+                }
+                var mlines = ListLines(project, env, stdout, checker, masterFile, m, Path.Combine(voice.Out, $"lines-{m}.tsv"), data, masters);
+                if (mlines == null) return ExitCodes.BadInput;
+                var items = new List<Item>();
+                foreach (var l in mlines)
+                    if (mwavs.TryGetValue(l.Key, out var w))
+                    {
+                        if (shipped.TryGetValue(Rel(m, l, ".wem"), out var by))
+                            clashes.Add($"{w} would make {Rel(m, l, ".wem")}, which {by.Field} already ships ({by.File})");
+                        else items.Add(new Item(m, l, w));
+                    }
+                var mlisted = new HashSet<string>(mlines.Select(l => l.Key), StringComparer.OrdinalIgnoreCase);
+                var morphans = mwavs.Keys.Where(k => !mlisted.Contains(k)).Order(StringComparer.OrdinalIgnoreCase).ToList();
+                if (morphans.Count > 0)
+                    stdout.WriteLine($"WARNING  {morphans.Count} WAV(s) in {root} match no line of {m} and aren't used: {Few(morphans)}. Fix: check the voice type folder and the file number (the list is {Path.Combine(voice.Out, $"lines-{m}.tsv")}), or delete them.");
+                groups.Add(new Group(m, root, items));
+            }
+        }
+        if (voice.Source != null)
+            foreach (var stray in OtherPluginFolders(voice.Source, project.Plugin, voice.Replace))
+                stdout.WriteLine($"WARNING  {stray} holds WAVs for a plugin that is neither {project.Plugin} nor in voice.replace, so they aren't used. Fix: add the plugin to voice.replace (it must be a master), or move the folder out of voice.source.");
+        // one source per path, said before Wwise runs (pack checks it again)
+        if (clashes.Count > 0)
+        {
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({clashes.Count} line(s) would have two sound files: {string.Join("; ", clashes.Take(3))}{(clashes.Count > 3 ? $"; and {clashes.Count - 3} more" : "")}. Fix: keep one source for each line: delete the WAV, or remove the shipped file).");
+            return ExitCodes.BadInput;
+        }
+
+        // 4. lines with no WAV and nothing shipped take the recording of the same voice type and number from a
+        // voice.reuse plugin, copied as it is
+        var reused = new List<Reused>();
+        if (voice.Reuse.Count > 0 && unfilled.Count > 0)
+        {
+            var found = Reuse(project, voice, env, stdout, checker, data, masters, unfilled, (l, ext) => Path.Combine(voice.Data, Rel(project.Plugin, l, ext)));
+            if (found == null) return ExitCodes.BadInput;
+            reused = found;
+            var got = new HashSet<string>(reused.Select(x => x.Line.Key), StringComparer.OrdinalIgnoreCase);
+            unfilled = unfilled.Where(l => !got.Contains(l.Key)).ToList();
+            var noLip = reused.Where(x => x.Ffxanim == null).Select(x => x.Line.Key).ToList();
+            if (noLip.Count > 0)
+                stdout.WriteLine($"WARNING  {noLip.Count} reused line(s) have no lip file where their recording was found, so they play but the lips don't move: {Few(noLip)}.");
+        }
+        if (unfilled.Count > 0)
+        {
+            var noWav = unfilled.Select(l => l.Key).ToList();
+            stdout.WriteLine($"WARNING  {noWav.Count} line(s) have no WAV{(wavRoot != null ? $" in {wavRoot}" : "")}{(voice.Reuse.Count > 0 ? " and no recording to reuse" : "")}, so they stay silent: {Few(noWav)}. Fix: make each one as <voice type>\\<FILENAME>.wav (the voice-lines list is {Path.Combine(voice.Out, "lines.tsv")}){(voice.Reuse.Count > 0 ? ", or check that a voice.reuse plugin has a recording with the same voice type and number" : "")}.");
+        }
+
+        // 5. the face set of each voice type that has a line with text (LipGenerator needs the line's words, so a
         // line with no text, such as a sigh or a laugh, gets its .wem but no lip file)
+        var work = groups.SelectMany(g => g.Items).ToList();
         var faces = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var spoken = work.Where(w => w.Line.Text.Length > 0).ToList();
         foreach (var vt in spoken.Select(w => w.Line.VoiceType).Distinct(StringComparer.OrdinalIgnoreCase))
@@ -126,29 +224,43 @@ internal static class Voice
         var noText = work.Where(w => w.Line.Text.Length == 0 && !(voice.Faces.TryGetValue(w.Line.VoiceType, out var f) && f == "none")).Select(w => w.Line.Key).ToList();
         if (noText.Count > 0)
             stdout.WriteLine($"WARNING  {noText.Count} line(s) have no text, so they get a .wem but no lip file: {Few(noText)}. Fix: give the line its words in the plugin if the face should move.");
+        var replacedNoLip = work.Where(w => w.Owner != project.Plugin && FaceOf(w.Line) == "none").Select(w => w.Owner + "\\" + w.Line.Key).ToList();
+        if (replacedNoLip.Count > 0)
+            stdout.WriteLine($"WARNING  {replacedNoLip.Count} replaced line(s) get no lip file of their own (no text, or the face set \"none\"), so the master's lip file plays with the new recording and the lips won't match: {Few(replacedNoLip)}.");
 
-        // 4. which lines need making
+        // 6. which lines need making (the cache key is the line's whole target, so a master's line and my own line
+        // with the same number never share an entry; my own lines keep their 0.6.0 keys)
         var cachePath = Path.Combine(voice.Out, "cache.json");
         var cache = ReadCache(cachePath);
         var newCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var todo = new List<(Line Line, string Wav, string Face)>();
-        foreach (var (l, wav) in work)
+        var todo = new Dictionary<Group, List<(Line Line, string Wav, string Face)>>();
+        foreach (var g in groups)
         {
-            var face = FaceOf(l);
-            string hash;
-            try { hash = Hash(wav, l.Text, face, voice.Conversion); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            todo[g] = new List<(Line, string, string)>();
+            foreach (var w in g.Items)
             {
-                stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({wav} can't be read: {e.Message}. Fix: close any program using it and run again).");
-                return ExitCodes.BadInput;
+                var face = FaceOf(w.Line);
+                string hash;
+                try { hash = Hash(w.Wav, w.Line.Text, face, voice.Conversion); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({w.Wav} can't be read: {e.Message}. Fix: close any program using it and run again).");
+                    return ExitCodes.BadInput;
+                }
+                var key = g.Owner == project.Plugin ? w.Line.Key : g.Owner.ToLowerInvariant() + "\\" + w.Line.Key;
+                newCache[key] = hash;
+                var made = File.Exists(Path.Combine(voice.Data, Rel(g.Owner, w.Line, ".wem"))) && (face == "none" || File.Exists(Path.Combine(voice.Data, Rel(g.Owner, w.Line, ".ffxanim"))));
+                if (!(made && cache.TryGetValue(key, out var old) && old == hash)) todo[g].Add((w.Line, w.Wav, face));
             }
-            newCache[l.Key] = hash;
-            var made = File.Exists(Path.Combine(voice.Data, Rel(l, ".wem"))) && (face == "none" || File.Exists(Path.Combine(voice.Data, Rel(l, ".ffxanim"))));
-            if (!(made && cache.TryGetValue(l.Key, out var old) && old == hash)) todo.Add((l, wav, face));
         }
-        stdout.WriteLine($"lines    {lines.Count} voiced line(s): {work.Count} with a WAV ({todo.Count} to make, {work.Count - todo.Count} unchanged){(alreadyInAssets > 0 ? $", {alreadyInAssets} already in assets.source" : "")}, {noWav.Count} without");
+        var ownTodo = todo[groups[0]].Count;
+        var shippedNote = (inAssets > 0 ? $", {inAssets} already in assets.source" : "") + (inArchives > 0 ? $", {inArchives} already in an archives source" : "");
+        stdout.WriteLine($"lines    {lines.Count} voiced line(s): {own.Count} with a WAV ({ownTodo} to make, {own.Count - ownTodo} unchanged){(voice.Reuse.Count > 0 ? $", {reused.Count} reused" : "")}{shippedNote}, {unfilled.Count} without");
+        foreach (var g in groups.Skip(1))
+            stdout.WriteLine($"replace  {g.Owner}: {g.Items.Count} line(s) with a new recording ({todo[g].Count} to make, {g.Items.Count - todo[g].Count} unchanged)");
 
-        if (todo.Count > 0)
+        var toMake = todo.Values.Sum(t => t.Count);
+        if (toMake > 0)
         {
             var workDir = Path.Combine(voice.Out, "work");
             if (Common.Empty(workDir) is { } why)
@@ -157,18 +269,33 @@ internal static class Voice
                 return ExitCodes.BadInput;
             }
             var tools = Path.Combine(game.Folder, "Tools");
-            var code = Convert(project, voice, env, stdout, p.Get("--wwise"), tools, wavRoot, todo, workDir, Rel);
-            if (code != ExitCodes.Ok) return code;
-            code = Lips(voice, env, stdout, tools, todo, workDir, Rel);
-            if (code != ExitCodes.Ok) return code;
+            // one Wwise run and one lip pass per plugin folder: my own lines as in 0.6.0, each replaced master in
+            // work\replace\<master>, so lines with the same voice type and number never meet
+            foreach (var g in groups.Where(g => todo[g].Count > 0))
+            {
+                var dir = g.Owner == project.Plugin ? workDir : Path.Combine(workDir, "replace", g.Owner);
+                Directory.CreateDirectory(dir);
+                string GroupRel(Line l, string ext) => Rel(g.Owner, l, ext);
+                var code = Convert(project, voice, env, stdout, p.Get("--wwise"), tools, g.WavRoot!, todo[g], dir, GroupRel);
+                if (code != ExitCodes.Ok) return code;
+                code = Lips(voice, env, stdout, tools, todo[g], dir, GroupRel);
+                if (code != ExitCodes.Ok) return code;
+                foreach (var (l, wav, _) in todo[g])
+                    if (g.Owner != project.Plugin) Log.Write($"voice: replaced {Rel(g.Owner, l, ".wem")} with a new recording from {wav}");
+            }
         }
 
-        // 5. files no current line with a WAV has are left from an earlier build: deleted
+        // 7. files no current line has are left from an earlier build: deleted
         var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (l, _) in work)
+        foreach (var w in work)
         {
-            keep.Add(Path.Combine(voice.Data, Rel(l, ".wem")));
-            if (FaceOf(l) != "none") keep.Add(Path.Combine(voice.Data, Rel(l, ".ffxanim")));
+            keep.Add(Path.Combine(voice.Data, Rel(w.Owner, w.Line, ".wem")));
+            if (FaceOf(w.Line) != "none") keep.Add(Path.Combine(voice.Data, Rel(w.Owner, w.Line, ".ffxanim")));
+        }
+        foreach (var x in reused)
+        {
+            keep.Add(Path.GetFullPath(x.Wem));
+            if (x.Ffxanim != null) keep.Add(Path.GetFullPath(x.Ffxanim));
         }
         var removed = 0;
         try
@@ -190,10 +317,19 @@ internal static class Voice
             stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({voice.Data} can't be tidied: {e.Message}. Fix: close any program using files there and run again).");
             return ExitCodes.BadInput;
         }
-        var lipCount = work.Count(w => FaceOf(w.Line) != "none");
-        stdout.WriteLine($"RESULT: OK, {work.Count} voice line(s) in {voice.Data} ({todo.Count} made, {work.Count - todo.Count} unchanged; {lipCount} with a lip file{(removed > 0 ? $"; {removed} old file(s) deleted" : "")})");
+        var lipCount = work.Count(w => FaceOf(w.Line) != "none") + reused.Count(x => x.Ffxanim != null);
+        stdout.WriteLine($"RESULT: OK, {work.Count + reused.Count} voice line(s) in {voice.Data} ({toMake} made, {work.Count - toMake} unchanged{(reused.Count > 0 ? $", {reused.Count} reused" : "")}; {lipCount} with a lip file{(removed > 0 ? $"; {removed} old file(s) deleted" : "")})");
         return ExitCodes.Ok;
     }
+
+    /// <summary>One line made from a WAV: the plugin folder its files go under (mine, or a replaced master's).</summary>
+    sealed record Item(string Owner, Line Line, string Wav);
+
+    /// <summary>The lines of one plugin folder, made in one Wwise run: my own, or one replaced master's.</summary>
+    sealed record Group(string Owner, string? WavRoot, List<Item> Items);
+
+    /// <summary>A reused line: its copied .wem, and its .ffxanim when the source had one.</summary>
+    public sealed record Reused(Line Line, string Wem, string? Ffxanim);
 
     static string Few(IReadOnlyList<string> names) => string.Join(", ", names.Take(5)) + (names.Count > 5 ? $" and {names.Count - 5} more" : "");
 
@@ -220,13 +356,13 @@ internal static class Voice
         return found;
     }
 
-    /// <summary>Runs voice-lines into voice.out\lines.tsv and reads it. Null (with the RESULT line) when it failed.</summary>
-    static List<Line>? ListLines(SfModProject project, SfModProject.VoiceSection voice, IHostEnv env, TextWriter stdout, string checker, string plugin, string data, List<string> masters)
+    /// <summary>Runs voice-lines on a plugin (mine, or a replaced master) into the tsv and reads it. Null (with the
+    /// RESULT line) when it failed.</summary>
+    static List<Line>? ListLines(SfModProject project, IHostEnv env, TextWriter stdout, string checker, string plugin, string pluginName, string tsv, string data, List<string> masters)
     {
-        var tsv = Path.Combine(voice.Out, "lines.tsv");
         try
         {
-            Directory.CreateDirectory(voice.Out);
+            Directory.CreateDirectory(Path.GetDirectoryName(tsv)!);
             if (File.Exists(tsv)) File.Delete(tsv);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -236,7 +372,7 @@ internal static class Voice
         }
         var line = $"voice-lines {Common.Quote(plugin)} --out {Common.Quote(tsv)} --utf8 --data {Common.Quote(Path.TrimEndingDirectorySeparator(Path.GetFullPath(data)))}";
         foreach (var m in masters) line += $" --masters-dir {Common.Quote(m)}";
-        stdout.WriteLine($"listing  the voiced lines of {project.Plugin} with {Path.GetFileName(checker)} voice-lines");
+        stdout.WriteLine($"listing  the voiced lines of {pluginName} with {Path.GetFileName(checker)} voice-lines");
         Log.Write($"voice-lines: in {project.Folder}: \"{checker}\" {line}");
         var r = env.Exec(checker, line, project.Folder, ListTimeout);
         Log.Write($"voice-lines exit code {r.ExitCode}{(r.Why != null ? $" ({r.Why})" : "")}; output:\n{r.Output.TrimEnd()}");
@@ -347,6 +483,295 @@ internal static class Voice
         foreach (var candidate in new[] { Path.Combine(source, "Sound", "Voice", plugin), Path.Combine(source, "Voice", plugin), Path.Combine(source, plugin) })
             if (Directory.Exists(candidate)) return candidate;
         return source;
+    }
+
+    /// <summary>The folder of a replaced master's WAVs: source\Sound\Voice\&lt;master&gt; (also source\Voice\&lt;master&gt;
+    /// or source\&lt;master&gt;), or null when there is none.</summary>
+    public static string? ReplaceRoot(string source, string master)
+    {
+        foreach (var parts in new[] { new[] { "Sound", "Voice", master }, new[] { "Voice", master }, new[] { master } })
+            if (FindCi(source, parts, folder: true) is { } found) return found;
+        return null;
+    }
+
+    /// <summary>The WAV folders in voice.source named for a plugin that is neither mine nor in voice.replace.</summary>
+    static IEnumerable<string> OtherPluginFolders(string source, string plugin, IReadOnlyList<string> replace)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parts in new[] { new[] { "Sound", "Voice" }, new[] { "Voice" }, Array.Empty<string>() })
+        {
+            if (FindCi(source, parts, folder: true) is not { } dir) continue;
+            string[] subs;
+            try { subs = Directory.GetDirectories(dir); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
+            foreach (var d in subs.Order(StringComparer.OrdinalIgnoreCase))
+            {
+                var name = Path.GetFileName(d);
+                if (Regex.IsMatch(name, @"\.(esm|esp|esl)$", RegexOptions.IgnoreCase) && !name.Equals(plugin, StringComparison.OrdinalIgnoreCase)
+                    && !replace.Contains(name, StringComparer.OrdinalIgnoreCase) && seen.Add(Path.GetFullPath(d)))
+                    yield return d;
+            }
+        }
+    }
+
+    /// <summary>root\parts... as a file (or a folder), matching each part without case: the game's files are named in
+    /// any case, and a Linux disk tells them apart. Null when it isn't there.</summary>
+    static string? FindCi(string root, string[] parts, bool folder = false)
+    {
+        var direct = Path.Combine(new[] { root }.Concat(parts).ToArray());
+        if (folder ? Directory.Exists(direct) : File.Exists(direct)) return direct;
+        if (OperatingSystem.IsWindows()) return null;
+        var cur = root;
+        foreach (var part in parts)
+        {
+            if (!Directory.Exists(cur)) return null;
+            string? next;
+            try { next = Directory.EnumerateFileSystemEntries(cur).FirstOrDefault(e => Path.GetFileName(e).Equals(part, StringComparison.OrdinalIgnoreCase)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+            if (next == null) return null;
+            cur = next;
+        }
+        return (folder ? Directory.Exists(cur) : File.Exists(cur)) ? cur : null;
+    }
+
+    /// <summary>A plugin file: the first --masters-dir folder that has it, else the game's Data.</summary>
+    static string? FindPlugin(string name, List<string> masters, string data)
+    {
+        foreach (var dir in masters.Append(data))
+            if (FindCi(dir, new[] { name }) is { } found) return found;
+        return null;
+    }
+
+    /// <summary>The master file names in a plugin's TES4 header (its MAST fields), in order. Null (with why) when the
+    /// header can't be read.</summary>
+    public static List<string>? ReadMasters(string plugin, out string? why)
+    {
+        why = null;
+        try
+        {
+            using var s = File.OpenRead(plugin);
+            using var br = new BinaryReader(s);
+            if (s.Length < 24 || Encoding.ASCII.GetString(br.ReadBytes(4)) != "TES4")
+            {
+                why = "it doesn't start with a TES4 header";
+                return null;
+            }
+            var size = br.ReadUInt32();
+            s.Position = 24;
+            var end = Math.Min(s.Length, 24L + size);
+            var list = new List<string>();
+            long big = -1;
+            while (s.Position + 6 <= end)
+            {
+                var type = Encoding.ASCII.GetString(br.ReadBytes(4));
+                long len = br.ReadUInt16();
+                if (big >= 0) { len = big; big = -1; }
+                if (type == "XXXX" && len == 4 && s.Position + 4 <= end) { big = br.ReadUInt32(); continue; }
+                if (s.Position + len > end) break;
+                var bytes = br.ReadBytes((int)len);
+                if (type == "MAST") list.Add(Encoding.UTF8.GetString(bytes).TrimEnd('\0'));
+            }
+            return list;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            why = e.Message;
+            return null;
+        }
+    }
+
+    /// <summary>The files assets.source and the archives source folders ship, keyed by their path in the archive
+    /// (Sound\Voice\...), with the field and the file. Null (with the RESULT line) when a folder can't be read.</summary>
+    static Dictionary<string, (string Field, string File)>? Shipped(SfModProject project, TextWriter stdout)
+    {
+        var shipped = new Dictionary<string, (string Field, string File)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in project.Assets?.General ?? Array.Empty<SfModProject.AssetFile>())
+            shipped.TryAdd(f.Relative, ("assets.source", f.Full));
+        foreach (var a in project.Archives.Where(a => a.Source != null))
+        {
+            if (FindCi(a.Source!, new[] { "Sound", "Voice" }, folder: true) is not { } voiceDir) continue;
+            try
+            {
+                foreach (var f in Directory.EnumerateFiles(voiceDir, "*", SearchOption.AllDirectories))
+                    shipped.TryAdd(Path.GetRelativePath(a.Source!, f), ($"the archives source for \"{a.Name}\"", f));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({voiceDir} can't be read: {e.Message}. Fix: check that this account can read it).");
+                return null;
+            }
+        }
+        return shipped;
+    }
+
+    /// <summary>One place a reused recording may be: a folder laid out like Data (its loose files), or an archive.</summary>
+    sealed record Place(string Path, bool Archive);
+
+    /// <summary>The places to look for a voice.reuse plugin's files, first match wins: the entry's sources, then each
+    /// --masters-dir folder, then the game's Data. In a folder, loose files come first, then the archives named
+    /// "&lt;plugin&gt; - *.ba2" in reverse name order, so Voices02 wins over Voices01 and the Patch archives over both, as
+    /// the game's own archive lists load them. Texture archives and other languages' voice archives are left out.</summary>
+    static List<Place> Places(SfModProject.ReuseEntry entry, List<string> masters, string data)
+    {
+        var places = new List<Place>();
+        void Folder(string folder)
+        {
+            if (!Directory.Exists(folder)) return;
+            places.Add(new Place(folder, false));
+            var stem = Path.GetFileNameWithoutExtension(entry.From) + " - ";
+            string[] archives;
+            try { archives = Directory.GetFiles(folder, "*.ba2", new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive }); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Log.Write($"voice: reuse can't list the archives in {folder} ({e.Message})");
+                return;
+            }
+            foreach (var a in archives.OrderByDescending(a => Path.GetFileName(a), StringComparer.OrdinalIgnoreCase))
+            {
+                var name = Path.GetFileName(a);
+                if (!name.StartsWith(stem, StringComparison.OrdinalIgnoreCase)) continue;
+                var suffix = name[stem.Length..^4];
+                if (suffix.StartsWith("Textures", StringComparison.OrdinalIgnoreCase)) continue;
+                var lang = Regex.Match(suffix, "^voices_([a-z]{2})(?![a-z])", RegexOptions.IgnoreCase);
+                if (lang.Success && !lang.Groups[1].Value.Equals("en", StringComparison.OrdinalIgnoreCase)) continue;
+                places.Add(new Place(a, true));
+            }
+        }
+        foreach (var s in entry.Sources)
+            if (File.Exists(s)) places.Add(new Place(s, true));
+            else Folder(s);
+        foreach (var m in masters) Folder(m);
+        Folder(data);
+        return places;
+    }
+
+    static readonly Regex ListedName = new(@"^\s*[\d,.]+\s+\S+\s+(sound[/\\]voice[/\\].+?)\s*$", RegexOptions.IgnoreCase | RegexOptions.Multiline);
+
+    /// <summary>Fills the lines from the voice.reuse plugins, in list order: each line takes the .wem with its voice
+    /// type and number from the first plugin that has it, and that plugin's .ffxanim when it has one (each file from
+    /// the first place that holds it, as the game takes them). Archives are read with sf-mod-check ba2 list and
+    /// extract, into voice.out\reuse-cache. The copies go where target says. Null (with the RESULT line) when a place
+    /// can't be read.</summary>
+    static List<Reused>? Reuse(SfModProject project, SfModProject.VoiceSection voice, IHostEnv env, TextWriter stdout, string checker, string data, List<string> masters,
+        List<Line> want, Func<Line, string, string> target)
+    {
+        var cacheDir = Path.Combine(voice.Out, "reuse-cache");
+        if (Common.Empty(cacheDir) is { } emptyWhy)
+        {
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({emptyWhy}).");
+            return null;
+        }
+        var result = new List<Reused>();
+        var left = want.ToList();
+        foreach (var entry in voice.Reuse)
+        {
+            if (left.Count == 0) break;
+            var from = entry.From;
+            var found = new Dictionary<string, (Place Place, string Name)>(StringComparer.OrdinalIgnoreCase);
+            string Want(Line l, string ext) => l.Key + ext;
+            foreach (var place in Places(entry, masters, data))
+            {
+                if (left.All(l => found.ContainsKey(Want(l, ".wem")) && found.ContainsKey(Want(l, ".ffxanim")))) break;
+                Dictionary<string, string>? names = null;
+                if (place.Archive)
+                {
+                    names = ListArchive(env, stdout, checker, place.Path, from, project.Folder);
+                    if (names == null) return null;
+                    if (names.Count == 0) continue;
+                }
+                foreach (var l in left)
+                    foreach (var ext in new[] { ".wem", ".ffxanim" })
+                    {
+                        if (found.ContainsKey(Want(l, ext))) continue;
+                        if (place.Archive)
+                        {
+                            if (names!.TryGetValue($"sound/voice/{from}/{l.VoiceType}/{l.File}{ext}".ToLowerInvariant(), out var stored))
+                                found[Want(l, ext)] = (place, stored);
+                        }
+                        else if (FindCi(place.Path, new[] { "Sound", "Voice", from, l.VoiceType, l.File + ext }) is { } loose)
+                            found[Want(l, ext)] = (place, loose);
+                    }
+            }
+            var still = new List<Line>();
+            foreach (var l in left)
+            {
+                if (!found.TryGetValue(Want(l, ".wem"), out var wem))
+                {
+                    still.Add(l);
+                    continue;
+                }
+                var wemTo = target(l, ".wem");
+                if (!Copy(env, stdout, checker, wem, wemTo, cacheDir, project.Folder)) return null;
+                string? ffxTo = null;
+                var hasFfx = found.TryGetValue(Want(l, ".ffxanim"), out var ffx);
+                if (hasFfx)
+                {
+                    ffxTo = target(l, ".ffxanim");
+                    if (!Copy(env, stdout, checker, ffx, ffxTo, cacheDir, project.Folder)) return null;
+                }
+                Log.Write($"voice: reused {l.Key} from {from}: the .wem from {Where(wem)}" + (hasFfx ? $", the .ffxanim from {Where(ffx)}" : ", no .ffxanim"));
+                result.Add(new Reused(l, wemTo, ffxTo));
+            }
+            left = still;
+        }
+        return result;
+    }
+
+    static string Where((Place Place, string Name) f) => f.Place.Archive ? $"{f.Place.Path} ({f.Name})" : f.Name;
+
+    /// <summary>Copies one found file to its target: a loose file directly, an archive's file through sf-mod-check ba2
+    /// extract. True when done; false (with the RESULT line) when not.</summary>
+    static bool Copy(IHostEnv env, TextWriter stdout, string checker, (Place Place, string Name) from, string to, string cacheDir, string workDir)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            if (!from.Place.Archive)
+            {
+                Common.CopyFile(from.Name, to, overwrite: true);
+                return true;
+            }
+            var args = $"ba2 extract {Common.Quote(from.Place.Path)} {Common.Quote(from.Name)} --out {Common.Quote(cacheDir)}";
+            Log.Write($"voice: \"{checker}\" {args}");
+            var r = env.Exec(checker, args, workDir, ListTimeout);
+            Log.Write($"ba2 extract exit code {r.ExitCode}{(r.Why != null ? $" ({r.Why})" : "")}; output:\n{r.Output.TrimEnd()}");
+            var extracted = Path.Combine(cacheDir, from.Name.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar));
+            if (r.Why != null || r.ExitCode != 0 || !File.Exists(extracted))
+            {
+                Common.ShowLastLines(stdout, r.Output, 10);
+                stdout.WriteLine($"RESULT: CANNOT MAKE VOICE (sf-mod-check ba2 extract couldn't take {from.Name} out of {from.Place.Path} ({r.Why ?? $"exit code {r.ExitCode}"}; see its message above). Fix: what it says; reuse needs sf-mod-check 0.22.0 or later).");
+                return false;
+            }
+            Common.CopyFile(extracted, to, overwrite: true);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({from.Name} can't be copied to {to}: {e.Message}. Fix: close any program using it and run again).");
+            return false;
+        }
+    }
+
+    /// <summary>The voice files of one plugin in an archive (sf-mod-check ba2 list), keyed by their lower-case name
+    /// with / separators, the value as the archive stores it. Empty when it has none; null (with the RESULT line)
+    /// when the archive can't be read.</summary>
+    static Dictionary<string, string>? ListArchive(IHostEnv env, TextWriter stdout, string checker, string archive, string from, string workDir)
+    {
+        var args = $"ba2 list {Common.Quote(archive)} {Common.Quote($"sound\\voice\\{from}\\*")} --quiet";
+        Log.Write($"voice: \"{checker}\" {args}");
+        var r = env.Exec(checker, args, workDir, ListTimeout);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (r.Why == null && r.ExitCode is 0 or 1)
+        {
+            foreach (Match m in ListedName.Matches(r.Output))
+                names.TryAdd(m.Groups[1].Value.Replace('\\', '/').ToLowerInvariant(), m.Groups[1].Value);
+            Log.Write($"ba2 list exit code {r.ExitCode}: {names.Count} voice file(s) of {from} in {archive}");
+            return names;
+        }
+        Log.Write($"ba2 list exit code {r.ExitCode}{(r.Why != null ? $" ({r.Why})" : "")}; output:\n{r.Output.TrimEnd()}");
+        Common.ShowLastLines(stdout, r.Output, 10);
+        stdout.WriteLine($"RESULT: CANNOT MAKE VOICE (sf-mod-check ba2 list couldn't read {archive} ({r.Why ?? $"exit code {r.ExitCode}"}; see its message above). Fix: what it says; reuse needs sf-mod-check 0.22.0 or later).");
+        return null;
     }
 
     /// <summary>Every &lt;voice type&gt;\&lt;8 hex digits&gt;.wav under the root, keyed "voicetype\FILENAME" (voice type

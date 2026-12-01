@@ -62,7 +62,12 @@
 //       "out": ".build/voice",                     where the voice step works and keeps the .wem and .ffxanim files
 //       "wwiseProject": "Wwise/Starfield",         your own Wwise project (a .wproj or its folder); default: a copy of
 //                                                  the Creation Kit's Tools\wwise\Starfield in out
-//       "conversion": "Voice Conversion"           the Wwise conversion setting (default Voice Conversion)
+//       "conversion": "Voice Conversion",          the Wwise conversion setting (default Voice Conversion)
+//       "reuse": [ { "from": "Starfield.esm",      lines with no WAV copy that plugin's recording of the same voice
+//                    "sources": ["C:/Mods/X"] } ], type and number (sources: optional folders or .ba2 files, looked in
+//                                                  before --masters-dir and the game's Data); source may then be left out
+//       "replace": ["HelperCrew.esm"]              masters whose lines get new recordings from WAVs in
+//                                                  source\Sound\Voice\<master>\<voice type>\ (each must be a master)
 //     }
 //   }
 //
@@ -124,8 +129,12 @@ internal sealed class SfModProject
     /// <summary>The voice section, with its paths made absolute.</summary>
     public sealed class VoiceSection
     {
-        /// <summary>The WAV folder as given.</summary>
-        public required string Source { get; init; }
+        /// <summary>The WAV folder as given, or null when the section only reuses recordings.</summary>
+        public string? Source { get; init; }
+        /// <summary>voice.reuse: plugins whose recordings fill my lines that have no WAV, by voice type and number, in order.</summary>
+        public IReadOnlyList<ReuseEntry> Reuse { get; init; } = Array.Empty<ReuseEntry>();
+        /// <summary>voice.replace: masters whose lines get new recordings from WAVs under Sound\Voice\&lt;master&gt;.</summary>
+        public IReadOnlyList<string> Replace { get; init; } = Array.Empty<string>();
         /// <summary>The voice step's own folder: work files, the Wwise project copy, and data\ (laid out like Data).</summary>
         public required string Out { get; init; }
         /// <summary>out\data: the .wem and .ffxanim files the voice step made, which pack puts in Main.</summary>
@@ -138,6 +147,10 @@ internal sealed class SfModProject
         /// <summary>The files in out\data when the project was loaded, for pack.</summary>
         public required IReadOnlyList<AssetFile> Files { get; init; }
     }
+
+    /// <summary>One entry of voice.reuse: the plugin whose files are copied, and the extra places (folders laid out
+    /// like Data, or .ba2 files) looked in before --masters-dir and the game's Data.</summary>
+    public sealed record ReuseEntry(string From, IReadOnlyList<string> Sources);
     /// <summary>True when the build makes "&lt;plugin&gt; - Textures.ba2": the mod has loose .dds files.</summary>
     public bool HasTexturesArchive => Assets is { Textures.Count: > 0 };
     /// <summary>The archives pack puts in dist, in the order it makes them: Main and Textures from the scripts and
@@ -248,7 +261,8 @@ internal sealed class SfModProject
     public const string FileName = "sfmod.json";
 
     static readonly string[] TopFields = { "$schema", "name", "version", "plugin", "scripts", "builder", "steps", "dist", "stage", "xbox", "creationsOut", "assets", "archives", "parts", "zip", "check", "voice" };
-    static readonly string[] VoiceFields = { "source", "faces", "out", "wwiseProject", "conversion" };
+    static readonly string[] VoiceFields = { "source", "faces", "out", "wwiseProject", "conversion", "reuse", "replace" };
+    static readonly string[] ReuseFields = { "from", "sources" };
     public static readonly string[] FaceKinds = { "female", "male", "none" };
     static readonly string[] PartFields = { "plugin", "scripts", "zipPart" };
     static readonly string[] ArchiveFields = { "suffix", "source", "file", "compression", "format" };
@@ -415,14 +429,14 @@ internal sealed class SfModProject
             var voiceOk = true;
             VoiceSection? voice = null;
             if (dist != null && stage != null && creationsOut != null)
-                voice = Voice(root, xbox, new List<(string, string)> { ("dist", dist), ("stage", stage), ("creationsOut", creationsOut) }, packed, out voiceOk);
+                voice = Voice(root, plugin, xbox, new List<(string, string)> { ("dist", dist), ("stage", stage), ("creationsOut", creationsOut) }, packed, out voiceOk);
             if (voice != null) packed.Add(("voice.out", voice.Out));
             var extra = Archives(root, plugin, xbox, scripts != null || assets is { General.Count: > 0 } || voice is { Files.Count: > 0 }, assets is { Textures.Count: > 0 },
                 dist, stage, creationsOut, packed);
             // the WAV folder must not overlap a folder a build empties (dist, stage, creationsOut) or one pack ships as it
             // is (assets.source, assets.xboxTextures, an archives source), either way round: the WAVs would be deleted
             // or shipped. voice.out is checked in Voice().
-            if (voice != null)
+            if (voice?.Source != null)
                 foreach (var (field, path) in new List<(string, string)> { ("dist", dist!), ("stage", stage!), ("creationsOut", creationsOut!) }.Concat(packed))
                     if (field != "voice.out" && (SamePath(voice.Source, path) || IsUnder(voice.Source, path) || IsUnder(path, voice.Source)))
                     {
@@ -784,7 +798,7 @@ internal sealed class SfModProject
         /// <summary>The voice section: the WAV folder (only read, so it may be anywhere), the voice step's own out
         /// folder (inside the mod, apart from every other output and packed folder), the face sets, the Wwise project
         /// and conversion. ok is false when it has a PROBLEM.</summary>
-        SfModProject.VoiceSection? Voice(JsonElement root, bool xbox, List<(string Name, string Path)> outputs, List<(string Field, string Path)> packed, out bool ok)
+        SfModProject.VoiceSection? Voice(JsonElement root, string? plugin, bool xbox, List<(string Name, string Path)> outputs, List<(string Field, string Path)> packed, out bool ok)
         {
             ok = true;
             if (!root.TryGetProperty("voice", out var v) || v.ValueKind == JsonValueKind.Null) return null;
@@ -800,8 +814,13 @@ internal sealed class SfModProject
                 Error("voice", "it can't be used with \"xbox\": true in this version: the voice step makes PC .wem files, which play silent on Xbox and PlayStation 5.",
                     "leave \"xbox\" off for this mod, or make the console versions of the lines in the Creation Kit.");
             string? source = null;
+            var hasReuse = v.TryGetProperty("reuse", out var rv) && rv.ValueKind == JsonValueKind.Array && rv.GetArrayLength() > 0;
             if (!v.TryGetProperty("source", out var sv) || sv.ValueKind == JsonValueKind.Null)
-                Error("voice.source", "it is missing.", "add \"source\": \"Voice\" (the folder of WAVs, one folder per voice type).");
+            {
+                // a section that only reuses recordings needs no WAVs
+                if (!hasReuse)
+                    Error("voice.source", "it is missing.", "add \"source\": \"Voice\" (the folder of WAVs, one folder per voice type), or a reuse list.");
+            }
             else source = Folder(v, "source", "Voice", "voice.source");
             if (source != null && !Directory.Exists(source))
             {
@@ -862,12 +881,112 @@ internal sealed class SfModProject
             var conversion = String(v, "conversion", false, "\"Voice Conversion\"", "voice.conversion") ?? "Voice Conversion";
             if (conversion.IndexOfAny(new[] { '"', '<', '>', '&' }) >= 0 || conversion.Any(char.IsControl))
                 Error("voice.conversion", $"\"{conversion}\" isn't a conversion setting name.", "give the name of a Wwise conversion setting in the project, such as \"Voice Conversion\".");
+            var reuse = Reuse(v, plugin, outputs, output);
+            var replace = Replace(v, plugin);
+            if (replace.Count > 0 && (!v.TryGetProperty("source", out var given) || given.ValueKind == JsonValueKind.Null))
+                Error("voice.replace", "it needs WAVs, but voice.source isn't given.", "add \"source\": \"Voice\" with the new recordings under Voice\\Sound\\Voice\\<master>\\<voice type>\\<FILENAME>.wav.");
             var files = new List<SfModProject.AssetFile>();
             if (output != null && Directory.Exists(Path.Combine(output, "data")))
                 files = ScanAssets(Path.Combine(output, "data"), "voice.out");
             ok = problems.Count(x => !x.IsWarning) == before;
-            if (!ok || source == null || output == null) return null;
-            return new SfModProject.VoiceSection { Source = source, Out = output, Faces = faces, WwiseProject = wproj, Conversion = conversion, Files = files };
+            if (!ok || output == null || (source == null && reuse.Count == 0)) return null;
+            return new SfModProject.VoiceSection { Source = source, Out = output, Faces = faces, WwiseProject = wproj, Conversion = conversion, Files = files, Reuse = reuse, Replace = replace };
+        }
+
+        /// <summary>A plugin file name for voice.reuse and voice.replace: .esm, .esp or .esl, no folders. The game's own
+        /// plugins are allowed (their recordings and lines are what these fields are for), the mod's own plugin isn't.</summary>
+        string? OtherPlugin(string? value, string? plugin, string field, string what)
+        {
+            if (value == null) return null;
+            var name = value.Trim();
+            if (!PluginExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase) || !GoodFileName(name) || name.Contains('/') || name.Contains('\\'))
+            {
+                Error(field, $"\"{value}\" isn't a plugin file name (.esm, .esp or .esl, with no folder).", $"give the plugin's file name, for example \"Starfield.esm\".");
+                return null;
+            }
+            if (plugin != null && name.Equals(plugin, StringComparison.OrdinalIgnoreCase))
+            {
+                Error(field, $"\"{value}\" is this mod's own plugin.", what);
+                return null;
+            }
+            return name;
+        }
+
+        /// <summary>voice.reuse: a list of { "from": plugin, "sources": [folders or .ba2 files] }. Each source is only
+        /// read, so it may be anywhere, but not in a folder a build empties or the voice step's own folder.</summary>
+        List<SfModProject.ReuseEntry> Reuse(JsonElement v, string? plugin, List<(string Name, string Path)> outputs, string? voiceOut)
+        {
+            var list = new List<SfModProject.ReuseEntry>();
+            if (!v.TryGetProperty("reuse", out var r) || r.ValueKind == JsonValueKind.Null) return list;
+            const string example = "[ { \"from\": \"Starfield.esm\" } ]";
+            if (r.ValueKind != JsonValueKind.Array)
+            {
+                Error("voice.reuse", $"it is a {Kind(r)}, not a list.", $"write it as a list, for example \"reuse\": {example}.");
+                return list;
+            }
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var i = 0;
+            foreach (var e in r.EnumerateArray())
+            {
+                var at = $"voice.reuse[{i++}]";
+                if (e.ValueKind != JsonValueKind.Object)
+                {
+                    Error(at, $"it is a {Kind(e)}, not an object.", $"write each entry as an object, for example {example}.");
+                    continue;
+                }
+                Fields(e, at + ".", ReuseFields);
+                var from = OtherPlugin(String(e, "from", required: true, "\"Starfield.esm\"", at + ".from"), plugin, at + ".from",
+                    "reuse copies another plugin's recordings; your own lines' files come from your WAVs.");
+                if (from != null && !seen.Add(from))
+                {
+                    Error(at + ".from", $"\"{from}\" is in the reuse list twice.", "keep one entry per plugin (an entry may list several sources).");
+                    from = null;
+                }
+                var sources = new List<string>();
+                var j = 0;
+                foreach (var s in StringList(e, "sources", at + ".sources", "[\"C:/Mods/HelperCrew\"]"))
+                {
+                    var field = $"{at}.sources[{j++}]";
+                    if (PathOf(s, field) is not { } full) continue;
+                    if (System.IO.File.Exists(full) && !full.EndsWith(".ba2", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Error(field, $"{full} is a file but not a .ba2 archive.", "give a folder laid out like Data, or a .ba2 file.");
+                        continue;
+                    }
+                    if (!System.IO.File.Exists(full) && !Directory.Exists(full))
+                    {
+                        Error(field, $"{full} isn't there.", "give a folder laid out like Data (with Sound\\Voice\\<plugin>\\ in it), or a .ba2 file, relative to sfmod.json or a full path.");
+                        continue;
+                    }
+                    var clash = outputs.Concat(voiceOut != null ? new[] { ("voice.out", voiceOut) } : Array.Empty<(string, string)>())
+                        .FirstOrDefault(o => SamePath(full, o.Item2) || IsUnder(full, o.Item2) || IsUnder(o.Item2, full));
+                    if (clash.Item1 != null)
+                    {
+                        Error(field, $"{full} is, holds or is inside {clash.Item1} ({clash.Item2}), which a build empties or the voice step writes into.", "give the folder or archive where the other plugin's files are kept, apart from this mod's build folders.");
+                        continue;
+                    }
+                    sources.Add(full);
+                }
+                if (from != null) list.Add(new SfModProject.ReuseEntry(from, sources));
+            }
+            return list;
+        }
+
+        /// <summary>voice.replace: a list of master plugin names whose lines get new recordings.</summary>
+        List<string> Replace(JsonElement v, string? plugin)
+        {
+            var list = new List<string>();
+            var i = 0;
+            foreach (var s in StringList(v, "replace", "voice.replace", "[\"HelperCrew.esm\"]"))
+            {
+                var field = $"voice.replace[{i++}]";
+                var name = OtherPlugin(s, plugin, field, "your own lines' new recordings go in voice.source as they are; replace is for a master's lines.");
+                if (name == null) continue;
+                if (list.Contains(name, StringComparer.OrdinalIgnoreCase))
+                    Error(field, $"\"{name}\" is in the replace list twice.", "keep one of them.");
+                else list.Add(name);
+            }
+            return list;
         }
 
         /// <summary>A PROBLEM for each pair of files whose archive paths differ only in case (a case-sensitive folder,
