@@ -123,8 +123,8 @@ One `sf-mod-build build` runs five steps in order and stops at the first one tha
 3. It packs the compiled scripts and your loose files (meshes, materials, sounds, terrain) into `<Plugin> - Main.ba2`
    and your textures into `<Plugin> - Textures.ba2`, with **your own** Creation Kit Archive2 (and the Xbox archives
    for Creations, if you ask for them).
-4. It writes a zip that Vortex and Mod Organizer 2 install as is, with the same bytes every time from the same git commit
-   (see [Reproducible builds](#reproducible-builds)).
+4. It writes a zip that Vortex and Mod Organizer 2 install as is. `zip` writes the same bytes every time from the same
+   files and git commit; a fresh Papyrus compile changes the scripts' archive (see [Reproducible builds](#reproducible-builds)).
    A mod with more than one plugin gets one zip per plugin (see [More plugins: parts](#more-plugins-parts)).
 5. It runs the `release` check of sf-mod-check on each zip, when you have it.
 
