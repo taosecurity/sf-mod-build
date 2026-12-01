@@ -645,7 +645,8 @@ internal static class Voice
         return places;
     }
 
-    static readonly Regex ListedName = new(@"^\s*[\d,.]+\s+\S+\s+(sound[/\\]voice[/\\].+?)\s*$", RegexOptions.IgnoreCase | RegexOptions.Multiline);
+    // only the name column: sf-mod-check writes the size column in the current culture (12,345, 12 345, 12’345)
+    static readonly Regex ListedName = new(@"\s(sound[/\\]voice[/\\][^\r\n]+?)[ \t]*\r?$", RegexOptions.IgnoreCase | RegexOptions.Multiline);
 
     /// <summary>Fills the lines from the voice.reuse plugins, in list order: each line takes the .wem with its voice
     /// type and number from the first plugin that has it, and that plugin's .ffxanim when it has one (each file from

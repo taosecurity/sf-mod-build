@@ -765,6 +765,10 @@ Limits of this version:
 - Paths: a very long path with a `\\?\` prefix and a case-only difference between names on a case-sensitive system are not handled (shared test limits `s-long-path-prefix` and `s-case-posix`).
 - `--log` refuses a file name with a colon (a hidden NTFS stream) and a link to a mod file, but it doesn't see a hard link to one (`out-hardlink-to-input`); pick a log path of your own.
 - Control, bidirectional and zero-width characters are escaped in `validate`'s PROBLEM and WARNING lines. The names printed in voice messages (WAV file names) are not escaped yet.
+- Without git, a zip's entry times come from the newest file going in, so rebuilding dist changes the zip's bytes. Give `--source-date` or `SOURCE_DATE_EPOCH` for the same bytes without git.
+- `--log` refuses a colon in the file name on Linux and macOS too, where it would be a plain file.
+- `voice.reuse` skips another language's voice archives by the game's naming (`<plugin> - Voices_de.ba2`, `Voices_fr_ps`); an archive that puts the language code elsewhere in its name is read as English.
+- If a `voice` run fails after `voice.reuse` copied a recording over a line that used to have a WAV, putting that WAV back can leave the copy in place. Delete `.build\voice` after a failed run that changed which lines have WAVs.
 
 ## Setup checks in doctor
 

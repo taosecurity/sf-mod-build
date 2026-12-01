@@ -38,6 +38,7 @@ internal static class Verify
             stdout.WriteLine($"RESULT: CANNOT VERIFY ({other} isn't there. Fix: give a zip, a folder or the game's Data folder after --against)");
             return ExitCodes.BadInput;
         }
+        Log.Write($"verify: {zipPath} against {other} ({(otherIsFolder ? "a folder" : "a zip")})");
         try
         {
             using var zip = ZipFile.OpenRead(zipPath);
@@ -71,6 +72,7 @@ internal static class Verify
                             theirs = Convert.ToHexString(SHA256.HashData(s)).ToLowerInvariant();
                         }
                     }
+                    Log.Write($"verify: {e.FullName}: {mine} here, {theirs ?? "nothing"} there");
                     if (theirs == null) { missing++; stdout.WriteLine($"MISSING  {e.FullName}"); }
                     else if (theirs != mine) { differ++; stdout.WriteLine($"DIFFERS  {e.FullName}"); }
                     else { same++; stdout.WriteLine($"ok       {e.FullName}"); }
@@ -86,6 +88,7 @@ internal static class Verify
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
         {
+            Log.Write($"verify: {e}");
             stdout.WriteLine($"RESULT: CANNOT VERIFY ({e.Message} Fix: check that both paths are readable and the zips are whole)");
             return ExitCodes.BadInput;
         }

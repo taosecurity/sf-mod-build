@@ -23,7 +23,7 @@ Reuse, in a made-up mod whose new line copies a line of `Starfield.esm`:
 
 ```
 > sf-mod-build voice
-lines    3 voiced line(s): 0 with a WAV, 3 reused, 0 without
+lines    3 voiced line(s): 0 with a WAV (0 to make, 0 unchanged), 3 reused, 0 without
 RESULT: OK, 3 voice line(s) in C:\Mods\FriendlyCrew\.build\voice\data (0 made, 0 unchanged, 3 reused; 3 with a lip file)
 ```
 
@@ -38,7 +38,7 @@ Verify, after a build:
 ```
 > sf-mod-build verify MyMod-0.1.0.zip --against dist
 ok       MyMod.esm
-RESULT: OK, all 1 files of MyMod-0.1.0.zip match dist
+RESULT: OK, all 1 files of MyMod-0.1.0.zip match C:\Mods\MyMod\dist
 ```
 
 ## 0.6.0 (2026-11-27)

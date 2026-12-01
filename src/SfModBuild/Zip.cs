@@ -18,7 +18,8 @@ internal static class Zip
         "  writes the mod's zip (dist's files plus zip.files; zip.archives lists the archives your builder writes there) with a fixed order and the mod's source time\n" +
         "  on every file, so the same files and commit give the same bytes (on the same operating system and .NET version)\n" +
         "  the time is --source-date, else the SOURCE_DATE_EPOCH variable, else the time of the mod folder's last git commit, else the newest file going in the zip\n" +
-        "  beside each zip it writes <zip>.files.sha256 (one \"<sha256>  <name in the zip>\" line per file; check it with sha256sum -c or sf-mod-build verify)\n" +
+        "  beside each zip it writes <zip>.files.sha256 (one \"<sha256>  <name in the zip>\" line per file; check the zip's unpacked files with sha256sum -c,\n" +
+        "  or compare the zip with dist, another zip or the game's Data folder with sf-mod-build verify)\n" +
         "  a mod with parts gets one zip per plugin: {name}-{version}.zip and {name}-<Part>-{version}.zip (zip.split false keeps one zip)";
 
     public static readonly ArgSpec Spec = new(new[] { "--source-date" }, Array.Empty<string>(), MaxPositionals: 1);

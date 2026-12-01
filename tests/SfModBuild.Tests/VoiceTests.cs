@@ -87,6 +87,8 @@ public class VoiceTests
         /// <summary>Made-up archives: full path to (name inside, lower case with /) to content.</summary>
         public Dictionary<string, Dictionary<string, string>> Archives { get; } = new(StringComparer.OrdinalIgnoreCase);
         public List<string> Listed { get; } = new();
+        /// <summary>The size column of ba2 list, which sf-mod-check writes in the current culture.</summary>
+        public string SizeText { get; set; } = "1,234";
 
         /// <summary>A made-up .ba2 at the relative path holding the files (name, content).</summary>
         public string Archive(string relative, params (string Name, string Content)[] files)
@@ -108,7 +110,7 @@ public class VoiceTests
                 var prefix = a[3].TrimEnd('*').Replace('\\', '/').ToLowerInvariant();
                 var hits = files.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList();
                 return hits.Count == 0 ? new ProcessResult(1, "RESULT: NOT FOUND")
-                    : new ProcessResult(0, string.Join("\n", hits.Select(h => $"         1,234  stored   {h}")));
+                    : new ProcessResult(0, string.Join("\n", hits.Select(h => $"{SizeText,14}  stored   {h}")));
             }
             Assert.Equal("extract", a[1]);
             var to = Path.Combine(a[a.IndexOf("--out") + 1], a[3].Replace('/', Path.DirectorySeparatorChar));
@@ -470,6 +472,23 @@ public class VoiceTests
         var sw = new StringWriter();
         Assert.Equal(0, App.Run(new[] { "pack", r.Sfmod, "--game", r.Game }, r.Env, sw));
         Assert.Contains("staged   6 voice and lip file(s)", sw.ToString());
+    }
+
+    [Theory]
+    [InlineData("12 345")] // fr-FR
+    [InlineData("12 345")] // sv-SE, ru-RU
+    [InlineData("12’345")] // de-CH
+    [InlineData("12 345")]
+    public void ReuseReadsTheArchiveListInAnyCultureSizeFormat(string size)
+    {
+        using var r = new Rig(ReuseJson);
+        r.SizeText = size;
+        r.Tsv += Row("npcfmyvoice", "0001A2B5", "An old line, said again.");
+        var masters = r.T.Dir("masters");
+        r.Archive(Path.Combine("masters", "HelperCrew - Main.ba2"), Voiced("HelperCrew.esm", "npcfmyvoice", "0001A2B5", ".wem", "her recording"));
+        Assert.Equal(0, r.Run(out var o, "--masters-dir", masters));
+        Assert.Contains("1 reused", o);
+        Assert.Equal("her recording", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B5.wem")));
     }
 
     [Fact]
