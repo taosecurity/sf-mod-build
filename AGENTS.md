@@ -1,6 +1,6 @@
 # AGENTS.md: sf-mod-build for AI assistants
 
-Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.6.0. The README has the
+Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.7.0. The README has the
 background; this file has what to run.
 
 ## 1. What it is for
@@ -26,8 +26,8 @@ background; this file has what to run.
    https://github.com/taosecurity/sf-mod-check/releases (`sf-mod-check.exe`).
    Versions before it was renamed were called sfmodcheck (`sfmodcheck.exe`), and sf-mod-build finds either name.
    Put it on PATH or pass it with `--checker`.
-5. The starter project's builder pins `Taosecurity.Starfield.BuildKit` `[0.6.0]` and `Mutagen.Bethesda.Starfield`
-   `[0.54.4]` from nuget.org (the first build downloads them). sf-mod-build 0.6.0 was tested with BuildKit 0.6.0;
+5. The starter project's builder pins `Taosecurity.Starfield.BuildKit` `[0.6.2]` and `Mutagen.Bethesda.Starfield`
+   `[0.54.4]` from nuget.org (the first build downloads them). sf-mod-build 0.7.0 was tested with BuildKit 0.6.2;
    don't change the pin unless the person asks.
 
 ## 3. Install
@@ -117,6 +117,18 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   Wwise for the person or accept its license for them: they install it with the Audiokinetic Launcher in their own
   window and register the mod as a project there. LipGenerator reads each line's text as the plugin has it (the
   subtitle), so a subtitle with digits where the voice says words gets a looser lip match; suggest words.
+- Voice files for lines another plugin owns (0.7.0, PC only, English voices only). **Reuse**: a new line of the mod
+  that should sound like an existing recording (same voice type and number) gets `"reuse": [{ "from":
+  "Starfield.esm" }]` in the `voice` section; lines with no WAV take that plugin's `.wem` (and its `.ffxanim`, with a
+  WARNING when it has none), found in the entry's optional `sources` (folders or `.ba2` files), then `--masters-dir`,
+  then the game's Data. A line found nowhere stays silent with a WARNING. **Replace**: `"replace": ["HelperCrew.esm"]`
+  makes the master's lines play new WAVs from `<voice.source>\Sound\Voice\<master>\<voice type>\<FILENAME>.wav`;
+  the master must be one of the plugin's masters, and the mod's archive must load after the master's. `source` may be
+  left out when the section only reuses.
+- Check a build against another zip, a folder or the game's Data folder: `sf-mod-build verify <zip> --against
+  <zip|folder|Data>` (exit 0 all match, 1 a file differs or is missing, 2 it couldn't check). Every zip comes with a
+  `<zip>.files.sha256` list (sha256sum format). Zip entry times follow the mod's last git commit; `--source-date` or
+  `SOURCE_DATE_EPOCH` overrides.
 - A builder that writes more than one plugin: list the others in `parts`, `[{ "plugin": "MyMod-Extra.esm",
   "scripts": { "namespaces": ["MYMX"] } }]` (scripts optional). Each part's scripts go into `<part plugin> - Main.ba2`,
   and each part gets its own zip, `<name>-<Part>-<version>.zip` (`MyMod-Extra-0.1.0.zip`), beside the main zip.
@@ -166,7 +178,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   `builder.prebuilt`, a part with scripts with `"xbox": true`, and (with `zip.split` on) two zips with one name
   and a `zip.archives` name that starts with no plugin's name.
 - Optional `zip.split` (default `true`): with `parts`, one zip per plugin; `false` keeps one zip for all of them.
-- Optional `voice`: `{ "source", "faces", "out", "wwiseProject", "conversion" }`. `source` (required) is the WAV
+- Optional `voice`: `{ "source", "faces", "out", "wwiseProject", "conversion", "reuse", "replace" }`. `source` (required unless the section only reuses) is the WAV
   folder (only read; refused when it is, holds or is inside dist, stage, `creationsOut`, `voice.out`, `assets.source`,
   `assets.xboxTextures` or an `archives` source, and it must
   keep the WAVs: a line whose WAV is gone loses its made files at the next run); `faces` maps a voice type EditorID to `"female"`, `"male"` or `"none"` (default: the voice

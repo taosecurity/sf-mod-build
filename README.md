@@ -154,7 +154,7 @@ and press Enter. A Command Prompt window opens in that folder, ready for the com
 
 Pick one way to install the tool:
 
-- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.6.0.nupkg` from the
+- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.7.0.nupkg` from the
   [release](https://github.com/taosecurity/sf-mod-build/releases) into a folder of its own, open a Command Prompt
   in that folder, and run:
 
@@ -163,14 +163,14 @@ Pick one way to install the tool:
   ```
 
   Update later with `dotnet tool update --global sf-mod-build --add-source <that folder>`.
-- **As a program**: download `sf-mod-build-0.6.0-win-x64.zip` from the release and check it against
-  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.6.0-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
+- **As a program**: download `sf-mod-build-0.7.0-win-x64.zip` from the release and check it against
+  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.7.0-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
   `sha256sum -c SHA256SUMS` in the download folder checks every file, from 0.2.1 on). Right-click the zip,
   choose **Extract All...**, and put that folder on PATH (or call `sf-mod-build.exe` by its full path).
 - **From source**: `dotnet build src\SfModBuild -c Release`; the program is
   `src\SfModBuild\bin\Release\net9.0\sf-mod-build.exe`.
 
-Then install the starter template. Unzip `sf-mod-build-template-0.6.0.zip` from the release into a folder of its
+Then install the starter template. Unzip `sf-mod-build-template-0.7.0.zip` from the release into a folder of its
 own, for example `C:\Tools\sfmod-template`, and give that folder to `dotnet new install`:
 
 ```
@@ -214,9 +214,9 @@ You get these files:
 
 - `sfmod.json`, the project file.
 - A `Builder` project that makes a small light master with one quest. It uses the nuget packages
-  `Taosecurity.Starfield.BuildKit` 0.6.0 and `Mutagen.Bethesda.Starfield` 0.54.4, both pinned exactly: 0.6.0 is the
-  BuildKit version sf-mod-build 0.6.0 was tested with. The starter builder needs no change for 0.6.0, and 0.6.0 adds
-  quest helpers you can use for the quests you add (the starter's own quest doesn't use them).
+  `Taosecurity.Starfield.BuildKit` 0.6.2 and `Mutagen.Bethesda.Starfield` 0.54.4, both pinned exactly: 0.6.2 is the
+  BuildKit version sf-mod-build 0.7.0 was tested with. BuildKit 0.6.0 and later have quest helpers you can use for
+  the quests you add (the starter's own quest doesn't use them).
 - A commented-out `"assets"` line in `sfmod.json`, for when you add meshes, textures or sounds (see
   [Loose files](#loose-files-meshes-textures-and-sounds)).
 - One starter script, `Scripts\Source\MYM\StarterQuestScript.psc`, that writes `[MyMod]` lines to the Papyrus log.
@@ -238,8 +238,9 @@ when it isn't found by itself. Every command has `--help`.
 | `sf-mod-build compile [<sfmod.json>] [--game <folder>]` | Compiles the scripts into `<stage>\Scripts` (stage is emptied first), and each part's scripts into `<stage>\parts\<part>\Scripts` (see [More plugins](#more-plugins-parts)). Never `-release`: asking for it is refused with the reason. |
 | `sf-mod-build plugin [<sfmod.json>] [--game <folder>]` | Deletes what earlier builds made in dist (see [What dist may hold](#what-dist-may-hold)) and makes the plugin there with the builder: it runs `dotnet run -c Release --project <builder> -- <args>` (`builder.project`), runs your own command (`builder.command` followed by `builder.args`), or copies a ready plugin (`builder.prebuilt`). See [Other kinds of builder](#other-kinds-of-builder). It stops (exit 1) when a plugin listed in `parts` isn't in dist. Then it runs your `steps.afterPlugin` commands (see [Your own steps](#your-own-steps)). |
 | `sf-mod-build voice [<sfmod.json>] [--game <folder>] [--checker <exe>] [--wwise <folder>] [--masters-dir <folder>]...` | Makes the `.wem` voice files and `.ffxanim` lip files of the plugin's new lines from your WAVs, into `<voice.out>\data` (see [New voice lines](#new-voice-lines-wav-to-wem-and-lip-files)). It needs sf-mod-check 0.21.0 or later, your own Wwise 2021.1 and the Creation Kit. With no voice section it does nothing. |
-| `sf-mod-build pack [<sfmod.json>] [--game <folder>]` | Packs the compiled scripts and the general loose files into `<plugin> - Main.ba2` and the textures into `<plugin> - Textures.ba2`, in dist; with `"xbox": true` it also fills creations-out with dist's files plus `<plugin> - Main_xbox.ba2` and `<plugin> - Textures_xbox.ba2`, first deleting only what earlier builds made there (see [What creations-out may hold](#what-creations-out-may-hold)). It also packs each part's scripts into `<part> - Main.ba2` and makes each archive in the `archives` list (see [More archives](#more-archives-voices-and-ready-archives)). Then it runs your `steps.afterPack` commands. |
-| `sf-mod-build zip [<sfmod.json>]` | Writes the zip: dist's files plus `zip.files`, sorted, with fixed timestamps, so the same inputs give the same bytes. Never `.psc`. A `.ba2` in dist that the build doesn't make and `zip.archives` doesn't list stops it (exit 2, naming the file); so does an archive from `archives` or `zip.archives`, or a plugin or archive of `parts`, that isn't in dist, and a plugin in dist that is neither `plugin` nor a part (unless `zip.split` is `false`). `zip.files` takes no archives. A mod with `parts` gets one zip per plugin (see [More plugins](#more-plugins-parts)). |
+| `sf-mod-build pack [<sfmod.json>] [--game <folder>]` | Packs the compiled scripts and the general loose files into `<plugin> - Main.ba2` and the textures into `<plugin> - Textures.ba2`, in dist; with `"xbox": true` it also fills creations-out with dist's files plus `<plugin> - Main_xbox.ba2` and `<plugin> - Textures_xbox.ba2`, plus `<plugin> - Main_ps.ba2` (a copy of the PC Main for PlayStation 5; there is no `_ps` Textures archive), first deleting only what earlier builds made there (see [What creations-out may hold](#what-creations-out-may-hold)). It also packs each part's scripts into `<part> - Main.ba2` and makes each archive in the `archives` list (see [More archives](#more-archives-voices-and-ready-archives)). Then it runs your `steps.afterPack` commands. |
+| `sf-mod-build zip [<sfmod.json>] [--source-date <time>]` | Writes the zip: dist's files plus `zip.files`, sorted, with timestamps from the mod's last git commit (`--source-date` or `SOURCE_DATE_EPOCH` overrides), so the same inputs give the same bytes. It also writes `<zip>.files.sha256` beside the zip (see [Reproducible builds](#reproducible-builds)). Never `.psc`. A `.ba2` in dist that the build doesn't make and `zip.archives` doesn't list stops it (exit 2, naming the file); so does an archive from `archives` or `zip.archives`, or a plugin or archive of `parts`, that isn't in dist, and a plugin in dist that is neither `plugin` nor a part (unless `zip.split` is `false`). `zip.files` takes no archives. A mod with `parts` gets one zip per plugin (see [More plugins](#more-plugins-parts)). |
+| `sf-mod-build verify <zip> --against <zip, folder or Data folder>` | Compares every file in a zip with the file of the same name in another zip, a folder or the game's Data folder, by SHA-256. One line per file (`ok`, `DIFFERS` or `MISSING`). Exit 0 when all match, 1 when one differs or is missing, 2 when it can't check. |
 | `sf-mod-build check [<sfmod.json>] [--game <folder>] [--checker <exe>] [--masters-dir <folder>]... [--require-check]` | Runs `<checker> release <zip> --data <game>\Data` on each zip, and reports the worst result. A part's zip also gets `--masters-dir <dist>`, because its master (the main plugin) is in the main zip. Each `--masters-dir` (it can be given more than once) is passed to the checker, for a master plugin that isn't in the Data folder, such as another mod's folder in your mod manager; a folder that isn't there stops it with exit 2. No checker is a WARNING, or a failure with `--require-check`. |
 | `sf-mod-build build [<sfmod.json>] [--game <folder>] [--checker <exe>] [--masters-dir <folder>]... [--wwise <folder>] [--require-check]` | compile, plugin, voice (only with a voice section), pack, zip and check in order; stops at the first step that fails. |
 | `sf-mod-build --version` | The version. |
@@ -687,11 +688,49 @@ with `sf-mod-build voice`. Here is what it does:
 - A line whose WAV, text and face set haven't changed since the last run is skipped, so a rerun with nothing new
   doesn't need Wwise.
 
+### Lines another plugin owns: reuse and replace (0.7.0)
+
+Two more routes give voice files to lines whose recording your WAVs don't cover. English voices only: archives of other
+languages are not searched.
+
+**Reuse** gives a new line of your plugin an existing recording, the way a copied line in the Creation Kit would. A
+line with no WAV takes the `.wem` of the same voice type and number from the plugins you list, and that plugin's
+`.ffxanim` too (a WARNING when there is none). In a made-up mod `FriendlyCrew.esm`, whose new greeting is a copy of a
+line in `Starfield.esm`:
+
+```jsonc
+"voice": {
+  "reuse": [ { "from": "Starfield.esm" } ]
+}
+```
+
+Each file is looked for in the entry's `sources` (folders or `.ba2` files, optional), then each `--masters-dir`, then
+the game's Data folder; inside a folder, loose files come before archives, and a later archive (`VoicesPatch`) beats an
+earlier one, as in the game. A line found nowhere stays silent, with the usual WARNING, and the build goes on. `source`
+may be left out when the section only reuses. Archives are read with `sf-mod-check ba2 extract`.
+
+**Replace** gives a master's line your own recording at the master's own path. Put the WAVs under
+`<source>\Sound\Voice\<master>\<voice type>\<FILENAME>.wav`:
+
+```jsonc
+"voice": {
+  "source": "Voice",
+  "replace": ["HelperCrew.esm"]    // WAV: Voice\Sound\Voice\HelperCrew.esm\npcfhelper\0001A2B3.wav
+}
+```
+
+The plugin must have `HelperCrew.esm` as a master, or the voice step stops. The game plays the file from the
+archive that loads last, so your mod must load after that master's archives. A replaced line gets no new lip file
+unless the lip pass finds its text; a WARNING names those lines. Don't list the same path in `assets.source` or an
+`archives` source: a voice path may come from one place only, and the voice step says so before Wwise runs.
+
 The fields:
 
 | Field | What it is |
 |---|---|
-| `source` (required) | The folder of WAVs, `<voice type>\<FILENAME>.wav`, or Voice Cloner's output folder. It is only read, so it may be anywhere, but it must not be, hold or be inside dist, stage, `creationsOut` or `voice.out` (a build empties them) or a folder pack ships as it is (`assets.source`, `assets.xboxTextures` or an `archives` source). |
+| `reuse` | A list of `{ "from": "<plugin>", "sources": [...] }` entries, tried in order (see above). |
+| `replace` | A list of master plugins whose lines get your WAVs (see above). |
+| `source` (required unless the section only reuses) | The folder of WAVs, `<voice type>\<FILENAME>.wav`, or Voice Cloner's output folder. It is only read, so it may be anywhere, but it must not be, hold or be inside dist, stage, `creationsOut` or `voice.out` (a build empties them) or a folder pack ships as it is (`assets.source`, `assets.xboxTextures` or an `archives` source). |
 | `faces` | The face set per voice type, `"female"`, `"male"` or `"none"` (no lip file, for a robot voice): `{ "npcfmyvoice": "female" }`. The default is the voice type's sex. A voice type whose sex isn't known gets no lip files, with a WARNING. |
 | `out` | The voice step's own folder (default `.build/voice`). It must be inside the mod's folder and apart from dist, stage, creations-out and the folders that are packed. |
 | `wwiseProject` | Your own Wwise project (a `.wproj` or the folder that holds it), for example the copy you registered with Audiokinetic. The default is a copy of the Creation Kit's `Tools\wwise\Starfield` in `<out>\wwise`, made again when the Creation Kit's project changes. |
@@ -712,6 +751,20 @@ Limits of this version:
 - LipGenerator reads the line's text as the plugin has it, which is the subtitle. When the subtitle has digits and the
   voice says words ("18,000 credits", spoken as "eighteen thousand credits"), the lip file is made from the digits
   and comes out different from one made from the spoken words. For the closest lip match, write such lines in words.
+
+## Known limits
+
+- The voice cache hash leaves out the Wwise project and face-set files, and the Creation Kit project copy is remade only when `Starfield.wproj` changes. Delete `.build\voice` after changing either.
+- A `WWISEROOT` that points at another Wwise version wins over an installed 2021.1; a WARNING names it.
+- `doctor`'s lip item doesn't check the `.facefx` files, and a line with no letters, such as "...", still goes to LipGenerator.
+- The voice overlap check runs only when the rest of the voice section is valid, and it also refuses a safe layout (a packed mesh folder inside the WAV folder) with a hedged message.
+- When a program run by the build times out, the output read so far is not shown. A hang of 10 minutes or more is rare.
+- A `.cmd` or `.bat` checker gets no batch quoting, so a mod path with `,` `;` or `=` and no space is split by cmd.exe. sf-mod-check ships as an `.exe`.
+- A `;` in a script import path splits the Papyrus compiler's `-i` list.
+- The assets-in-game guard checks only the game the build runs against, not every install. The creationsOut-inside-dist refusal also applies with `xbox` off.
+- Paths: a very long path with a `\\?\` prefix and a case-only difference between names on a case-sensitive system are not handled (shared test limits `s-long-path-prefix` and `s-case-posix`).
+- `--log` refuses a file name with a colon (a hidden NTFS stream) and a link to a mod file, but it doesn't see a hard link to one (`out-hardlink-to-input`); pick a log path of your own.
+- Control, bidirectional and zero-width characters are escaped in `validate`'s PROBLEM and WARNING lines. The names printed in voice messages (WAV file names) are not escaped yet.
 
 ## Setup checks in doctor
 
@@ -786,6 +839,20 @@ The game's Papyrus compiler, though, writes the compile time into every `.pex` a
 table in the same order, so a fresh compile gives a BA2 (and so a zip) of slightly different bytes with the same
 meaning. To compare two builds, compare plugins by bytes and scripts by meaning (for example with `pex_compare`
 from sf-pex-tools).
+
+Zip entries carry the time of the mod folder's last git commit (the newest file going in when there is no git), not the
+fixed 2000-01-01 of earlier versions. `--source-date <seconds since 1970 or 2026-12-01T10:00:00Z>` (on `zip` and
+`build`) and the `SOURCE_DATE_EPOCH` variable override it, in that order. Each zip comes with `<zip>.files.sha256`, one
+`<hash>  <path inside the zip>` line per file, in the format `sha256sum -c` reads. To compare a zip with what is
+installed:
+
+```
+> sf-mod-build verify MyMod-0.1.0.zip --against "C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data"
+ok       MyMod.esm
+DIFFERS  MyMod - Main.ba2
+MISSING  MyMod - Textures.ba2
+RESULT: DIFFERENT, of 3 files 1 match, 1 differ and 1 are missing in C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data
+```
 
 ## The log
 
