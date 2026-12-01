@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <None Include="samples\**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\shared\**" CopyToOutputDirectory="PreserveNewest" LinkBase="shared" />
     <!-- The dotnet new sfmod template, so tests can check it with no game. -->
     <None Include="..\..\templates\sfmod\**" Link="template\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

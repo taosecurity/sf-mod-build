@@ -48,16 +48,16 @@ internal static class Common
         return folders;
     }
 
-    static string Full(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+    internal static string Full(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
     // Paths compare without case everywhere: the cautious choice for "never empty this" checks, since macOS, WSL's
     // /mnt/c and mounted NTFS drives are case-insensitive too. (The loader already refuses, case-sensitively off
     // Windows, an output folder outside the mod's folder.)
     const StringComparison PathCase = StringComparison.OrdinalIgnoreCase;
-    static bool Same(string a, string b) => string.Equals(a, b, PathCase);
+    internal static bool Same(string a, string b) => string.Equals(a, b, PathCase);
 
     // a drive root keeps its separator ("C:\"), so don't add a second one
-    static bool Under(string inner, string outer) =>
+    internal static bool Under(string inner, string outer) =>
         inner.StartsWith(Path.EndsInDirectorySeparator(outer) ? outer : outer + Path.DirectorySeparatorChar, PathCase)
         && !Same(inner, outer);
 

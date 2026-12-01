@@ -185,7 +185,8 @@ internal static class PathSearch
             foreach (var dir in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             {
                 var d = dir.Trim().Trim('"');
-                if (d.Length == 0) continue;
+                // a program is never taken from the current folder: skip "." and every relative entry (shared set 5)
+                if (d.Length == 0 || !Path.IsPathRooted(d)) continue;
                 // on Windows a name with an extension is tried as it is, then every name with each PATHEXT extension
                 var tries = env.IsWindows && Path.HasExtension(name) ? exts.Prepend("") : exts;
                 foreach (var ext in tries)
