@@ -263,9 +263,10 @@ public partial class PluginPackTests
             var stage = Mod(t, ".build", "stage");
             Assert.Equal($"{Path.Combine(stage, "Scripts")} \"-c={xbox}\" -r={stage} -compression=XBox -q", env.Execs[1].Arguments);
             var files = Directory.GetFiles(Mod(t, "creations-out")).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();
-            Assert.Equal(new[] { Common.MadeList, "MyMod - Main.ba2", "MyMod - Main_xbox.ba2", "MyMod.esm" }, files);
-            Assert.Equal(new[] { "MyMod - Main.ba2", "MyMod - Main_xbox.ba2", "MyMod.esm" }, File.ReadAllLines(Mod(t, "creations-out", Common.MadeList)));
+            Assert.Equal(new[] { Common.MadeList, "MyMod - Main.ba2", "MyMod - Main_ps.ba2", "MyMod - Main_xbox.ba2", "MyMod.esm" }, files);
+            Assert.Equal(new[] { "MyMod - Main.ba2", "MyMod - Main_ps.ba2", "MyMod - Main_xbox.ba2", "MyMod.esm" }, File.ReadAllLines(Mod(t, "creations-out", Common.MadeList)));
             Assert.Equal("made-up xbox ba2", File.ReadAllText(xbox));
+            Assert.Equal(File.ReadAllBytes(Mod(t, "dist", "MyMod - Main.ba2")), File.ReadAllBytes(Mod(t, "creations-out", "MyMod - Main_ps.ba2")));
             // the next pack deletes its own files again instead of stopping on them
             Assert.True(RunApp(env, out output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
         }

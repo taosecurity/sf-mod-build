@@ -115,6 +115,7 @@ internal sealed class SfModProject
     public string PluginBase => Path.GetFileNameWithoutExtension(Plugin);
     public string Ba2Name => $"{PluginBase} - Main.ba2";
     public string XboxBa2Name => $"{PluginBase} - Main_xbox.ba2";
+    public string PsBa2Name => $"{PluginBase} - Main_ps.ba2";
     public string TexturesBa2Name => $"{PluginBase} - Textures.ba2";
     public string XboxTexturesBa2Name => $"{PluginBase} - Textures_xbox.ba2";
     public ScriptsSection? Scripts { get; init; }
@@ -259,6 +260,17 @@ internal sealed class SfModProject
     public const string CaseTwinFix = "keep one of them and delete or rename the other.";
 
     public const string FileName = "sfmod.json";
+
+    /// <summary>Null when the folder and its subfolders can be listed, else why not (a locked or permission-denied folder).</summary>
+    static string? Unreadable(string folder)
+    {
+        try
+        {
+            foreach (var _ in Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.AllDirectories)) { }
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return e.Message; }
+    }
 
     static readonly string[] TopFields = { "$schema", "name", "version", "plugin", "scripts", "builder", "steps", "dist", "stage", "xbox", "creationsOut", "assets", "archives", "parts", "zip", "check", "voice" };
     static readonly string[] VoiceFields = { "source", "faces", "out", "wwiseProject", "conversion", "reuse", "replace" };
@@ -447,9 +459,13 @@ internal sealed class SfModProject
             // creationsOut inside dist: the next build's plugin step empties dist and would delete the user's files there
             if (creationsOut != null && dist != null && (SamePath(creationsOut, dist) || IsUnder(creationsOut, dist)))
                 Error("creationsOut", $"it is {(SamePath(creationsOut, dist) ? "the same folder as" : "inside")} dist ({dist}), which the plugin step empties on every build, files you added included.", "use a folder of its own, for example \"creations-out\".");
+            // dist or creationsOut inside stage: every build empties stage (compile refuses it too), so say it here
+            foreach (var (field, path) in new[] { ("dist", dist), ("creationsOut", creationsOut) })
+                if (path != null && stage != null && IsUnder(path, stage))
+                    Error(field, $"it is inside stage ({stage}), which every build empties, so the files made there would be deleted.", $"use a folder of its own outside stage, for example \"{(field == "dist" ? "dist" : "creations-out")}\".");
             // zip.folder in stage: every build empties stage and the zips would go with it
             if (zipFolder != null && stage != null && (SamePath(zipFolder, stage) || IsUnder(zipFolder, stage)))
-                Error("zip.folder", $"it is {(SamePath(zipFolder, stage) ? "the same folder as" : "inside")} stage ({stage}), which every build empties.", "use a folder outside dist and stage, for example the mod's own folder (the default).");
+                Error("zip.folder", $"it is {(SamePath(zipFolder, stage) ? "the same folder as" : "inside")} stage ({stage}), which every build empties.", "use a folder outside stage, for example the mod's own folder (the default); a folder inside dist is allowed.");
             var zipSplit = true;
             if (root.TryGetProperty("zip", out var zsec) && zsec.ValueKind == JsonValueKind.Object && zsec.TryGetProperty("split", out var zs) && zs.ValueKind != JsonValueKind.Null)
             {
@@ -473,7 +489,7 @@ internal sealed class SfModProject
                 if (extra.Any(x => string.Equals(x.Name, a, StringComparison.OrdinalIgnoreCase)))
                     Error("zip.archives", $"\"{a}\" is also in the archives list, which pack makes.", "list it in one place only: in archives when pack makes or copies it, in zip.archives when your builder writes it.");
             // a part's archive may not take a name another archive of this build has
-            var otherArchives = new[] { p.Ba2Name, p.TexturesBa2Name, p.XboxBa2Name, p.XboxTexturesBa2Name }
+            var otherArchives = new[] { p.Ba2Name, p.TexturesBa2Name, p.XboxBa2Name, p.XboxTexturesBa2Name, p.PsBa2Name }
                 .Concat(extra.Select(x => x.Name)).Concat(zipArchives).ToList();
             for (var i = 0; i < parts.Count; i++)
                 if (parts[i].Scripts != null && otherArchives.Contains(parts[i].Ba2Name, StringComparer.OrdinalIgnoreCase))
@@ -484,7 +500,7 @@ internal sealed class SfModProject
                     Error("zip.files", $"\"{inZip}\" is a name the build itself puts in the zip (the plugin and its archives come from dist).", "leave the plugin and the archives out of zip.files.");
             // all four of pack's names are refused, made by this build or not: pack deletes the PC ones from dist as
             // old leftovers and writes the Xbox ones into creations-out over whatever is there
-            var packNames = new[] { p.Ba2Name, p.TexturesBa2Name, p.XboxBa2Name, p.XboxTexturesBa2Name };
+            var packNames = new[] { p.Ba2Name, p.TexturesBa2Name, p.XboxBa2Name, p.XboxTexturesBa2Name, p.PsBa2Name };
             foreach (var a in zipArchives)
                 if (packNames.Contains(a, StringComparer.OrdinalIgnoreCase))
                     Error("zip.archives", $"\"{a}\" is a name that sf-mod-build pack uses for its own archives.", "give your builder's archive another name (for example \"MyMod - Extra.ba2\"), and list only archives your builder writes.");
@@ -827,6 +843,11 @@ internal sealed class SfModProject
                 Error("voice.source", $"the folder {source} isn't there.", "give the folder that holds the WAVs (<voice type>\\<FILENAME>.wav), relative to sfmod.json.");
                 source = null;
             }
+            if (source != null && Unreadable(source) is { } why)
+            {
+                Error("voice.source", $"the folder {source} can't be read ({why}).", "give the folder that holds the WAVs, one you may read, and close any program that locks it.");
+                source = null;
+            }
             var output = Folder(v, "out", Path.Combine(".build", "voice"), "voice.out");
             if (output != null)
             {
@@ -871,8 +892,16 @@ internal sealed class SfModProject
             {
                 if (Directory.Exists(wfull))
                 {
-                    var found = Directory.GetFiles(wfull, "*.wproj");
-                    if (found.Length == 1) wproj = found[0];
+                    string[] found;
+                    try { found = Directory.GetFiles(wfull, "*.wproj"); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        Error("voice.wwiseProject", $"the folder {wfull} can't be read ({e.Message}).", "give a Wwise project folder you may read, and close any program that locks it.");
+                        found = Array.Empty<string>();
+                        wfull = "";
+                    }
+                    if (wfull.Length == 0) { }
+                    else if (found.Length == 1) wproj = found[0];
                     else Error("voice.wwiseProject", found.Length == 0 ? $"{wfull} holds no .wproj file." : $"{wfull} holds {found.Length} .wproj files.", "give the folder that holds your Wwise project's one .wproj file, or the .wproj itself.");
                 }
                 else if (System.IO.File.Exists(wfull) && wfull.EndsWith(".wproj", StringComparison.OrdinalIgnoreCase)) wproj = wfull;

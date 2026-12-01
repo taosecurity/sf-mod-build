@@ -177,7 +177,7 @@ internal static class Common
     public static HashSet<string> OwnNames(SfModProject project)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            { project.Plugin, project.Ba2Name, project.TexturesBa2Name, project.XboxBa2Name, project.XboxTexturesBa2Name };
+            { project.Plugin, project.Ba2Name, project.TexturesBa2Name, project.XboxBa2Name, project.XboxTexturesBa2Name, project.PsBa2Name };
         foreach (var part in project.Parts) { names.Add(part.Plugin); names.Add(part.Ba2Name); }
         names.UnionWith(project.Archives.Select(a => a.Name));
         names.UnionWith(project.ZipArchives);
@@ -298,9 +298,15 @@ internal static class Common
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return $"{folder} can't be cleaned out: {e.Message} Fix: close any program using files there and run again";
+            return $"{folder} can't be cleaned out: {e.Message} Fix: {DeleteFix(e)}";
         }
     }
+
+    /// <summary>The fix hint for a failed delete: Windows reports a read-only file as "access denied"
+    /// (UnauthorizedAccessException), which closing programs doesn't cure; a file in use is an IOException.</summary>
+    public static string DeleteFix(Exception e) => e is UnauthorizedAccessException
+        ? "if a file there is read-only, clear its read-only mark (file Properties) or check you may change the folder; otherwise close any program using files there; then run again"
+        : "close any program using files there and run again";
 
     /// <summary>File.Copy, then clears a read-only mark the copy took from its source, so the next build can delete
     /// the copy from dist, stage or creations-out.</summary>
@@ -325,7 +331,7 @@ internal static class Common
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return $"{folder} can't be emptied: {e.Message} Fix: close any program using files there and run again";
+            return $"{folder} can't be emptied: {e.Message} Fix: {DeleteFix(e)}";
         }
     }
 

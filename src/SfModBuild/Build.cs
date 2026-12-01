@@ -47,7 +47,10 @@ internal static class Build
             {
                 var project = Common.LoadProject(p, TextWriter.Null, "");
                 zipPaths = project == null ? new() : Zip.ZipPaths(project);
-                if (project is { Xbox: true }) creationsNote = $"note: the Creations check runs on the creations-out folder, not on the PC zip, and build does not run it. Run: sf-mod-check release \"{Path.GetFullPath(project.CreationsOut)}\" --profile creations";
+                if (project is { Xbox: true })
+                    creationsNote = project.HasMainArchive || project.HasTexturesArchive
+                        ? $"note: the Creations check runs on the creations-out folder, not on the PC zip, and build does not run it. Run: sf-mod-check release \"{Path.GetFullPath(project.CreationsOut)}\" --profile creations"
+                        : $"note: this mod has nothing to pack, so no creations-out folder is made; the Creations check runs on the plugin in dist, and build does not run it. Run: sf-mod-check release \"{Path.GetFullPath(project.Dist)}\" --profile creations";
             }
         }
         if (creationsNote != null) stdout.WriteLine(creationsNote);

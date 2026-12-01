@@ -335,7 +335,7 @@ internal static class Pack
             try { f.Delete(); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                stdout.WriteLine($"RESULT: CANNOT PACK (\"{f.Name}\", an earlier build's file in {project.CreationsOut}, couldn't be deleted: {e.Message}). Fix: close any program using it and run again.");
+                stdout.WriteLine($"RESULT: CANNOT PACK (\"{f.Name}\", an earlier build's file in {project.CreationsOut}, couldn't be deleted: {e.Message}). Fix: {Common.DeleteFix(e)}.");
                 return ExitCodes.BadInput;
             }
             Log.Write($"deleted from creations-out (made by an earlier build): {f.FullName}");
@@ -348,16 +348,22 @@ internal static class Pack
             // were refused above)
             var copies = Directory.GetFiles(project.Dist).Order(StringComparer.OrdinalIgnoreCase).Where(Common.Shippable).ToList();
             // listed before anything is written, so a copy or Archive2 run that fails still leaves its file listed
-            Common.RecordMade(project.CreationsOut, copies.Concat(xboxJobs.Select(j => j.Ba2)).Select(Path.GetFileName).Select(n => n!), add: false);
+            Common.RecordMade(project.CreationsOut, copies.Concat(xboxJobs.Select(j => j.Ba2)).Select(Path.GetFileName).Select(n => n!).Concat(project.HasMainArchive ? new[] { project.PsBa2Name } : Array.Empty<string>()), add: false);
             foreach (var f in copies)
             {
                 Common.CopyFile(f, Path.Combine(project.CreationsOut, Path.GetFileName(f)), overwrite: true);
                 Log.Write($"copied {f} into {project.CreationsOut}");
             }
+            // PS5 reads PC-format archives (audio apart), so its Main is a copy of the PC one
+            if (project.HasMainArchive)
+            {
+                Common.CopyFile(Path.Combine(project.Dist, project.Ba2Name), Path.Combine(project.CreationsOut, project.PsBa2Name), overwrite: true);
+                Log.Write($"copied {project.Ba2Name} into {project.CreationsOut} as {project.PsBa2Name}");
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            stdout.WriteLine($"RESULT: CANNOT PACK (dist's files couldn't be copied into {project.CreationsOut}: {e.Message}). Fix: close any program using files there and run again.");
+            stdout.WriteLine($"RESULT: CANNOT PACK (dist's files couldn't be copied into {project.CreationsOut}: {e.Message}). Fix: {Common.DeleteFix(e)}.");
             return ExitCodes.BadInput;
         }
         foreach (var job in xboxJobs)
@@ -663,7 +669,7 @@ internal static class Pack
                 ? $"the creations-out folder {project.CreationsOut} is a link or junction to {to}, so pack would delete archives wherever it points"
                 : null;
             if (why == null)
-                files = new[] { project.XboxBa2Name, project.XboxTexturesBa2Name, project.Ba2Name, project.TexturesBa2Name }
+                files = new[] { project.XboxBa2Name, project.XboxTexturesBa2Name, project.PsBa2Name, project.Ba2Name, project.TexturesBa2Name }
                     .SelectMany(n => Common.FilesNamed(project.CreationsOut, n)).ToList();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
