@@ -525,6 +525,21 @@ public class VoiceTests
         Assert.Equal(0, r.Ran("WwiseConsole"));
     }
 
+    /// <summary>0.7.0 code-review round 2: Main_xbox and Main_ps sort ahead of Main, and their audio isn't PC audio.</summary>
+    [Fact]
+    public void ReuseSkipsConsoleArchives()
+    {
+        using var r = new Rig(ReuseJson);
+        r.Tsv += Row("npcfmyvoice", "0001A2B5", "Five.");
+        r.Archive(Path.Combine("game", "Data", "HelperCrew - Main.ba2"), Voiced("HelperCrew.esm", "npcfmyvoice", "0001A2B5", ".wem", "pc five"));
+        var xbox = r.Archive(Path.Combine("game", "Data", "HelperCrew - Main_xbox.ba2"), Voiced("HelperCrew.esm", "npcfmyvoice", "0001A2B5", ".wem", "xbox five"));
+        var ps = r.Archive(Path.Combine("game", "Data", "HelperCrew - Voices_en_ps.ba2"), Voiced("HelperCrew.esm", "npcfmyvoice", "0001A2B5", ".wem", "ps five"));
+        Assert.Equal(0, r.Run(out var o));
+        Assert.Equal("pc five", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B5.wem")));
+        Assert.DoesNotContain(xbox, r.Listed);
+        Assert.DoesNotContain(ps, r.Listed);
+    }
+
     [Fact]
     public void TheFirstReusePluginThatHasTheFileWinsAndAWavWinsOverReuse()
     {

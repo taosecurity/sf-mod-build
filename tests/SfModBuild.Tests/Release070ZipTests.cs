@@ -233,4 +233,35 @@ public partial class ZipCheckBuildTests
             Assert.Contains("MISSING", output);
         }
     }
+
+    /// <summary>0.7.0 code-review round 2: an entry name can't fake an ok line or move the cursor.</summary>
+    [Fact]
+    public void VerifyEscapesEntryNames()
+    {
+        var (t, _, _, env) = Setup();
+        using (t)
+        {
+            var data = t.Dir("Data");
+            var zip = MadeZip(t, new Dictionary<string, string> { ["Bad.esm\rok       Bad.esm"] = "x", ["Two\u001b[2K.esm"] = "y" }, "odd.zip");
+            Assert.Equal(ExitCodes.Failed, RunApp(env, out var output, "verify", zip, "--against", data));
+            Assert.Contains("MISSING  Bad.esm\\rok       Bad.esm", output);
+            Assert.Contains("MISSING  Two\\u001b[2K.esm", output);
+            Assert.False(output.Replace("\r\n", "\n").Contains('\r'));
+            Assert.False(output.Contains('\u001b'));
+        }
+    }
+
+    /// <summary>0.7.0 code-review round 2: without git the zip's bytes follow dist's file times, and zip says so.</summary>
+    [Fact]
+    public void ZipSaysWhenNoGitCommitGivesTheTime()
+    {
+        var (t, sfmod, _, env) = Setup();
+        using (t)
+        {
+            Assert.Equal(ExitCodes.Ok, RunApp(env, out var o1, "zip", sfmod));
+            Assert.Contains("note     no git commit found", o1);
+            Assert.Equal(ExitCodes.Ok, RunApp(env, out var o2, "zip", sfmod, "--source-date", "1700000000"));
+            Assert.DoesNotContain("no git commit found", o2);
+        }
+    }
 }

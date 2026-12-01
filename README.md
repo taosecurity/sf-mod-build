@@ -123,7 +123,8 @@ One `sf-mod-build build` runs five steps in order and stops at the first one tha
 3. It packs the compiled scripts and your loose files (meshes, materials, sounds, terrain) into `<Plugin> - Main.ba2`
    and your textures into `<Plugin> - Textures.ba2`, with **your own** Creation Kit Archive2 (and the Xbox archives
    for Creations, if you ask for them).
-4. It writes a zip that Vortex and Mod Organizer 2 install as is, with the same bytes every time from the same inputs.
+4. It writes a zip that Vortex and Mod Organizer 2 install as is, with the same bytes every time from the same git commit
+   (see [Reproducible builds](#reproducible-builds)).
    A mod with more than one plugin gets one zip per plugin (see [More plugins: parts](#more-plugins-parts)).
 5. It runs the `release` check of sf-mod-check on each zip, when you have it.
 
@@ -691,7 +692,7 @@ with `sf-mod-build voice`. Here is what it does:
 ### Lines another plugin owns: reuse and replace (0.7.0)
 
 Two more routes give voice files to lines whose recording your WAVs don't cover. English voices only: archives of other
-languages are not searched.
+languages are not searched, and neither are console archives (`_xbox`, `_ps`).
 
 **Reuse** gives a new line of your plugin an existing recording, the way a copied line in the Creation Kit would. A
 line with no WAV takes the `.wem` of the same voice type and number from the plugins you list, and that plugin's

@@ -365,6 +365,8 @@ internal static class Zip
             return ExitCodes.BadInput;
         }
         Log.Write($"zip: every entry gets {stamp:yyyy-MM-dd HH:mm:ss} UTC ({timeWhy})");
+        if (timeWhy.StartsWith("the newest file", StringComparison.Ordinal))
+            stdout.WriteLine("note     no git commit found for the mod folder, so the zip's entry times come from its newest file and change when dist is rebuilt. Give --source-date or SOURCE_DATE_EPOCH for the same bytes every time");
         // every zip goes to its temp file first and all are moved in after, so a zip that can't be written replaces
         // nothing; a move that fails names the zips already replaced
         var temps = new List<(Job Job, string Temp)>();

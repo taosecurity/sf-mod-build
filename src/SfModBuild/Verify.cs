@@ -72,10 +72,12 @@ internal static class Verify
                             theirs = Convert.ToHexString(SHA256.HashData(s)).ToLowerInvariant();
                         }
                     }
-                    Log.Write($"verify: {e.FullName}: {mine} here, {theirs ?? "nothing"} there");
-                    if (theirs == null) { missing++; stdout.WriteLine($"MISSING  {e.FullName}"); }
-                    else if (theirs != mine) { differ++; stdout.WriteLine($"DIFFERS  {e.FullName}"); }
-                    else { same++; stdout.WriteLine($"ok       {e.FullName}"); }
+                    // a zip from someone else may name an entry with a line break or terminal codes
+                    var shown = Common.OneLine(e.FullName);
+                    Log.Write($"verify: {shown}: {mine} here, {theirs ?? "nothing"} there");
+                    if (theirs == null) { missing++; stdout.WriteLine($"MISSING  {shown}"); }
+                    else if (theirs != mine) { differ++; stdout.WriteLine($"DIFFERS  {shown}"); }
+                    else { same++; stdout.WriteLine($"ok       {shown}"); }
                 }
                 if (differ + missing == 0)
                 {

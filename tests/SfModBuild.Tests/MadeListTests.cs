@@ -44,6 +44,8 @@ public partial class PluginPackTests
             CompiledScripts(t);
             t.File(Path.Combine("mod", "dist", "MyMod.esm"), "made-up plugin");
             t.File(Path.Combine("mod", "creations-out", "MyMod-0.1.0.zip"), "the last build's zip");
+            // 0.7.0 code-review round 2: the zip's checksum list stays beside it too
+            t.File(Path.Combine("mod", "creations-out", "MyMod-0.1.0.zip.files.sha256"), "its checksum list");
             env.ExecResult = FakeArchive2;
             var code = RunApp(env, out var output, "pack", sfmod, "--game", game);
             Assert.True(code == ExitCodes.Ok, output);

@@ -610,7 +610,8 @@ internal static class Voice
     /// <summary>The places to look for a voice.reuse plugin's files, first match wins: the entry's sources, then each
     /// --masters-dir folder, then the game's Data. In a folder, loose files come first, then the archives named
     /// "&lt;plugin&gt; - *.ba2" in reverse name order, so Voices02 wins over Voices01 and the Patch archives over both, as
-    /// the game's own archive lists load them. Texture archives and other languages' voice archives are left out.</summary>
+    /// the game's own archive lists load them. Texture archives, console archives (_xbox, _ps) and other languages'
+    /// voice archives are left out.</summary>
     static List<Place> Places(SfModProject.ReuseEntry entry, List<string> masters, string data)
     {
         var places = new List<Place>();
@@ -632,6 +633,8 @@ internal static class Voice
                 if (!name.StartsWith(stem, StringComparison.OrdinalIgnoreCase)) continue;
                 var suffix = name[stem.Length..^4];
                 if (suffix.StartsWith("Textures", StringComparison.OrdinalIgnoreCase)) continue;
+                // the console copies (Main_xbox, Main_ps, Voices_en_ps) sort ahead of the PC archive, and Xbox audio isn't PC audio
+                if (suffix.EndsWith("_xbox", StringComparison.OrdinalIgnoreCase) || suffix.EndsWith("_ps", StringComparison.OrdinalIgnoreCase)) continue;
                 var lang = Regex.Match(suffix, "^voices_([a-z]{2})(?![a-z])", RegexOptions.IgnoreCase);
                 if (lang.Success && !lang.Groups[1].Value.Equals("en", StringComparison.OrdinalIgnoreCase)) continue;
                 places.Add(new Place(a, true));

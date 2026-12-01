@@ -141,7 +141,7 @@ internal static class Pack
             foreach (var e in d.EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0 }).OrderBy(e => e.Name, StringComparer.Ordinal))
             {
                 // zip.folder at or inside creations-out: the zips (or the folder holding them) stay, as in dist
-                if (zipsHere && e is FileInfo z && (z.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || z.Name.EndsWith(Zip.PartialSuffix, StringComparison.OrdinalIgnoreCase))) continue;
+                if (zipsHere && e is FileInfo z && (z.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || z.Name.EndsWith(".zip" + Zip.SumsSuffix, StringComparison.OrdinalIgnoreCase) || z.Name.EndsWith(Zip.PartialSuffix, StringComparison.OrdinalIgnoreCase))) continue;
                 if (e is DirectoryInfo && Common.HoldsZipFolder(project, e.FullName)) continue;
                 // only plain files are ever deleted here: a folder (or a link) is always the user's
                 if (e is FileInfo f && f.LinkTarget == null && mine.Contains(f.Name)) delete.Add(f);
