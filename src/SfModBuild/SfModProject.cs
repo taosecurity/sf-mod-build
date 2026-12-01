@@ -100,7 +100,7 @@ namespace SfModBuild;
 internal sealed record ProjectProblem(string Field, string Problem, string Fix, bool IsWarning = false)
 {
     public string Format(string file) =>
-        $"{(IsWarning ? "WARNING" : "PROBLEM")}: {file}: {Field}: {Problem} Fix: {Fix}";
+        Common.OneLine($"{(IsWarning ? "WARNING" : "PROBLEM")}: {file}: {Field}: {Problem} Fix: {Fix}");
 }
 
 /// <summary>A loaded sfmod.json with every path made absolute.</summary>

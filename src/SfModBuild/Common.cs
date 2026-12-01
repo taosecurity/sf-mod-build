@@ -24,6 +24,25 @@ internal static class Common
         return project;
     }
 
+    /// <summary>Text from a file (a plugin name, a project value) made safe to print on one line: control, format
+    /// (bidi marks, zero-width), line and paragraph separator characters are written as \uXXXX (a line break as \n or
+    /// \r), so a name can't fake a line, move the cursor or reorder the text. Tabs and everything else stay.</summary>
+    public static string OneLine(string text)
+    {
+        System.Text.StringBuilder? sb = null;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var ch = text[i];
+            var raw = ch != '\t' && char.GetUnicodeCategory(ch) is System.Globalization.UnicodeCategory.Control
+                or System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.LineSeparator
+                or System.Globalization.UnicodeCategory.ParagraphSeparator;
+            if (!raw) { sb?.Append(ch); continue; }
+            sb ??= new System.Text.StringBuilder(text.Length + 16).Append(text, 0, i);
+            sb.Append(ch switch { '\n' => "\\n", '\r' => "\\r", _ => $"\\u{(int)ch:x4}" });
+        }
+        return sb?.ToString() ?? text;
+    }
+
     /// <summary>The game named by --game, else the first one found (Steam before Game Pass).</summary>
     public static GameInstall? FindGame(string? option, IHostEnv env, out string? error)
     {

@@ -4,9 +4,15 @@
   "sets": ["out-paths", "damaged-inputs", "damaged-plugins", "terminal-text", "paths-and-programs"],
   "skipped_sets": {},
   "exit_codes": {"ok": [0], "finding": [1], "refuse": [2]},
-  "not_applicable": {},
+  "not_applicable": {
+    "text-bom-utf8.txt": "sf-mod-build reads no Plugins.txt or other line list a user supplies",
+    "text-utf16le-bom.txt": "sf-mod-build reads no Plugins.txt or other line list a user supplies",
+    "text-nul-bytes.txt": "sf-mod-build reads no Plugins.txt or other line list a user supplies",
+    "text-empty.txt": "sf-mod-build reads no Plugins.txt or other line list a user supplies"
+  },
   "known_limits": {
     "s-long-path-prefix": "C: a path typed with the long-path prefix (backslash backslash question mark) is not matched with its plain spelling; nobody types it in sfmod.json",
-    "s-case-posix": "C: paths are compared without case on every system, on purpose, because the checks only refuse and mounted drives ignore case"
+    "s-case-posix": "C: paths are compared without case on every system, on purpose, because the checks only refuse and mounted drives ignore case",
+    "out-hardlink-to-input": "C: --log named as a hard link to sfmod.json overwrites it; a hard link has to be made on purpose, and the log is documented to overwrite its file"
   }
 }

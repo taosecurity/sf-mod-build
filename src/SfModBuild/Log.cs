@@ -31,7 +31,11 @@ internal static class Log
             var dir = Path.GetDirectoryName(full);
             if (dir != null && !Directory.Exists(dir))
                 return $"can't write the log file {full}: the folder {dir} doesn't exist. Make the folder, or give --log a path in a folder that exists.";
-            var ext = Path.GetExtension(full).ToLowerInvariant();
+            if (Path.GetFileName(full).Contains(':'))
+                return $"won't write the log to {full}: a colon in the file name makes a hidden data stream on Windows, not a file you can see. Give --log a plain file name, for example --log sf-mod-build-log.txt";
+            // a link made by the user: the extension rule applies to the file it leads to
+            var linked = File.Exists(full) ? new FileInfo(full).ResolveLinkTarget(returnFinalTarget: true)?.FullName : null;
+            var ext = Path.GetExtension(linked ?? full).ToLowerInvariant();
             if (ext is ".esm" or ".esp" or ".esl" or ".ba2" or ".zip" or ".psc" or ".pex" or ".json" or ".cs" or ".csproj")
                 return $"won't write the log to {full}: that looks like one of your mod's files, and the log would overwrite it. " +
                        "Give --log a .txt file, for example --log sf-mod-build-log.txt";
