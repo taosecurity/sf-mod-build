@@ -22,6 +22,18 @@ public partial class ZipCheckBuildTests
         }
     }
 
+    // bug hunt (step 9 of the relay): validate's xbox line names the _ps archive that pack writes
+    [Fact]
+    public void ValidateXboxLineNamesThePsArchive()
+    {
+        var (t, sfmod, _, env) = Setup(Json.Replace("\"xbox\": false", "\"xbox\": true"));
+        using (t)
+        {
+            RunApp(env, out var output, "validate", sfmod);
+            Assert.Contains("Main_ps.ba2", output);
+        }
+    }
+
     // row 6: the hint no longer tells a modder to leave dist, which is allowed
     [Fact]
     public void ZipFolderInsideStageHintSaysAFolderInsideDistIsAllowed()

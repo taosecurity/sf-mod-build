@@ -104,7 +104,7 @@ internal static class Validate
         foreach (var line in Steps.Shown(p)) o.WriteLine($"runs:     {line}");
         o.WriteLine($"dist:     {p.Dist}");
         o.WriteLine($"stage:    {p.Stage}");
-        var xboxArchives = (p.HasMainArchive ? new[] { p.XboxBa2Name } : Array.Empty<string>())
+        var xboxArchives = (p.HasMainArchive ? new[] { p.XboxBa2Name, p.PsBa2Name } : Array.Empty<string>())
             .Concat(p.HasTexturesArchive ? new[] { p.XboxTexturesBa2Name } : Array.Empty<string>()).ToList();
         o.WriteLine($"xbox:     {(!p.Xbox ? "no" : xboxArchives.Count == 0 ? $"yes, but there is nothing to pack for it; {p.CreationsOut} isn't made" : $"yes, {string.Join(" and ", xboxArchives.Select(a => $"\"{a}\""))} in {p.CreationsOut}")}");
         if (!Zip.Splits(p))
