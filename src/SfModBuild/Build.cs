@@ -6,12 +6,12 @@ namespace SfModBuild;
 internal static class Build
 {
     public const string Usage =
-        "usage: sf-mod-build build [<sfmod.json or its folder>] [--game <game folder>] [--checker <exe>] [--masters-dir <folder>]... [--wwise <folder>] [--require-check] [--verbose] [--log <file>]\n" +
+        "usage: sf-mod-build build [<sfmod.json or its folder>] [--game <game folder>] [--checker <exe>] [--masters-dir <folder>]... [--wwise <folder>] [--source-date <time>] [--require-check] [--verbose] [--log <file>]\n" +
         "  compile, plugin, voice (only with a voice section in sfmod.json), pack, zip and check in order; stops at the first step that fails\n" +
         "  the plugin step shows BuildKit's gap check result (--verbose shows the builder's other lines)\n" +
         "  the check step checks the PC zip (each zip, for a mod with parts); the Creations check runs on the creationsOut folder (default creations-out): sf-mod-check release <creationsOut folder> --profile creations";
 
-    public static readonly ArgSpec Spec = new(Check.Spec.ValueOptions.Append("--wwise").ToArray(), Check.Spec.Flags, Check.Spec.MaxPositionals, Check.Spec.Repeatable);
+    public static readonly ArgSpec Spec = new(Check.Spec.ValueOptions.Append("--wwise").Append("--source-date").ToArray(), Check.Spec.Flags, Check.Spec.MaxPositionals, Check.Spec.Repeatable);
 
     public static int Run(ParsedArgs p, IHostEnv env, TextWriter stdout)
     {

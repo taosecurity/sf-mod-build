@@ -3,8 +3,8 @@
 // .NET may compress differently). A plugin in parts, or a part's archive, missing from dist stops it. Contents: dist's top-level files (never zips or .psc) plus each zip.files entry
 // under its name in the zip. A .ba2 in dist that this build doesn't make is refused (sf-mod-build ships only the archives
 // it builds and the ones zip.archives lists); the mod's own archives go in under their own spelling, whatever their letter case in dist. Entries
-// are sorted by name (ordinal), use forward slashes, a fixed timestamp (2000-01-01 00:00) and deflate. The zip is
-// written to a temp file beside it and then moved into place.
+// are sorted by name (ordinal), use forward slashes, the mod's source time (--source-date, else SOURCE_DATE_EPOCH, else the mod's last git commit, else its newest file) and deflate. The zip is
+// written to a temp file beside it and then moved into place. Beside each zip goes <zip>.files.sha256 (sha256sum format).
 // Exit 0 when the zip was written, 1 when writing it failed, 2 bad input or setup (no plugin in dist, a missing file,
 // two files with the same name, an archive this build doesn't make).
 using System.IO.Compression;
@@ -14,23 +14,83 @@ namespace SfModBuild;
 internal static class Zip
 {
     public const string Usage =
-        "usage: sf-mod-build zip [<sfmod.json or its folder>] [--verbose] [--log <file>]\n" +
-        "  writes the mod's zip (dist's files plus zip.files; zip.archives lists the archives your builder writes there) with fixed order and timestamps, so every run gives the same bytes\n" +
-        "  (on the same operating system and .NET version)\n" +
+        "usage: sf-mod-build zip [<sfmod.json or its folder>] [--source-date <seconds since 1970 or 2026-12-01T10:00:00Z>] [--verbose] [--log <file>]\n" +
+        "  writes the mod's zip (dist's files plus zip.files; zip.archives lists the archives your builder writes there) with a fixed order and the mod's source time\n" +
+        "  on every file, so the same files and commit give the same bytes (on the same operating system and .NET version)\n" +
+        "  the time is --source-date, else the SOURCE_DATE_EPOCH variable, else the time of the mod folder's last git commit, else the newest file going in the zip\n" +
+        "  beside each zip it writes <zip>.files.sha256 (one \"<sha256>  <name in the zip>\" line per file; check it with sha256sum -c or sf-mod-build verify)\n" +
         "  a mod with parts gets one zip per plugin: {name}-{version}.zip and {name}-<Part>-{version}.zip (zip.split false keeps one zip)";
 
-    public static readonly ArgSpec Spec = new(Array.Empty<string>(), Array.Empty<string>(), MaxPositionals: 1);
-
-    /// <summary>Every entry gets this time, so the zip doesn't change when the files haven't.</summary>
-    public static readonly DateTimeOffset FixedTime = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    public static readonly ArgSpec Spec = new(new[] { "--source-date" }, Array.Empty<string>(), MaxPositionals: 1);
 
     public const string PartialSuffix = ".sfmb-partial";
+
+    /// <summary>The ending of the checksum list written beside each zip.</summary>
+    public const string SumsSuffix = ".files.sha256";
+
+    static readonly DateTimeOffset DosMin = new(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    static readonly DateTimeOffset DosMax = new(2107, 12, 31, 23, 59, 58, TimeSpan.Zero);
+
+    /// <summary>Reads --source-date or SOURCE_DATE_EPOCH: whole seconds since 1970, or a date such as 2026-12-01 or
+    /// 2026-12-01T10:00:00Z (a date with no zone counts as UTC). Null when it is neither.</summary>
+    public static DateTimeOffset? ParseSourceDate(string text)
+    {
+        text = text.Trim();
+        if (text.Length > 0 && text.All(char.IsAsciiDigit))
+            return long.TryParse(text, out var secs) && secs <= 253402300799 ? DateTimeOffset.FromUnixTimeSeconds(secs) : null;
+        return DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var d) ? d.ToUniversalTime() : null;
+    }
+
+    /// <summary>The time every entry gets (a zip can hold 1980 to 2107, in even seconds): the option, else
+    /// SOURCE_DATE_EPOCH, else the mod folder's last git commit, else the newest file going in. Null (with the reason)
+    /// when the option or the variable can't be read. Says where the time came from in why.</summary>
+    public static DateTimeOffset? SourceTime(SfModProject project, IEnumerable<string> sources, IHostEnv? env, string? option, out string? error, out string why)
+    {
+        error = null;
+        DateTimeOffset t;
+        if (option != null)
+        {
+            if (ParseSourceDate(option) is not { } o) { error = $"--source-date \"{option}\" isn't a time. Fix: give seconds since 1970 (such as 1796119200) or a date (such as 2026-12-01T10:00:00Z)"; why = ""; return null; }
+            t = o; why = "--source-date";
+        }
+        else if (env?.EnvVar("SOURCE_DATE_EPOCH") is { Length: > 0 } fromEnv)
+        {
+            if (ParseSourceDate(fromEnv) is not { } e) { error = $"SOURCE_DATE_EPOCH \"{fromEnv}\" isn't a time. Fix: set it to seconds since 1970 (such as 1796119200), or remove it"; why = ""; return null; }
+            t = e; why = "SOURCE_DATE_EPOCH";
+        }
+        else if (GitTime(project, env) is { } g) { t = g; why = "the mod's last git commit"; }
+        else
+        {
+            var newest = DateTimeOffset.MinValue;
+            foreach (var f in sources)
+            {
+                var m = new DateTimeOffset(File.GetLastWriteTimeUtc(f), TimeSpan.Zero);
+                if (m > newest) newest = m;
+            }
+            t = newest == DateTimeOffset.MinValue ? DosMin : newest;
+            why = "the newest file in the zip (no git commit found)";
+        }
+        if (t < DosMin) t = DosMin;
+        if (t > DosMax) t = DosMax;
+        // the zip format keeps even seconds only
+        t = DateTimeOffset.FromUnixTimeSeconds(t.ToUnixTimeSeconds() / 2 * 2);
+        return t;
+    }
+
+    static DateTimeOffset? GitTime(SfModProject project, IHostEnv? env)
+    {
+        if (env == null || PathSearch.Find(env, "git") is not { } git) return null;
+        var r = env.Exec(git, "log -1 --format=%ct -- .", project.Folder, TimeSpan.FromSeconds(30));
+        if (r.Why != null || r.ExitCode != 0) { Log.Write($"zip: git gave no commit time ({r.Why ?? "exit code " + r.ExitCode})"); return null; }
+        var line = r.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        return line.Length > 0 && line.All(char.IsAsciiDigit) && long.TryParse(line, out var secs) && secs < 253402300799 ? DateTimeOffset.FromUnixTimeSeconds(secs) : null;
+    }
 
     public static int Run(ParsedArgs p, IHostEnv env, TextWriter stdout)
     {
         var project = Common.LoadProject(p, stdout, "CANNOT ZIP");
         if (project == null) return ExitCodes.BadInput;
-        return Write(project, stdout);
+        return Write(project, stdout, env, p.Get("--source-date"));
     }
 
     /// <summary>What goes in the zip, sorted by name in the zip: (full path here, name in the zip). Null (with the
@@ -289,7 +349,7 @@ internal static class Zip
     static bool IsDistFile(SfModProject project, string source) =>
         string.Equals(Path.GetFullPath(Path.GetDirectoryName(source) ?? ""), Path.GetFullPath(project.Dist), StringComparison.OrdinalIgnoreCase);
 
-    public static int Write(SfModProject project, TextWriter stdout)
+    public static int Write(SfModProject project, TextWriter stdout, IHostEnv? env = null, string? sourceDate = null)
     {
         var jobs = Plan(project, out var error);
         if (jobs == null)
@@ -297,9 +357,17 @@ internal static class Zip
             stdout.WriteLine($"RESULT: CANNOT ZIP ({error}).");
             return ExitCodes.BadInput;
         }
+        var stamp = SourceTime(project, jobs.SelectMany(j => j.Entries.Select(x => x.Source)).Distinct(), env, sourceDate, out var timeError, out var timeWhy);
+        if (stamp == null)
+        {
+            stdout.WriteLine($"RESULT: CANNOT ZIP ({timeError}).");
+            return ExitCodes.BadInput;
+        }
+        Log.Write($"zip: every entry gets {stamp:yyyy-MM-dd HH:mm:ss} UTC ({timeWhy})");
         // every zip goes to its temp file first and all are moved in after, so a zip that can't be written replaces
         // nothing; a move that fails names the zips already replaced
         var temps = new List<(Job Job, string Temp)>();
+        var sumTemps = new List<(string Final, string Temp)>();
         var current = jobs[0].ZipPath;
         var replaced = new List<string>();
         try
@@ -311,17 +379,26 @@ internal static class Zip
                 Directory.CreateDirectory(Path.GetDirectoryName(job.ZipPath)!);
                 if (File.Exists(temp)) File.Delete(temp);
                 temps.Add((job, temp));
-                using var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite);
-                using var zip = new ZipArchive(fs, ZipArchiveMode.Create);
-                foreach (var (source, inZip) in job.Entries)
-                {
-                    var e = zip.CreateEntry(inZip, CompressionLevel.Optimal);
-                    e.LastWriteTime = FixedTime;
-                    using var to = e.Open();
-                    using var from = File.OpenRead(source);
-                    from.CopyTo(to);
-                    Log.Write($"zip: {inZip} <- {source} ({new FileInfo(source).Length} bytes)");
-                }
+                var sums = new System.Text.StringBuilder();
+                using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite))
+                using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+                    foreach (var (source, inZip) in job.Entries)
+                    {
+                        var e = zip.CreateEntry(inZip, CompressionLevel.Optimal);
+                        e.LastWriteTime = stamp.Value;
+                        using var to = e.Open();
+                        using var from = File.OpenRead(source);
+                        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+                        var buffer = new byte[81920];
+                        int n;
+                        while ((n = from.Read(buffer, 0, buffer.Length)) > 0) { hash.AppendData(buffer, 0, n); to.Write(buffer, 0, n); }
+                        sums.Append(Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant()).Append("  ").Append(inZip).Append('\n');
+                        Log.Write($"zip: {inZip} <- {source} ({new FileInfo(source).Length} bytes)");
+                    }
+                var sumFinal = job.ZipPath + SumsSuffix;
+                var sumTemp = sumFinal + PartialSuffix;
+                File.WriteAllText(sumTemp, sums.ToString(), new System.Text.UTF8Encoding(false));
+                sumTemps.Add((sumFinal, sumTemp));
             }
             foreach (var (job, temp) in temps)
             {
@@ -329,10 +406,15 @@ internal static class Zip
                 File.Move(temp, job.ZipPath, overwrite: true);
                 replaced.Add(Path.GetFileName(job.ZipPath));
             }
+            foreach (var (final, temp) in sumTemps)
+            {
+                current = final;
+                File.Move(temp, final, overwrite: true);
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            foreach (var (_, temp) in temps)
+            foreach (var temp in temps.Select(x => x.Temp).Concat(sumTemps.Select(x => x.Temp)))
                 try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception) { /* best effort */ }
             var already = replaced.Count == 0 ? "" : $"; already replaced: {string.Join(", ", replaced)}";
             stdout.WriteLine($"RESULT: FAILED, {current} wasn't written ({e.Message}{already}). Fix: close any program that has the zip or its files open (Vortex, an archive viewer) and run again.");
@@ -343,6 +425,7 @@ internal static class Zip
             if (jobs.Count > 1) stdout.WriteLine($"zip      {Path.GetFileName(job.ZipPath)}");
             foreach (var (_, inZip) in job.Entries) stdout.WriteLine($"zipped   {inZip}");
             stdout.WriteLine($"sha256   {Sha256(job.ZipPath)}");
+            stdout.WriteLine($"files    {Path.GetFileName(job.ZipPath)}{SumsSuffix}");
         }
         // a part zip left from an earlier build (a part since removed) is never deleted
         if (jobs.Count > 1 || Splits(project))

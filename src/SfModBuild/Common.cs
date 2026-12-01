@@ -124,7 +124,7 @@ internal static class Common
     {
         var name = Path.GetFileName(file);
         if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".psc", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(Zip.PartialSuffix, StringComparison.OrdinalIgnoreCase) || Same(name, MadeList))
+            || name.EndsWith(Zip.PartialSuffix, StringComparison.OrdinalIgnoreCase) || name.EndsWith(Zip.SumsSuffix, StringComparison.OrdinalIgnoreCase) || Same(name, MadeList))
             return false;
         return Log.FilePath is not { } log || !Same(Full(log), Full(file));
     }
@@ -273,7 +273,7 @@ internal static class Common
             {
                 var n = e.Name;
                 var file = e is FileInfo;
-                if (file && n.EndsWith(".zip", PathCase)) continue;
+                if (file && (n.EndsWith(".zip", PathCase) || n.EndsWith(".zip" + Zip.SumsSuffix, PathCase))) continue;
                 // zip.folder inside dist ("dist/release"): the zips stay, so the folder holding them stays too
                 if (!file && HoldsZipFolder(project, e.FullName)) continue;
                 // a plugin or archive counts as the build's only by a name sfmod.json gives it (0.4.0 deleted every

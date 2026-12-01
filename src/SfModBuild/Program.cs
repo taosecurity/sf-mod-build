@@ -6,6 +6,7 @@
 //   sf-mod-build voice [sfmod.json] [--game <folder>] [--checker <exe>] [--wwise <folder>] [--masters-dir <folder>]... [--verbose] [--log <file>]
 //   sf-mod-build pack [sfmod.json] [--game <folder>] [--verbose] [--log <file>]
 //   sf-mod-build zip [sfmod.json] [--verbose] [--log <file>]
+//   sf-mod-build verify <zip> --against <zip, folder or Data folder>
 //   sf-mod-build check [sfmod.json] [--game <folder>] [--checker <exe>] [--require-check] [--verbose] [--log <file>]
 //   sf-mod-build build [sfmod.json] [--game <folder>] [--checker <exe>] [--require-check] [--verbose] [--log <file>]
 //   sf-mod-build --help | --version
@@ -47,6 +48,7 @@ namespace SfModBuild
             "              ready archive copied); then steps.afterPack\n" +
             "  zip         write the mod's zip reproducibly (same files, same bytes); a mod with parts gets one zip\n" +
             "              per plugin\n" +
+            "  verify      compare a zip's files with another zip, a folder or the game's Data folder by checksum\n" +
             "  check       run sf-mod-check (or sfmodcheck) release on the zip (on each zip, for a mod with parts)\n" +
             "  build       compile, plugin, voice (with a voice section), pack, zip and check in order\n" +
             "options for every command:\n" +
@@ -83,6 +85,7 @@ namespace SfModBuild
                     "voice" => RunCommand(args, Voice.Spec, Voice.Usage, p => Voice.Run(p, env, stdout), stdout),
                     "pack" => RunCommand(args, Pack.Spec, Pack.Usage, p => Pack.Run(p, env, stdout), stdout),
                     "zip" => RunCommand(args, Zip.Spec, Zip.Usage, p => Zip.Run(p, env, stdout), stdout),
+                    "verify" => RunCommand(args, Verify.Spec, Verify.Usage, p => Verify.Run(p, stdout), stdout),
                     "check" => RunCommand(args, Check.Spec, Check.Usage, p => Check.Run(p, env, stdout), stdout),
                     "build" => Compile.ReleaseAsked(args[1..], Build.Spec) is { } buildWhy
                         ? Refuse(buildWhy)
