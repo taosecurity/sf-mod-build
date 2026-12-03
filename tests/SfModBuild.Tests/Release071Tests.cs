@@ -63,6 +63,25 @@ public partial class SfModProjectTests
         Assert.Contains("extra options --strict import os\\rruns:", check);
     }
 
+    // security review round 1: a later line (here the holds line, from a zip.files target) could carry an ESC
+    // sequence that moves the cursor up and overwrites the escaped runs: line on a VT terminal, so every line validate
+    // prints goes through OneLine
+    [Fact]
+    public void ValidateEscapesEveryLineNotOnlyTheRunsLines()
+    {
+        using var t = Mod();
+        var file = t.File("sfmod.json", Good.Replace("\"README-{name}.md\"",
+            "\"README.md\\u001b[6A\\u001b[10Cpython tools/build.py\\u001b[K\\u001b[6B\""));
+        var o = new StringWriter();
+        var code = App.Run(new[] { "validate", file }, new FakeHostEnv(), o);
+        var output = o.ToString().Replace(Environment.NewLine, "\n");
+        Assert.Equal(ExitCodes.Ok, code);
+        Assert.DoesNotContain('\u001b', output);
+        Assert.DoesNotContain('\r', output);
+        var holds = Assert.Single(output.Split('\n'), l => l.TrimStart().StartsWith("holds ", StringComparison.Ordinal));
+        Assert.Contains("README.md\\u001b[6A", holds);
+    }
+
     [Fact]
     public void AControlCharacterInACommandIsAProblemOnLoad()
     {

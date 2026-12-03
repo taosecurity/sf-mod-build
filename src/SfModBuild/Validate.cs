@@ -29,7 +29,9 @@ internal static class Validate
             stdout.WriteLine($"RESULT: {errors} PROBLEM(S) in {shown}; fix them and run validate again");
             return ExitCodes.BadInput;
         }
-        Print(project, stdout);
+        // every line goes through OneLine, not only the runs: lines: a raw ESC on a later line (a zip.files target, a
+        // dist path) could otherwise move the cursor back up and overwrite a runs: line on a VT terminal
+        Print(project, new OneLineWriter(stdout));
         var warnings = problems.Count - errors;
         stdout.WriteLine(warnings == 0 ? "RESULT: OK" : $"RESULT: OK (with {warnings} WARNING(S): see above)");
         return ExitCodes.Ok;
@@ -133,5 +135,15 @@ internal static class Validate
         // check.checker is a program a build runs and check.args go to it, so this line is escaped like the runs: lines
         o.WriteLine(Common.OneLine($"check:    {p.Checker ?? "sf-mod-check or sfmodcheck from PATH"}{(p.CheckRequired ? ", required" : ", a missing checker is a WARNING")}"
             + (p.CheckArgs.Count > 0 ? $", extra options {string.Join(" ", p.CheckArgs)}" : "")));
+    }
+
+    /// <summary>Writes each line through <see cref="Common.OneLine"/>, so no value from sfmod.json can move the cursor
+    /// or start a new line in validate's report. Print uses only WriteLine(string).</summary>
+    sealed class OneLineWriter(TextWriter inner) : TextWriter
+    {
+        public override System.Text.Encoding Encoding => inner.Encoding;
+        public override void Write(char value) => inner.Write(Common.OneLine(value.ToString()));
+        public override void Write(string? value) => inner.Write(Common.OneLine(value ?? ""));
+        public override void WriteLine(string? value) => inner.WriteLine(Common.OneLine(value ?? ""));
     }
 }
