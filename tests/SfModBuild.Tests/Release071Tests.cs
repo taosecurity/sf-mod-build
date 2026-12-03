@@ -77,7 +77,7 @@ public partial class SfModProjectTests
             }
             """);
         Assert.Null(p);
-        Assert.Contains(problems, x => x.Field.EndsWith(".suffix") && x.Problem.Contains("pack already makes"));
+        Assert.Contains(problems, x => x.Field.EndsWith(".suffix") && x.Problem.Contains("pack already makes") && x.Problem.Contains("voice files"));
     }
 
     [Fact]

@@ -408,7 +408,7 @@ RESULT: OK, MyMod.esm built into C:\Mods\MyMod\dist
 `builder.project` runs the builder project's code, and `check.checker` names the checker program a build runs.
 Before you build a mod someone else made, run `sf-mod-build validate` and read its `runs:` lines, which show the
 builder and each step a build would run, and its `check:` line, which names the checker program and its extra options.
-`sf-mod-build` refuses an sfmod.json whose `builder.command`, `builder.args` or `steps` hold a control character (a tab, a carriage return, an escape code), and the `check:` line escapes such characters, so those lines always show exactly what would run.
+`sf-mod-build` refuses an sfmod.json whose `builder.command`, `builder.args` or `steps` hold a control character (a tab, a carriage return, an escape code) or an invisible format character (such as a text-direction mark), and the `check:` line shows a line break, carriage return, escape code or format character in `check.checker` or `check.args` as an escape such as `\r` (a tab there is printed as it is), so those lines show what would run.
 
 `validate` refuses a plugin name that ends in an official plugin's name (such as `-ShatteredSpace.esm`) or starts
 with `BlueprintShips-`, because the game removes such names from Plugins.txt and they stop loading. It warns

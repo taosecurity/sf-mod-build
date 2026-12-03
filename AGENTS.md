@@ -156,8 +156,9 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   arguments). `builder.command` runs whatever it names: before building a mod the person didn't write, run
   `sf-mod-build validate` and show them its `runs:` lines, which list the builder and each step the build would run,
   and its `check:` line, which names the checker program (`check.checker` runs too) and its extra options.
-  The loader refuses a control character (tab, carriage return, escape) in those fields, and the `check:` line
-  escapes one, so the lines show what runs.
+  The loader refuses a control or invisible format character (tab, carriage return, escape, text-direction mark)
+  in `builder.command`, `builder.args` and `steps`. It doesn't refuse them in `check.checker` or `check.args`: the
+  `check:` line shows them as escapes such as `\r` instead (a tab there is printed as it is), so the lines show what runs.
 - Optional `steps.afterPlugin` and `steps.afterPack`: lists of commands (each a list like `builder.command`) run in
   order at the end of `plugin` and at the end of `pack` (so also in `build`), in the sfmod.json folder, without a
   shell. Placeholders: the builder's plus `{name}` and `{plugin}` (without extension). A missing program stops the

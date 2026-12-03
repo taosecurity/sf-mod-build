@@ -635,7 +635,7 @@ internal sealed class SfModProject
                         suffix = main ? "Main" : "Textures";
                         if (main ? hasMain : hasTextures)
                         {
-                            Error(at + ".suffix", main ? "pack already makes \"<plugin> - Main.ba2\" from the scripts and the general loose files."
+                            Error(at + ".suffix", main ? "pack already makes \"<plugin> - Main.ba2\" from the scripts, the general loose files and the voice files."
                                 : "pack already makes \"<plugin> - Textures.ba2\" from the .dds files in assets.source.",
                                 "give the archive another suffix, or move its files into assets.source and remove this entry.");
                             suffix = null;
