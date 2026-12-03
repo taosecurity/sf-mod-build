@@ -74,7 +74,8 @@ internal static class Validate
                 var root = p.Voice.Source != null ? Voice.ReplaceRoot(p.Voice.Source, m) : null;
                 o.WriteLine($"          replace: {m}'s lines get new recordings from " + (root != null ? $"{root}: {Voice.IndexWavs(root).Count} WAV(s)" : $"{p.Voice.Source}\\Sound\\Voice\\{m} (not there yet)"));
             }
-            o.WriteLine($"          Wwise project {p.Voice.WwiseProject ?? "a copy of the Creation Kit's Tools\\wwise\\Starfield"}, conversion \"{p.Voice.Conversion}\"" +
+            if (p.Voice.Source != null)
+                o.WriteLine($"          Wwise project {p.Voice.WwiseProject ?? "a copy of the Creation Kit's Tools\\wwise\\Starfield"}, conversion \"{p.Voice.Conversion}\"" +
                 (p.Voice.Faces.Count > 0 ? $"; faces {string.Join(", ", p.Voice.Faces.Select(f => $"{f.Key} {f.Value}"))}" : ""));
         }
         foreach (var a in p.Archives)

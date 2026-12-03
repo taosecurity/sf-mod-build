@@ -557,6 +557,23 @@ public class VoiceTests
     }
 
     [Fact]
+    public void ValidateNamesTheWwiseProjectWhenWavsAreConverted()
+    {
+        using var r = new Rig();
+        var sw = new StringWriter();
+        Assert.Equal(0, App.Run(new[] { "validate", r.Sfmod }, r.Env, sw));
+        Assert.Contains("Wwise project", sw.ToString());
+    }
+
+    [Fact]
+    public void AWrongMastersDirIsCannotMakeVoice()
+    {
+        using var r = new Rig();
+        Assert.Equal(ExitCodes.BadInput, r.Run(out var o, "--masters-dir", Path.Combine(r.T.Path, "no such folder")));
+        Assert.Contains("RESULT: CANNOT MAKE VOICE (--masters-dir", o);
+    }
+
+    [Fact]
     public void AReuseOnlySectionNeedsNoWavFolder()
     {
         using var r = new Rig(ReuseJson.Replace("\"source\": \"Voice\", ", ""));
@@ -568,6 +585,7 @@ public class VoiceTests
         var sw = new StringWriter();
         Assert.Equal(0, App.Run(new[] { "validate", r.Sfmod }, r.Env, sw));
         Assert.Contains("voice:    no WAVs (reuse only)", sw.ToString());
+        Assert.DoesNotContain("Wwise project", sw.ToString());
         Assert.Contains("reuse: lines with no WAV take HelperCrew.esm's recording", sw.ToString());
     }
 

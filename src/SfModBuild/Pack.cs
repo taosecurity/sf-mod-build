@@ -359,6 +359,7 @@ internal static class Pack
             {
                 Common.CopyFile(Path.Combine(project.Dist, project.Ba2Name), Path.Combine(project.CreationsOut, project.PsBa2Name), overwrite: true);
                 Log.Write($"copied {project.Ba2Name} into {project.CreationsOut} as {project.PsBa2Name}");
+                stdout.WriteLine($"copied   {project.Ba2Name} as {project.PsBa2Name} (PS5 reads the PC archive)");
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

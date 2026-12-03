@@ -33,7 +33,7 @@ public partial class ZipCheckBuildTests
             Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "check", sfmod, "--game", game, "--masters-dir", missing));
             Assert.Contains($"--masters-dir {missing} isn't a folder", output);
             Assert.Equal(ExitCodes.BadInput, RunApp(env, out output, "build", sfmod, "--game", game, "--masters-dir", missing));
-            Assert.Contains("isn't a folder", output);
+            Assert.Contains("RESULT: CANNOT BUILD (--masters-dir", output);
             Assert.DoesNotContain("== compile", output);
             Assert.Empty(env.Execs);
         }

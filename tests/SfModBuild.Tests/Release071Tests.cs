@@ -46,6 +46,25 @@ public partial class SfModProjectTests
         Assert.Contains(problems, x => x.Field == "builder.command[1]" && x.Problem.Contains("control character"));
     }
 
+    // C3: a voice-only mod makes Main in pack, so an archives entry named Main is refused at validate, not at pack
+    [Fact]
+    public void AVoiceOnlyModRefusesAnArchivesEntryNamedMain()
+    {
+        using var t = Mod();
+        t.File(Path.Combine("MainFiles", "Meshes", "a.txt"), "x");
+        var (p, problems) = Load(t, """
+            {
+              "plugin": "MyMod.esm",
+              "version": "0.1.0",
+              "builder": { "prebuilt": "Original/MyMod.esm" },
+              "archives": [ { "suffix": "Main", "source": "MainFiles" } ],
+              "voice": { "reuse": [ { "from": "HelperCrew.esm" } ] }
+            }
+            """);
+        Assert.Null(p);
+        Assert.Contains(problems, x => x.Field.EndsWith(".suffix") && x.Problem.Contains("pack already makes"));
+    }
+
     [Fact]
     public void PlainCommandsStillLoad()
     {

@@ -443,7 +443,7 @@ internal sealed class SfModProject
             if (dist != null && stage != null && creationsOut != null)
                 voice = Voice(root, plugin, xbox, new List<(string, string)> { ("dist", dist), ("stage", stage), ("creationsOut", creationsOut) }, packed, out voiceOk);
             if (voice != null) packed.Add(("voice.out", voice.Out));
-            var extra = Archives(root, plugin, xbox, scripts != null || assets is { General.Count: > 0 } || voice is { Files.Count: > 0 }, assets is { Textures.Count: > 0 },
+            var extra = Archives(root, plugin, xbox, scripts != null || assets is { General.Count: > 0 } || voice != null, assets is { Textures.Count: > 0 },
                 dist, stage, creationsOut, packed);
             // the WAV folder must not overlap a folder a build empties (dist, stage, creationsOut) or one pack ships as it
             // is (assets.source, assets.xboxTextures, an archives source), either way round: the WAVs would be deleted

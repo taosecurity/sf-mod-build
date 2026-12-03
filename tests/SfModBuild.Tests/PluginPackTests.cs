@@ -267,6 +267,7 @@ public partial class PluginPackTests
             Assert.Equal(new[] { "MyMod - Main.ba2", "MyMod - Main_ps.ba2", "MyMod - Main_xbox.ba2", "MyMod.esm" }, File.ReadAllLines(Mod(t, "creations-out", Common.MadeList)));
             Assert.Equal("made-up xbox ba2", File.ReadAllText(xbox));
             Assert.Equal(File.ReadAllBytes(Mod(t, "dist", "MyMod - Main.ba2")), File.ReadAllBytes(Mod(t, "creations-out", "MyMod - Main_ps.ba2")));
+            Assert.Contains("copied   MyMod - Main.ba2 as MyMod - Main_ps.ba2", output);
             // the next pack deletes its own files again instead of stopping on them
             Assert.True(RunApp(env, out output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
         }

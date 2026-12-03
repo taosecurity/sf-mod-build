@@ -18,7 +18,7 @@ internal static class Check
     public static readonly ArgSpec Spec = new(new[] { "--game", "--checker", "--masters-dir" }, new[] { "--require-check" }, MaxPositionals: 1, Repeatable: new[] { "--masters-dir" });
 
     /// <summary>The --masters-dir folders as full paths, or null (with the RESULT line printed) when one isn't a folder.</summary>
-    public static List<string>? MastersDirs(ParsedArgs p, TextWriter stdout)
+    public static List<string>? MastersDirs(ParsedArgs p, TextWriter stdout, string cannot = "CANNOT CHECK")
     {
         var dirs = new List<string>();
         foreach (var given in p.GetAll("--masters-dir"))
@@ -27,12 +27,12 @@ internal static class Check
             try { full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(given.Trim().Trim('"'))); }
             catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
             {
-                stdout.WriteLine($"RESULT: CANNOT CHECK (--masters-dir \"{given}\" isn't a usable folder path: {e.Message}. Fix: give the folder that holds the master plugin).");
+                stdout.WriteLine($"RESULT: {cannot} (--masters-dir \"{given}\" isn't a usable folder path: {e.Message}. Fix: give the folder that holds the master plugin).");
                 return null;
             }
             if (!Directory.Exists(full))
             {
-                stdout.WriteLine($"RESULT: CANNOT CHECK (--masters-dir {full} isn't a folder. Fix: give the folder that holds the master plugin).");
+                stdout.WriteLine($"RESULT: {cannot} (--masters-dir {full} isn't a folder. Fix: give the folder that holds the master plugin).");
                 return null;
             }
             dirs.Add(full);

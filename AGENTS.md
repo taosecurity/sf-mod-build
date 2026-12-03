@@ -128,7 +128,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 - Check a build against another zip, a folder or the game's Data folder: `sf-mod-build verify <zip> --against
   <zip|folder|Data>` (exit 0 all match, 1 a file differs or is missing, 2 it couldn't check). Every zip comes with a
   `<zip>.files.sha256` list (sha256sum format). Zip entry times follow the mod's last git commit; `--source-date` or
-  `SOURCE_DATE_EPOCH` overrides.
+  `SOURCE_DATE_EPOCH` overrides. Against the mod's own dist, `zip.files` entries (README, LICENSE) show as MISSING
+  because they never live in dist: compare with an unzipped copy or the Data folder.
 - A builder that writes more than one plugin: list the others in `parts`, `[{ "plugin": "MyMod-Extra.esm",
   "scripts": { "namespaces": ["MYMX"] } }]` (scripts optional). Each part's scripts go into `<part plugin> - Main.ba2`,
   and each part gets its own zip, `<name>-<Part>-<version>.zip` (`MyMod-Extra-0.1.0.zip`), beside the main zip.

@@ -16,7 +16,7 @@ internal static class Build
     public static int Run(ParsedArgs p, IHostEnv env, TextWriter stdout)
     {
         // a wrong --masters-dir stops the build before it starts, not after the zip is made
-        if (Check.MastersDirs(p, stdout) == null) return ExitCodes.BadInput;
+        if (Check.MastersDirs(p, stdout, "CANNOT BUILD") == null) return ExitCodes.BadInput;
         var hasVoice = Common.LoadProject(p, TextWriter.Null, "")?.Voice != null;
         var steps = new List<(string Name, Func<ParsedArgs, IHostEnv, TextWriter, int> Run)>
         {

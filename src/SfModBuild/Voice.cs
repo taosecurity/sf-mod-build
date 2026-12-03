@@ -81,7 +81,7 @@ internal static class Voice
             stdout.WriteLine($"RESULT: CANNOT MAKE VOICE (there is no plugin at {plugin}. Fix: run sf-mod-build plugin first, or sf-mod-build build).");
             return ExitCodes.BadInput;
         }
-        var masters = Check.MastersDirs(p, stdout);
+        var masters = Check.MastersDirs(p, stdout, "CANNOT MAKE VOICE");
         if (masters == null) return ExitCodes.BadInput;
         var game = Common.FindGame(p.Get("--game"), env, out var gameError);
         if (game == null)
