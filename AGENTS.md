@@ -1,6 +1,6 @@
 # AGENTS.md: sf-mod-build for AI assistants
 
-Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.7.0. The README has the
+Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.7.1. The README has the
 background; this file has what to run.
 
 ## 1. What it is for
@@ -26,8 +26,8 @@ background; this file has what to run.
    https://github.com/taosecurity/sf-mod-check/releases (`sf-mod-check.exe`).
    Versions before it was renamed were called sfmodcheck (`sfmodcheck.exe`), and sf-mod-build finds either name.
    Put it on PATH or pass it with `--checker`.
-5. The starter project's builder pins `Taosecurity.Starfield.BuildKit` `[0.6.2]` and `Mutagen.Bethesda.Starfield`
-   `[0.54.4]` from nuget.org (the first build downloads them). sf-mod-build 0.7.0 was tested with BuildKit 0.6.2;
+5. The starter project's builder pins `Taosecurity.Starfield.BuildKit` `[0.6.3]` and `Mutagen.Bethesda.Starfield`
+   `[0.54.4]` from nuget.org (the first build downloads them). sf-mod-build 0.7.1 was tested with BuildKit 0.6.3;
    don't change the pin unless the person asks.
 
 ## 3. Install
@@ -155,6 +155,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   `{data} {dist} {scripts} {stage} {version}` are filled in as full paths (in `builder.args` and in the command's
   arguments). `builder.command` runs whatever it names: before building a mod the person didn't write, run
   `sf-mod-build validate` and show them its `runs:` lines, which list each command the build would run.
+  The loader refuses a control character (tab, carriage return, escape) in those fields, so the lines show what runs.
 - Optional `steps.afterPlugin` and `steps.afterPack`: lists of commands (each a list like `builder.command`) run in
   order at the end of `plugin` and at the end of `pack` (so also in `build`), in the sfmod.json folder, without a
   shell. Placeholders: the builder's plus `{name}` and `{plugin}` (without extension). A missing program stops the

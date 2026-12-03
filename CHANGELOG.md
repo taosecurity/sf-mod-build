@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.7.1 (unreleased)
+
+### What's new
+
+- `sf-mod-build` refuses an sfmod.json whose `builder.command`, `builder.args` or a `steps` entry holds a control character (a tab, a carriage return, an escape code or another character below U+0020, a DEL, or a text-direction mark). Before, validate printed such a character as it was, so a hostile sfmod.json could show a harmless command on a `runs:` line while a different one ran. The refusal is a PROBLEM that names the field, with exit 2. As a second guard, the `runs:` lines, the `args` line and the lines that say what a step or the builder is running now escape those characters.
+- `pack` prints a line for the `Main_ps.ba2` copy it makes with `"xbox": true`.
+- `validate` prints the Wwise line only when Wwise really runs (a voice section that only reuses lines runs no Wwise).
+- A mod with a voice section and an `archives` entry with the suffix `Main` now fails at `validate`, not at `pack`.
+- The `--masters-dir` error names the command that failed (build or voice).
+- The starter template pins BuildKit 0.6.3 (it was 0.6.2).
+- The README and AGENTS.md say that `verify --against dist` lists `zip.files` as missing, because those files never live in dist.
+
+### Example
+
+A made-up sfmod.json whose `builder.command` holds a carriage return, so that the line shows `echo harmless` while `evil` runs:
+
+```
+> sf-mod-build validate
+PROBLEM: C:\Mods\Spoof\sfmod.json: builder.command[2]: it holds a control character (such as a tab, line break, carriage return or escape) or an invisible format character, which could make validate's runs: line show a different command from the one that runs. Fix: remove the character; a command and its arguments are plain text on one line.
+RESULT: 1 PROBLEM(S) in C:\Mods\Spoof\sfmod.json; fix them and run validate again
+```
+
+(exit 2. 0.7.0 printed the line with the raw carriage return.)
+
 ## 0.7.0 (2026-12-01)
 
 ### What's new
