@@ -130,7 +130,8 @@ internal static class Validate
                 o.WriteLine($"          holds {x.Plugin}" + (x.Scripts != null ? $", {x.Ba2Name}" : "") + string.Concat(own.Select(a => $", {a}")) + ", and a copy of each LICENSE or COPYING file");
             }
         }
-        o.WriteLine($"check:    {p.Checker ?? "sf-mod-check or sfmodcheck from PATH"}{(p.CheckRequired ? ", required" : ", a missing checker is a WARNING")}"
-            + (p.CheckArgs.Count > 0 ? $", extra options {string.Join(" ", p.CheckArgs)}" : ""));
+        // check.checker is a program a build runs and check.args go to it, so this line is escaped like the runs: lines
+        o.WriteLine(Common.OneLine($"check:    {p.Checker ?? "sf-mod-check or sfmodcheck from PATH"}{(p.CheckRequired ? ", required" : ", a missing checker is a WARNING")}"
+            + (p.CheckArgs.Count > 0 ? $", extra options {string.Join(" ", p.CheckArgs)}" : "")));
     }
 }

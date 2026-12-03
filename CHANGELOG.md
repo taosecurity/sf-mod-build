@@ -4,7 +4,7 @@
 
 ### What's new
 
-- `sf-mod-build` refuses an sfmod.json whose `builder.command`, `builder.args` or a `steps` entry holds a control character (a tab, a carriage return, an escape code or another character below U+0020, a DEL, or a text-direction mark). Before, validate printed such a character as it was, so a hostile sfmod.json could show a harmless command on a `runs:` line while a different one ran. The refusal is a PROBLEM that names the field, with exit 2. As a second guard, the `runs:` lines, the `args` line and the lines that say what a step or the builder is running now escape those characters.
+- `sf-mod-build` refuses an sfmod.json whose `builder.command`, `builder.args` or a `steps` entry holds a control character (a tab, a carriage return, an escape code or another character below U+0020, a DEL, or a text-direction mark). Before, validate printed such a character as it was, so a hostile sfmod.json could show a harmless command on a `runs:` line while a different one ran. The refusal is a PROBLEM that names the field, with exit 2. As a second guard, the `runs:` lines, the `args` line, the `check:` line (which names the checker program and the `check.args` options) and the lines that say what a step or the builder is running now escape those characters. The README and AGENTS.md now say to read the `check:` line too, since `check.checker` names a program a build runs.
 - `pack` prints a line for the `Main_ps.ba2` copy it makes with `"xbox": true`.
 - `validate` prints the Wwise line only when Wwise really runs (a voice section that only reuses lines runs no Wwise).
 - A mod with a voice section and an `archives` entry with the suffix `Main` now fails at `validate`, not at `pack`.

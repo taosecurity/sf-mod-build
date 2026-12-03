@@ -154,8 +154,10 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 
   `{data} {dist} {scripts} {stage} {version}` are filled in as full paths (in `builder.args` and in the command's
   arguments). `builder.command` runs whatever it names: before building a mod the person didn't write, run
-  `sf-mod-build validate` and show them its `runs:` lines, which list each command the build would run.
-  The loader refuses a control character (tab, carriage return, escape) in those fields, so the lines show what runs.
+  `sf-mod-build validate` and show them its `runs:` lines, which list the builder and each step the build would run,
+  and its `check:` line, which names the checker program (`check.checker` runs too) and its extra options.
+  The loader refuses a control character (tab, carriage return, escape) in those fields, and the `check:` line
+  escapes one, so the lines show what runs.
 - Optional `steps.afterPlugin` and `steps.afterPack`: lists of commands (each a list like `builder.command`) run in
   order at the end of `plugin` and at the end of `pack` (so also in `build`), in the sfmod.json folder, without a
   shell. Placeholders: the builder's plus `{name}` and `{plugin}` (without extension). A missing program stops the

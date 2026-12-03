@@ -37,6 +37,21 @@ public partial class SfModProjectTests
         Assert.DoesNotContain(output.Split('\n'), l => l.StartsWith("runs:", StringComparison.Ordinal));
     }
 
+    // bug hunt: check.args go to the checker a build runs, and validate's check: line shows them, so a carriage
+    // return there could hide an option; the line is escaped like the runs: lines
+    [Fact]
+    public void ValidatesCheckLineEscapesAControlCharacterInCheckArgs()
+    {
+        using var t = Mod();
+        var file = t.File("sfmod.json", Good.Replace("\"zip\":", "\"check\": { \"args\": [\"--strict\", \"" + CrCover + "\"] }, \"zip\":"));
+        var o = new StringWriter();
+        App.Run(new[] { "validate", file }, new FakeHostEnv(), o);
+        var output = o.ToString().Replace(Environment.NewLine, "\n");
+        var check = Assert.Single(output.Split('\n'), l => l.StartsWith("check:", StringComparison.Ordinal));
+        Assert.DoesNotContain('\r', output);
+        Assert.Contains("extra options --strict import os\\rruns:", check);
+    }
+
     [Fact]
     public void AControlCharacterInACommandIsAProblemOnLoad()
     {

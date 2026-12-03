@@ -1690,7 +1690,6 @@ internal sealed class SfModProject
         /// takes a file checks it here, and "LICENSE/" stays an error as it was before the drop.</summary>
         static bool NamesFolder(string value) => value.EndsWith('/') || value.EndsWith('\\');
 
-        /// <summary>True when every {placeholder} in the text is one of the allowed ones.</summary>
         /// <summary>False (with a PROBLEM) when a command part holds a control or format character (a tab, line break,
         /// CR, ESC, a bidi mark): validate prints each command on its runs: line for the user to read before a build,
         /// and such a character could make that line show a different command from the one that runs.</summary>
@@ -1702,6 +1701,7 @@ internal sealed class SfModProject
             return false;
         }
 
+        /// <summary>True when every {placeholder} in the text is one of the allowed ones.</summary>
         bool Placeholders(string text, string field, string[] allowed)
         {
             var ok = true;
