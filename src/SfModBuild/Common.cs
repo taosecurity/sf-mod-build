@@ -25,7 +25,8 @@ internal static class Common
     }
 
     /// <summary>Text from a file (a plugin name, a project value) made safe to print on one line: control, format
-    /// (bidi marks, zero-width), line and paragraph separator characters are written as \uXXXX (a line break as \n or
+    /// (bidi marks, zero-width, the tag characters above U+FFFF), line and paragraph separator characters are written as
+    /// \uXXXX (a surrogate pair as two of them, a line break as \n or
     /// \r), so a name can't fake a line, move the cursor or reorder the text. Tabs and everything else stay.</summary>
     public static string OneLine(string text)
     {
@@ -33,12 +34,21 @@ internal static class Common
         for (var i = 0; i < text.Length; i++)
         {
             var ch = text[i];
-            var raw = ch != '\t' && char.GetUnicodeCategory(ch) is System.Globalization.UnicodeCategory.Control
+            // A surrogate pair is one character: its category (for example the invisible tag characters U+E0001 and
+            // U+E0020-U+E007F, which are Format) decides for both halves.
+            var pair = char.IsHighSurrogate(ch) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]);
+            var raw = ch != '\t' && System.Globalization.CharUnicodeInfo.GetUnicodeCategory(text, i) is System.Globalization.UnicodeCategory.Control
                 or System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.LineSeparator
                 or System.Globalization.UnicodeCategory.ParagraphSeparator;
-            if (!raw) { sb?.Append(ch); continue; }
+            if (!raw)
+            {
+                sb?.Append(ch);
+                if (pair) { i++; sb?.Append(text[i]); }
+                continue;
+            }
             sb ??= new System.Text.StringBuilder(text.Length + 16).Append(text, 0, i);
             sb.Append(ch switch { '\n' => "\\n", '\r' => "\\r", _ => $"\\u{(int)ch:x4}" });
+            if (pair) { i++; sb.Append($"\\u{(int)text[i]:x4}"); }
         }
         return sb?.ToString() ?? text;
     }

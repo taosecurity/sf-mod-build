@@ -16,6 +16,9 @@ public partial class SfModProjectTests
     [InlineData("builder", "\"command\": [\"python\", \"tools/\\u202ebuild.py\"], \"args\": []", "builder.command[1]")]
     [InlineData("builder", "\"command\": [\"python\", \"tools/build.py\"], \"args\": [\"{dist}\", \"" + CrCover + "\"]", "builder.args[1]")]
     [InlineData("builder", "\"command\": [\"python\", \"tools/build.py\"], \"args\": [\"a\\tb\"]", "builder.args[0]")]
+    // code review round 2: Unicode tag characters (U+E0041, U+E0042) are invisible format characters above U+FFFF,
+    // written as surrogate pairs, so a one-char-at-a-time test missed them
+    [InlineData("builder", "\"command\": [\"python\", \"tools/build.py\"], \"args\": [\"{dist}\", \"--fast\\udb40\\udc41\\udb40\\udc42\"]", "builder.args[1]")]
     [InlineData("steps", "\"afterPlugin\": [[\"python\", \"" + CrCover + "\"]]", "steps.afterPlugin[0][1]")]
     [InlineData("steps", "\"afterPack\": [[\"python\", \"x\\u001b]0;title\\u0007\"]]", "steps.afterPack[0][1]")]
     public void ValidateRefusesAControlCharacterInACommand(string section, string body, string field)
@@ -34,7 +37,15 @@ public partial class SfModProjectTests
         Assert.DoesNotContain('\r', output);
         Assert.DoesNotContain('\u001b', output);
         Assert.DoesNotContain((char)0x202E, output);
+        Assert.DoesNotContain('\udb40', output);
         Assert.DoesNotContain(output.Split('\n'), l => l.StartsWith("runs:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void OneLineEscapesATagCharacterAndKeepsOtherSupplementaryCharacters()
+    {
+        Assert.Equal("a\\udb40\\udc41b", Common.OneLine("a\U000E0041b"));
+        Assert.Equal("a\U0001F600b", Common.OneLine("a\U0001F600b"));
     }
 
     // bug hunt: check.args go to the checker a build runs, and validate's check: line shows them, so a carriage
