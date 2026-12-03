@@ -274,7 +274,7 @@ internal static class Plugin
             line = Join(args!, exe);
             label = $"{Path.GetFileName(exe!)} (builder.command)";
         }
-        stdout.WriteLine($"running the builder: {label}");
+        stdout.WriteLine(Common.OneLine($"running the builder: {label}"));
         Log.Write($"builder ({project.BuilderKind}): in {project.Folder}: \"{exe}\" {line}");
         Dictionary<string, string>? vars = null;
         if (gapChecker != null)

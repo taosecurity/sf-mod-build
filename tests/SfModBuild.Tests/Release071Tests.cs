@@ -1,0 +1,56 @@
+using Xunit;
+
+namespace SfModBuild.Tests;
+
+// 0.7.1 (Round 4 C1): a control or format character in a command part could make validate's runs: line show a
+// different command from the one a build runs, so the loader refuses it and the printed lines go through OneLine.
+public partial class SfModProjectTests
+{
+    // a carriage return followed by cover text: on a console the CR moves the cursor back and the cover text hides
+    // the real command (the Round 4 triage repro, made up)
+    const string CrCover = "import os\\rruns:     python tools/build.py                 ";
+
+    [Theory]
+    [InlineData("builder", "\"command\": [\"python\", \"-c\", \"" + CrCover + "\"], \"args\": []", "builder.command[2]")]
+    [InlineData("builder", "\"command\": [\"python\", \"tools/build.py\\u001b[2K\"], \"args\": []", "builder.command[1]")]
+    [InlineData("builder", "\"command\": [\"python\", \"tools/\\u202ebuild.py\"], \"args\": []", "builder.command[1]")]
+    [InlineData("builder", "\"command\": [\"python\", \"tools/build.py\"], \"args\": [\"{dist}\", \"" + CrCover + "\"]", "builder.args[1]")]
+    [InlineData("builder", "\"command\": [\"python\", \"tools/build.py\"], \"args\": [\"a\\tb\"]", "builder.args[0]")]
+    [InlineData("steps", "\"afterPlugin\": [[\"python\", \"" + CrCover + "\"]]", "steps.afterPlugin[0][1]")]
+    [InlineData("steps", "\"afterPack\": [[\"python\", \"x\\u001b]0;title\\u0007\"]]", "steps.afterPack[0][1]")]
+    public void ValidateRefusesAControlCharacterInACommand(string section, string body, string field)
+    {
+        using var t = Mod();
+        var json = section == "builder"
+            ? Good.Replace(ProjectBuilder, "\"builder\": { " + body + " }")
+            : WithSteps("\"steps\": { " + body + " }");
+        var file = t.File("sfmod.json", json);
+        var o = new StringWriter();
+        var code = App.Run(new[] { "validate", file }, new FakeHostEnv(), o);
+        var output = o.ToString().Replace(Environment.NewLine, "\n");
+        Assert.Equal(ExitCodes.BadInput, code);
+        Assert.Contains($": {field}: it holds a control character", output);
+        Assert.Contains("RESULT: ", output);
+        Assert.DoesNotContain('\r', output);
+        Assert.DoesNotContain('\u001b', output);
+        Assert.DoesNotContain((char)0x202E, output);
+        Assert.DoesNotContain(output.Split('\n'), l => l.StartsWith("runs:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AControlCharacterInACommandIsAProblemOnLoad()
+    {
+        using var t = Mod();
+        var (p, problems) = Load(t, Good.Replace(ProjectBuilder, "\"builder\": { \"command\": [\"python\", \"" + CrCover + "\"], \"args\": [\"{dist}\"] }"));
+        Assert.Null(p);
+        Assert.Contains(problems, x => x.Field == "builder.command[1]" && x.Problem.Contains("control character"));
+    }
+
+    [Fact]
+    public void PlainCommandsStillLoad()
+    {
+        using var t = Mod();
+        var (p, problems) = Load(t, Good.Replace(ProjectBuilder, "\"builder\": { \"command\": [\"python\", \"tools/build.py\", \"two words\", \"caf" + (char)0xE9 + "\"], \"args\": [\"{dist}\"] }"));
+        Assert.True(p != null, All(problems));
+    }
+}

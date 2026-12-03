@@ -68,7 +68,7 @@ internal static class Steps
         foreach (var (field, exe, line) in ready)
         {
             var name = Path.GetFileName(exe);
-            stdout.WriteLine($"running  {field}: {name} {line}");
+            stdout.WriteLine(Common.OneLine($"running  {field}: {name} {line}"));
             Log.Write($"{field}: in {project.Folder}: \"{exe}\" {line}");
             var r = env.Exec(exe, line, project.Folder, Timeout);
             Log.Write($"{field} exit code {r.ExitCode}{(r.Why != null ? $" ({r.Why})" : "")}; output:\n{r.Output.TrimEnd()}");

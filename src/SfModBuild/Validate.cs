@@ -96,12 +96,13 @@ internal static class Validate
             o.WriteLine($"builder:  prebuilt {p.BuilderPrebuilt}, copied into dist as {p.Plugin}");
         else
         {
-            o.WriteLine(p.BuilderProject != null ? $"builder:  {p.BuilderProject}" : $"builder:  command {p.BuilderCommand![0]}");
-            o.WriteLine($"          args {string.Join(" ", p.BuilderArgs)}");
-            // every program a build would run, so a downloaded mod's sfmod.json can be read before it is built
-            o.WriteLine($"runs:     {Plugin.Shown(p)}");
+            o.WriteLine(Common.OneLine(p.BuilderProject != null ? $"builder:  {p.BuilderProject}" : $"builder:  command {p.BuilderCommand![0]}"));
+            o.WriteLine(Common.OneLine($"          args {string.Join(" ", p.BuilderArgs)}"));
+            // every program a build would run, so a downloaded mod's sfmod.json can be read before it is built; the
+            // loader already refuses control characters in them, and OneLine is a second guard for these lines
+            o.WriteLine(Common.OneLine($"runs:     {Plugin.Shown(p)}"));
         }
-        foreach (var line in Steps.Shown(p)) o.WriteLine($"runs:     {line}");
+        foreach (var line in Steps.Shown(p)) o.WriteLine(Common.OneLine($"runs:     {line}"));
         o.WriteLine($"dist:     {p.Dist}");
         o.WriteLine($"stage:    {p.Stage}");
         var xboxArchives = (p.HasMainArchive ? new[] { p.XboxBa2Name, p.PsBa2Name } : Array.Empty<string>())

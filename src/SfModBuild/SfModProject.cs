@@ -1301,7 +1301,10 @@ internal sealed class SfModProject
             var i = 0;
             foreach (var e in c.EnumerateArray())
             {
-                if (e.ValueKind == JsonValueKind.String && e.GetString()!.Trim().Length > 0) raw.Add(e.GetString()!);
+                if (e.ValueKind == JsonValueKind.String && e.GetString()!.Trim().Length > 0)
+                {
+                    if (Printable(e.GetString()!, $"{field}[{i}]")) raw.Add(e.GetString()!);
+                }
                 else Error($"{field}[{i}]", e.ValueKind == JsonValueKind.String ? "it is empty." : $"it is a {Kind(e)}, not a string.", $"write each entry as a string, for example {example}.");
                 i++;
             }
@@ -1432,7 +1435,7 @@ internal sealed class SfModProject
                     else
                     {
                         var s = e.GetString()!;
-                        Placeholders(s, $"builder.args[{i}]", BuilderPlaceholders);
+                        if (Printable(s, $"builder.args[{i}]")) Placeholders(s, $"builder.args[{i}]", BuilderPlaceholders);
                         args.Add(s);
                     }
                     i++;
@@ -1688,6 +1691,17 @@ internal sealed class SfModProject
         static bool NamesFolder(string value) => value.EndsWith('/') || value.EndsWith('\\');
 
         /// <summary>True when every {placeholder} in the text is one of the allowed ones.</summary>
+        /// <summary>False (with a PROBLEM) when a command part holds a control or format character (a tab, line break,
+        /// CR, ESC, a bidi mark): validate prints each command on its runs: line for the user to read before a build,
+        /// and such a character could make that line show a different command from the one that runs.</summary>
+        bool Printable(string text, string field)
+        {
+            if (!text.Contains('\t') && Common.OneLine(text) == text) return true;
+            Error(field, "it holds a control character (such as a tab, line break, carriage return or escape) or an invisible format character, which could make validate's runs: line show a different command from the one that runs.",
+                "remove the character; a command and its arguments are plain text on one line.");
+            return false;
+        }
+
         bool Placeholders(string text, string field, string[] allowed)
         {
             var ok = true;
