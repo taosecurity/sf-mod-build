@@ -1,0 +1,10 @@
+# sf-mod-build: audits
+
+## Release review of 0.7.1 (2026-12-03)
+
+- Two reviews ran on the changes from v0.7.0 to the release: a code review at high effort and a security review, both on Opus, after a bug hunt on the release build.
+- The bug hunt found one blocking problem: the README said validate's `runs:` lines show every command a build runs, but the checker named in `check.checker` also runs, and the `check:` line printed `check.args` as it was. That line now escapes control characters, and the README and AGENTS.md say to read it too.
+- The code review took four rounds. Round 1 found three blocking text problems (wording about tabs, which fields the loader refuses, and the voice-only Main message), all fixed. Round 2 found one: invisible format characters above U+FFFF (the Unicode tag characters) slipped past the check, fixed in `Common.OneLine`. Rounds 3 (v0.7.0..28a536c) and 4 (v0.7.0..95ff024) found nothing blocking; round 4's one wording note about tabs was fixed in a docs-only commit (cab7e67).
+- The security review took two rounds. Round 1 (v0.7.0..28a536c) found one blocking problem: a terminal escape sequence in a `zip.files` target could move the cursor back and overwrite the real command on a `runs:` line. Validate now escapes every line it prints. Round 2 (v0.7.0..cab7e67) found nothing.
+- What 0.7.1 fixes: a carriage return, escape or other control or invisible format character in `builder.command`, `builder.args` or a `steps` entry of sfmod.json is refused with a PROBLEM that names the field, and validate escapes every line it prints, so a downloaded sfmod.json can't show one command while another one runs. It also carries small fixes: pack prints a line for the PS5 copy of the Main archive, validate prints the Wwise line only when the voice section has a `source` folder, a voice-only mod with an archive of suffix `Main` fails at validate instead of at pack, the `--masters-dir` error names the right command, and the starter project pins BuildKit 0.6.3.
+- The reviews also noted small items, mostly older than 0.7.1, that wait for a later release; none of them breaks normal use or security.
