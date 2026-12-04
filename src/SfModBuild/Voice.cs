@@ -81,8 +81,21 @@ internal static class Voice
                 return why;
         try
         {
-            if (new DirectoryInfo(voice.Data).LinkTarget is { } target)
+            var data = new DirectoryInfo(voice.Data);
+            if (data.LinkTarget is { } target)
                 return $"the voice.out folder {voice.Data} is a link or junction to {target}, and the voice step deletes its old files there";
+            // the old-file sweep walks all of data, and a link anywhere inside it (data\Sound, a file) would lead the
+            // deletes and the new files outside the mod, so nothing under data may be a link either (as pack checks)
+            // each entry is checked before the walk goes into it, so the walk never goes through a link
+            var pending = new Stack<DirectoryInfo>();
+            if (data.Exists) pending.Push(data);
+            while (pending.TryPop(out var dir))
+                foreach (var e in dir.EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0 }))
+                {
+                    if (e.LinkTarget is { } inner)
+                        return $"{e.FullName} in the voice.out folder {voice.Data} is a link or junction to {inner}, and the voice step deletes and writes files there";
+                    if (e is DirectoryInfo sub) pending.Push(sub);
+                }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

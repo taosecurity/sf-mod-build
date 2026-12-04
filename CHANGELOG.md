@@ -5,7 +5,7 @@
 ### What's new
 
 - `zip` reads the zip time with `git -c core.fsmonitor=false log --no-show-signature -1 --format=%ct -- .`. Before, git read the mod folder's own git config with no overrides, so a mod whose `.git` folder set `log.showSignature=true` and a `gpg.program` made `zip` run that program without a word in any output. The README and AGENTS.md now say that a mod's own `.git` folder is trusted input too.
-- The voice step checks every folder it deletes in (`voice.out` and the folders under it) the way dist, stage and creations-out are checked: it refuses a link or junction on the way, a link on `voice.out\data` and a `voice.out` inside the game's folder, with `RESULT: CANNOT MAKE VOICE` and exit 2, before it deletes anything.
+- The voice step checks every folder it deletes in (`voice.out` and the folders under it) the way dist, stage and creations-out are checked: it refuses a link or junction on the way, a link on or anywhere inside `voice.out\data` and a `voice.out` inside the game's folder, with `RESULT: CANNOT MAKE VOICE` and exit 2, before it deletes anything.
 
 ### Example
 

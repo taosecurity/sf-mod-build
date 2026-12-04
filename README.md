@@ -408,7 +408,7 @@ RESULT: OK, MyMod.esm built into C:\Mods\MyMod\dist
 `builder.project` runs the builder project's code, and `check.checker` names the checker program a build runs.
 Before you build a mod someone else made, run `sf-mod-build validate` and read its `runs:` lines, which show the
 builder and each step a build would run, and its `check:` line, which names the checker program and its extra options.
-A mod's own `.git` folder is trusted input too: `zip` runs git in the mod's folder to read the time of the last commit, so git reads that folder's git config (sf-mod-build turns off git's signature checks and file-system monitor for that call, and changes nothing else in it).
+A mod's own `.git` folder is trusted input too: `zip` runs git in the mod's folder to read the time of the last commit, so git reads the config of the git repository that holds that folder, which can also be a repository in a folder above it (sf-mod-build turns off git's signature checks and file-system monitor for that call, and changes nothing else in it).
 `sf-mod-build` refuses an sfmod.json whose `builder.command`, `builder.args` or `steps` hold a control character (a tab, a carriage return, an escape code) or an invisible format character (such as a text-direction mark), and the `check:` line shows a line break, carriage return, escape code or format character in `check.checker` or `check.args` as an escape such as `\r` (a tab there is printed as it is), so those lines show what would run.
 
 `validate` refuses a plugin name that ends in an official plugin's name (such as `-ShatteredSpace.esm`) or starts
@@ -828,7 +828,7 @@ A real run with a StarfieldCustom.ini that turns on only `bEnableLogging` (folde
   game and the official plugins there.
 - **The game folder is never written**: sf-mod-build refuses a dist or
   creations-out folder inside the game's folder (every Starfield install it finds, not only the one it builds
-  against). `pack` also refuses a dist folder (or, with `"xbox": true`, a creations-out folder) that is a link or junction. The voice step refuses a link or junction on `voice.out` or its data folder, and a `voice.out` inside the game's folder (`RESULT: CANNOT MAKE VOICE`, exit 2). `pack` never packs an assets folder
+  against). `pack` also refuses a dist folder (or, with `"xbox": true`, a creations-out folder) that is a link or junction. The voice step refuses a link or junction on `voice.out`, on its data folder or anywhere inside it, and a `voice.out` inside the game's folder (`RESULT: CANNOT MAKE VOICE`, exit 2). `pack` never packs an assets folder
   that is in the folder of the game it builds against.
 
 ## Linux

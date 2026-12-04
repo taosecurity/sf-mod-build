@@ -585,6 +585,7 @@ public class VoiceTests
     [InlineData(".build")]
     [InlineData(".build/voice")]
     [InlineData(".build/voice/data")]
+    [InlineData(".build/voice/data/Sound")]
     public void VoiceOutThroughALinkIsRefusedAndNothingOutsideIsDeleted(string linked)
     {
         using var r = new Rig();
@@ -600,11 +601,26 @@ public class VoiceTests
         Link(link, outside);
         Assert.Equal(ExitCodes.BadInput, r.Run(out var o));
         Assert.Contains("RESULT: CANNOT MAKE VOICE (", o);
-        // a junction on data itself is already refused when the project loads on Windows (it can't be read
+        // a junction on or inside data is already refused when the project loads on Windows (it can't be read
         // through), so only the refusal and the untouched file are checked there
-        if (linked != ".build/voice/data" || !o.Contains("can't be read")) Assert.True(o.Contains("link or junction"), o);
+        if (!linked.StartsWith(".build/voice/data") || !o.Contains("can't be read")) Assert.True(o.Contains("link or junction"), o);
         Assert.True(File.Exists(victim));
         Assert.Equal(0, r.Ran("sf-mod-check"));
+    }
+
+    // 0.7.2 (code review round 1): the old-file sweep walks all of voice.out\data, so a link deeper inside it
+    // (data\Sound) is refused too. The project is loaded before the link is made, so the loader's own scan
+    // can't be what refuses it.
+    [Fact]
+    public void ALinkDeepInsideVoiceOutDataIsRefused()
+    {
+        using var r = new Rig();
+        var p = SfModProject.Load(r.Sfmod, new List<ProjectProblem>())!;
+        var outside = Path.Combine(r.T.Path, "outside");
+        Directory.CreateDirectory(outside);
+        Directory.CreateDirectory(p.Voice!.Data);
+        Link(Path.Combine(p.Voice.Data, "Sound"), outside);
+        Assert.Contains("link or junction", Voice.UnsafeOut(p, p.Voice, new[] { r.Game }));
     }
 
     [Fact]

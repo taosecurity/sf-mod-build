@@ -157,7 +157,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   `sf-mod-build validate` and show them its `runs:` lines, which list the builder and each step the build would run,
   and its `check:` line, which names the checker program (`check.checker` runs too) and its extra options.
   A mod's own `.git` folder is trusted input too: `zip` runs git in the mod folder for the zip time (with signature checks
-  and the file-system monitor turned off), so git reads that folder's git config.
+  and the file-system monitor turned off), so git reads the config of the repository that holds the mod folder,
+  which can be one in a folder above it.
   The loader refuses a control or invisible format character (tab, carriage return, escape, text-direction mark)
   in `builder.command`, `builder.args` and `steps`. It doesn't refuse them in `check.checker` or `check.args`: the
   `check:` line shows them as escapes such as `\r` instead (a tab there is printed as it is), so the lines show what runs.
@@ -260,7 +261,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 - Never builds, packs or deletes in the game folder: it refuses dist or creations-out folders inside it and, in pack, a dist or
   creations-out folder that is a link or junction (in plugin, any dist that is a link or junction), and never
   empties a folder that is or holds the mod folder, a source folder, the builder or a drive root. The voice step refuses
-  a link or junction on `voice.out` or its data folder, and a `voice.out` inside the game's folder, with
+  a link or junction on `voice.out`, on its data folder or anywhere inside it, and a `voice.out` inside the game's folder, with
   `RESULT: CANNOT MAKE VOICE` and exit 2.
 - Never deletes a file it didn't make (since 0.4.1). In dist (plugin) and creations-out (pack with `"xbox": true`)
   it deletes only the names in that folder's `.sf-mod-build-made` list, the mod's own plugins and archives (the
