@@ -1,5 +1,13 @@
 # sf-mod-build: audits
 
+## Release review of 0.7.2 (2026-12-04)
+
+- Two reviews ran on the changes from v0.7.1 to the release: a code review at high effort and a security review, both on Opus, after a bug hunt on the new build. The bug hunt found nothing blocking. A full voice run needs Wwise and couldn't be done, so only the voice step's new refusal was checked there.
+- The code review took three rounds. Round 1 found one blocking problem: the voice step checked links only on the way to `voice.out\data`, but its old-file sweep walks everything under data, so a link deeper inside (such as `data\Sound`) could lead the deletes outside the mod's folder. The step now refuses a link anywhere inside data. Round 2 found one: the refusal's single "Fix:" text was wrong for a link inside data or a folder that couldn't be read. Each cause now gets its own fix text, and a folder under data that can't be read is refused instead of skipped. Round 3 (v0.7.1..2056ecd) found nothing blocking; its one wording note on the CHANGELOG example was fixed in a docs-only commit (ebd3570).
+- The security review took one round (v0.7.1..ebd3570) and found nothing.
+- What 0.7.2 fixes: `zip` reads the time of the mod's last commit with git's signature checks and file-system monitor turned off, so a mod whose own `.git` folder sets `log.showSignature` and a `gpg.program` no longer makes `zip` run that program. The README and AGENTS.md now say that a mod's own `.git` folder is trusted input too. The voice step checks every folder it deletes in the way dist, stage and creations-out are checked, and refuses a link or junction on the way to `voice.out`, on or inside its data folder, and a `voice.out` inside the game's folder, before it deletes anything.
+- The reviews also noted small items, mostly older than 0.7.2, that wait for a later release (among them per-cause fix texts for the dist, stage and creations-out refusals, and invisible Unicode characters that the `runs:` lines don't escape yet); none of them was judged to break normal use or security in this release.
+
 ## Release review of 0.7.1 (2026-12-03)
 
 - Two reviews ran on the changes from v0.7.0 to the release: a code review at high effort and a security review, both on Opus, after a bug hunt on the release build.
