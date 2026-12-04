@@ -9,7 +9,7 @@
 
 ### Example
 
-A made-up mod whose own `.git` folder asks for signature checks (`log.showSignature=true`) and names a gpg program that writes a marker file:
+Here a made-up mod's own `.git` folder asks for signature checks (`log.showSignature=true`) and names a gpg program that writes a marker file.
 
 ```
 > sf-mod-build zip sfmod.json
