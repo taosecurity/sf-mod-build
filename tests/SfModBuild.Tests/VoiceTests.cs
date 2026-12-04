@@ -565,6 +565,57 @@ public class VoiceTests
         Assert.Contains("Wwise project", sw.ToString());
     }
 
+    /// <summary>Makes <paramref name="link"/> a symlink to <paramref name="target"/>, or a junction on Windows
+    /// without admin or Developer Mode (as the dist and stage link tests do).</summary>
+    static void Link(string link, string target)
+    {
+        try { Directory.CreateSymbolicLink(link, target); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            if (!OperatingSystem.IsWindows()) throw;
+            var mk = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+            mk.WaitForExit();
+            Assert.True(new DirectoryInfo(link).LinkTarget != null, "mklink /J failed");
+        }
+    }
+
+    // 0.7.2 (C2): the voice step deletes its old files under voice.out, so a link or junction there (above it, on it,
+    // or on its data folder) must not lead those deletes out of the mod's folder
+    [Theory]
+    [InlineData(".build")]
+    [InlineData(".build/voice")]
+    [InlineData(".build/voice/data")]
+    public void VoiceOutThroughALinkIsRefusedAndNothingOutsideIsDeleted(string linked)
+    {
+        using var r = new Rig();
+        var outside = Path.Combine(r.T.Path, "outside");
+        var rel = Path.Combine(".build", "voice", "data", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "00000001.wem");
+        var linkedRel = linked.Replace('/', Path.DirectorySeparatorChar);
+        // the file sits where the voice step's "old file" delete would reach it through the link
+        var victim = Path.Combine(outside, Path.GetRelativePath(linkedRel, rel));
+        Directory.CreateDirectory(Path.GetDirectoryName(victim)!);
+        File.WriteAllText(victim, "not the mod's file");
+        var link = r.Mod(linkedRel);
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        Link(link, outside);
+        Assert.Equal(ExitCodes.BadInput, r.Run(out var o));
+        Assert.Contains("RESULT: CANNOT MAKE VOICE (", o);
+        // a junction on data itself is already refused when the project loads on Windows (it can't be read
+        // through), so only the refusal and the untouched file are checked there
+        if (linked != ".build/voice/data" || !o.Contains("can't be read")) Assert.True(o.Contains("link or junction"), o);
+        Assert.True(File.Exists(victim));
+        Assert.Equal(0, r.Ran("sf-mod-check"));
+    }
+
+    [Fact]
+    public void VoiceOutInsideTheGameFolderIsRefused()
+    {
+        using var r = new Rig();
+        var p = SfModProject.Load(r.Sfmod, new List<ProjectProblem>())!;
+        Assert.Contains("game's folder", Voice.UnsafeOut(p, p.Voice!, new[] { p.Folder }));
+        Assert.Null(Voice.UnsafeOut(p, p.Voice!, new[] { r.Game }));
+    }
+
     [Fact]
     public void AWrongMastersDirIsCannotMakeVoice()
     {

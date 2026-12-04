@@ -10,7 +10,7 @@ public partial class ZipCheckBuildTests
     static readonly DateTime Commit2 = new(2027, 1, 15, 8, 0, 0);
 
     static void GitSays(FakeHostEnv env, long epoch) =>
-        env.ExecResult = (exe, args, _) => Path.GetFileNameWithoutExtension(exe) == "git" && args.StartsWith("log")
+        env.ExecResult = (exe, args, _) => Path.GetFileNameWithoutExtension(exe) == "git" && args.Contains(" log ")
             ? new ProcessResult(0, epoch + "\n") : new ProcessResult(0, "");
 
     static List<DateTime> EntryTimes(string zip)
@@ -35,7 +35,22 @@ public partial class ZipCheckBuildTests
             Assert.All(EntryTimes(zip), x => Assert.Equal(Commit2, x));
             Assert.NotEqual(first, Sha(zip));
             // the git call asks the mod folder for its own last commit
-            Assert.Contains(env.Execs, x => x.Arguments.StartsWith("log -1 --format=%ct") && x.WorkingDirectory == Path.GetFullPath(Mod(t)));
+            Assert.Contains(env.Execs, x => x.Arguments.Contains(" log ") && x.WorkingDirectory == Path.GetFullPath(Mod(t)));
+        }
+    }
+
+    [Fact]
+    public void TheGitTimeCallTurnsOffSignatureChecksAndTheFsMonitor()
+    {
+        // 0.7.2: a mod's own .git\config with log.showSignature=true made git run its gpg.program during zip.
+        var (t, sfmod, _, env) = Setup(onPath: "git");
+        using (t)
+        {
+            Mod(t, "MyMod-0.1.0.zip");
+            GitSays(env, 1700000000);
+            Assert.Equal(ExitCodes.Ok, RunApp(env, out _, "zip", sfmod));
+            var git = Assert.Single(env.Execs, x => Path.GetFileNameWithoutExtension(x.Exe) == "git");
+            Assert.Equal("-c core.fsmonitor=false log --no-show-signature -1 --format=%ct -- .", git.Arguments);
         }
     }
 

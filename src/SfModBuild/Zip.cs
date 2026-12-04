@@ -78,10 +78,15 @@ internal static class Zip
         return t;
     }
 
+    /// <summary>The arguments of the git call that reads the mod's last commit time (-c must come before log).</summary>
+    internal const string GitTimeArguments = "-c core.fsmonitor=false log --no-show-signature -1 --format=%ct -- .";
+
     static DateTimeOffset? GitTime(SfModProject project, IHostEnv? env)
     {
         if (env == null || PathSearch.Find(env, "git") is not { } git) return null;
-        var r = env.Exec(git, "log -1 --format=%ct -- .", project.Folder, TimeSpan.FromSeconds(30));
+        // The mod folder's own .git\config is read by git here, so turn off the parts that can run a program:
+        // signature checks (log.showSignature runs gpg.program) and the file-system monitor.
+        var r = env.Exec(git, GitTimeArguments, project.Folder, TimeSpan.FromSeconds(30));
         if (r.Why != null || r.ExitCode != 0) { Log.Write($"zip: git gave no commit time ({r.Why ?? "exit code " + r.ExitCode})"); return null; }
         var line = r.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
         return line.Length > 0 && line.All(char.IsAsciiDigit) && long.TryParse(line, out var secs) && secs < 253402300799 ? DateTimeOffset.FromUnixTimeSeconds(secs) : null;

@@ -65,6 +65,32 @@ internal static class Voice
     static readonly Regex VoiceTypeName = new("^[a-z0-9_]+$");
     static readonly Regex FileNumber = new("^[0-9A-F]{8}$");
 
+    /// <summary>Why deleting the voice step's old files under voice.out would be unsafe, or null (the dist and stage
+    /// checks: a drive root, outside the mod's folder, a link or junction on the way, holding the mod's other folders,
+    /// or in the game's folder). Each folder the step empties or deletes in is checked: voice.out\data (its old files
+    /// are deleted one by one, so data must not be a link either), work, reuse-cache and the Wwise copy.</summary>
+    public static string? UnsafeOut(SfModProject project, SfModProject.VoiceSection voice, IEnumerable<string> gameFolders)
+    {
+        var keep = new List<string> { project.Folder, project.Dist, project.Stage, project.CreationsOut };
+        keep.AddRange(project.BuilderFolders);
+        keep.AddRange(project.AllScriptSources);
+        if (voice.Source != null) keep.Add(voice.Source);
+        var games = gameFolders.ToList();
+        foreach (var folder in new[] { voice.Out, voice.Data, Path.Combine(voice.Out, "work"), Path.Combine(voice.Out, "reuse-cache"), Path.Combine(voice.Out, "wwise", "Starfield") })
+            if (Common.UnsafeToEmpty("voice.out", folder, project.Folder, keep, games) is { } why)
+                return why;
+        try
+        {
+            if (new DirectoryInfo(voice.Data).LinkTarget is { } target)
+                return $"the voice.out folder {voice.Data} is a link or junction to {target}, and the voice step deletes its old files there";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return $"the voice.out folder {voice.Data} couldn't be checked ({e.Message})";
+        }
+        return null;
+    }
+
     public static int Run(ParsedArgs p, IHostEnv env, TextWriter stdout)
     {
         var project = Common.LoadProject(p, stdout, "CANNOT MAKE VOICE");
@@ -87,6 +113,13 @@ internal static class Voice
         if (game == null)
         {
             stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({gameError})");
+            return ExitCodes.BadInput;
+        }
+        // the voice step deletes its own old files under voice.out (data, work, reuse-cache and the Wwise copy), so
+        // voice.out gets the same checks as dist and stage: no link on the way, not the game's folder
+        if (UnsafeOut(project, voice, Common.GameFolders(game.Folder, env)) is { } unsafeWhy)
+        {
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({unsafeWhy}). Fix: in {project.File}, set voice.out to a folder of its own inside the mod's folder, with no link or junction on the way, for example \".build/voice\".");
             return ExitCodes.BadInput;
         }
         var checker = FindChecker(p, project, env, stdout);

@@ -155,7 +155,7 @@ and press Enter. A Command Prompt window opens in that folder, ready for the com
 
 Pick one way to install the tool:
 
-- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.7.1.nupkg` from the
+- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.7.2.nupkg` from the
   [release](https://github.com/taosecurity/sf-mod-build/releases) into a folder of its own, open a Command Prompt
   in that folder, and run:
 
@@ -164,14 +164,14 @@ Pick one way to install the tool:
   ```
 
   Update later with `dotnet tool update --global sf-mod-build --add-source <that folder>`.
-- **As a program**: download `sf-mod-build-0.7.1-win-x64.zip` from the release and check it against
-  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.7.1-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
+- **As a program**: download `sf-mod-build-0.7.2-win-x64.zip` from the release and check it against
+  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.7.2-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
   `sha256sum -c SHA256SUMS` in the download folder checks every file, from 0.2.1 on). Right-click the zip,
   choose **Extract All...**, and put that folder on PATH (or call `sf-mod-build.exe` by its full path).
 - **From source**: `dotnet build src\SfModBuild -c Release`; the program is
   `src\SfModBuild\bin\Release\net9.0\sf-mod-build.exe`.
 
-Then install the starter template. Unzip `sf-mod-build-template-0.7.1.zip` from the release into a folder of its
+Then install the starter template. Unzip `sf-mod-build-template-0.7.2.zip` from the release into a folder of its
 own, for example `C:\Tools\sfmod-template`, and give that folder to `dotnet new install`:
 
 ```
@@ -216,7 +216,7 @@ You get these files:
 - `sfmod.json`, the project file.
 - A `Builder` project that makes a small light master with one quest. It uses the nuget packages
   `Taosecurity.Starfield.BuildKit` 0.6.3 and `Mutagen.Bethesda.Starfield` 0.54.4, both pinned exactly: 0.6.3 is the
-  BuildKit version sf-mod-build 0.7.1 was tested with. BuildKit 0.6.0 and later have quest helpers you can use for
+  BuildKit version sf-mod-build 0.7.2 was tested with. BuildKit 0.6.0 and later have quest helpers you can use for
   the quests you add (the starter's own quest doesn't use them).
 - A commented-out `"assets"` line in `sfmod.json`, for when you add meshes, textures or sounds (see
   [Loose files](#loose-files-meshes-textures-and-sounds)).
@@ -408,6 +408,7 @@ RESULT: OK, MyMod.esm built into C:\Mods\MyMod\dist
 `builder.project` runs the builder project's code, and `check.checker` names the checker program a build runs.
 Before you build a mod someone else made, run `sf-mod-build validate` and read its `runs:` lines, which show the
 builder and each step a build would run, and its `check:` line, which names the checker program and its extra options.
+A mod's own `.git` folder is trusted input too: `zip` runs git in the mod's folder to read the time of the last commit, so git reads that folder's git config (sf-mod-build turns off git's signature checks and file-system monitor for that call, and changes nothing else in it).
 `sf-mod-build` refuses an sfmod.json whose `builder.command`, `builder.args` or `steps` hold a control character (a tab, a carriage return, an escape code) or an invisible format character (such as a text-direction mark), and the `check:` line shows a line break, carriage return, escape code or format character in `check.checker` or `check.args` as an escape such as `\r` (a tab there is printed as it is), so those lines show what would run.
 
 `validate` refuses a plugin name that ends in an official plugin's name (such as `-ShatteredSpace.esm`) or starts
@@ -827,7 +828,7 @@ A real run with a StarfieldCustom.ini that turns on only `bEnableLogging` (folde
   game and the official plugins there.
 - **The game folder is never written**: sf-mod-build refuses a dist or
   creations-out folder inside the game's folder (every Starfield install it finds, not only the one it builds
-  against). `pack` also refuses a dist folder (or, with `"xbox": true`, a creations-out folder) that is a link or junction, and it never packs an assets folder
+  against). `pack` also refuses a dist folder (or, with `"xbox": true`, a creations-out folder) that is a link or junction. The voice step refuses a link or junction on `voice.out` or its data folder, and a `voice.out` inside the game's folder (`RESULT: CANNOT MAKE VOICE`, exit 2). `pack` never packs an assets folder
   that is in the folder of the game it builds against.
 
 ## Linux

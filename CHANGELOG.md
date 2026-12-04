@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.2 (unreleased)
+
+### What's new
+
+- `zip` reads the zip time with `git -c core.fsmonitor=false log --no-show-signature -1 --format=%ct -- .`. Before, git read the mod folder's own git config with no overrides, so a mod whose `.git` folder set `log.showSignature=true` and a `gpg.program` made `zip` run that program without a word in any output. The README and AGENTS.md now say that a mod's own `.git` folder is trusted input too.
+- The voice step checks every folder it deletes in (`voice.out` and the folders under it) the way dist, stage and creations-out are checked: it refuses a link or junction on the way, a link on `voice.out\data` and a `voice.out` inside the game's folder, with `RESULT: CANNOT MAKE VOICE` and exit 2, before it deletes anything.
+
+### Example
+
+A made-up mod whose own `.git` folder asks for signature checks (`log.showSignature=true`) and names a gpg program that writes a marker file:
+
+```
+> sf-mod-build zip sfmod.json
+```
+
+0.7.1 ran that gpg program while it read the time of the last commit. 0.7.2 does not run it: the marker file is never made, and the zip time line still says "the mod's last git commit".
+
 ## 0.7.1 (2026-12-03)
 
 ### What's new
