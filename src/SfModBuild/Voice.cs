@@ -69,8 +69,14 @@ internal static class Voice
     /// checks: a drive root, outside the mod's folder, a link or junction on the way, holding the mod's other folders,
     /// or in the game's folder). Each folder the step empties or deletes in is checked: voice.out\data (its old files
     /// are deleted one by one, so data must not be a link either), work, reuse-cache and the Wwise copy.</summary>
-    public static string? UnsafeOut(SfModProject project, SfModProject.VoiceSection voice, IEnumerable<string> gameFolders)
+    public static string? UnsafeOut(SfModProject project, SfModProject.VoiceSection voice, IEnumerable<string> gameFolders) =>
+        UnsafeOut(project, voice, gameFolders, out _);
+
+    /// <summary>As above, with the fix that fits the cause (a different voice.out, removing a link inside it, or
+    /// making it readable).</summary>
+    public static string? UnsafeOut(SfModProject project, SfModProject.VoiceSection voice, IEnumerable<string> gameFolders, out string fix)
     {
+        fix = $"in {project.File}, set voice.out to a folder of its own inside the mod's folder, with no link or junction on the way, for example \".build/voice\"";
         var keep = new List<string> { project.Folder, project.Dist, project.Stage, project.CreationsOut };
         keep.AddRange(project.BuilderFolders);
         keep.AddRange(project.AllScriptSources);
@@ -86,19 +92,24 @@ internal static class Voice
                 return $"the voice.out folder {voice.Data} is a link or junction to {target}, and the voice step deletes its old files there";
             // the old-file sweep walks all of data, and a link anywhere inside it (data\Sound, a file) would lead the
             // deletes and the new files outside the mod, so nothing under data may be a link either (as pack checks)
-            // each entry is checked before the walk goes into it, so the walk never goes through a link
+            // each entry is checked before the walk goes into it, so the walk never goes through a link; a folder
+            // that can't be read is reported (IgnoreInaccessible off) instead of skipped
             var pending = new Stack<DirectoryInfo>();
             if (data.Exists) pending.Push(data);
             while (pending.TryPop(out var dir))
-                foreach (var e in dir.EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0 }))
+                foreach (var e in dir.EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false }))
                 {
                     if (e.LinkTarget is { } inner)
+                    {
+                        fix = $"remove the link or junction {e.FullName} (removing a link leaves what it points to alone), or in {project.File} set voice.out to a new folder of its own inside the mod's folder";
                         return $"{e.FullName} in the voice.out folder {voice.Data} is a link or junction to {inner}, and the voice step deletes and writes files there";
+                    }
                     if (e is DirectoryInfo sub) pending.Push(sub);
                 }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            fix = $"make sure this account can read every folder under {voice.Data} and that no other program has it open, then run the step again";
             return $"the voice.out folder {voice.Data} couldn't be checked ({e.Message})";
         }
         return null;
@@ -130,9 +141,9 @@ internal static class Voice
         }
         // the voice step deletes its own old files under voice.out (data, work, reuse-cache and the Wwise copy), so
         // voice.out gets the same checks as dist and stage: no link on the way, not the game's folder
-        if (UnsafeOut(project, voice, Common.GameFolders(game.Folder, env)) is { } unsafeWhy)
+        if (UnsafeOut(project, voice, Common.GameFolders(game.Folder, env), out var unsafeFix) is { } unsafeWhy)
         {
-            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({unsafeWhy}). Fix: in {project.File}, set voice.out to a folder of its own inside the mod's folder, with no link or junction on the way, for example \".build/voice\".");
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({unsafeWhy}). Fix: {unsafeFix}.");
             return ExitCodes.BadInput;
         }
         var checker = FindChecker(p, project, env, stdout);

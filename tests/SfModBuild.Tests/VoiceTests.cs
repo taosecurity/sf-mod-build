@@ -620,7 +620,9 @@ public class VoiceTests
         Directory.CreateDirectory(outside);
         Directory.CreateDirectory(p.Voice!.Data);
         Link(Path.Combine(p.Voice.Data, "Sound"), outside);
-        Assert.Contains("link or junction", Voice.UnsafeOut(p, p.Voice, new[] { r.Game }));
+        Assert.Contains("link or junction", Voice.UnsafeOut(p, p.Voice, new[] { r.Game }, out var fix));
+        // code review round 2: the fix names the link inside data, not only a new voice.out
+        Assert.StartsWith("remove the link or junction " + Path.Combine(p.Voice.Data, "Sound"), fix);
     }
 
     [Fact]
