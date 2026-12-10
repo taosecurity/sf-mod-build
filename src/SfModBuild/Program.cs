@@ -1,7 +1,7 @@
 // sf-mod-build: builds a Starfield mod from one project file. Commands so far:
 //   sf-mod-build doctor [--game <folder>] [--checker <exe>] [--my-games <folder>] [--verbose] [--log <file>]
 //   sf-mod-build validate [sfmod.json] [--verbose] [--log <file>]
-//   sf-mod-build compile [sfmod.json] [--game <folder>] [--verbose] [--log <file>]
+//   sf-mod-build compile [sfmod.json] [--game <folder>] [--check-only --out <folder>] [--verbose] [--log <file>]
 //   sf-mod-build plugin [sfmod.json] [--game <folder>] [--verbose] [--log <file>]
 //   sf-mod-build voice [sfmod.json] [--game <folder>] [--checker <exe>] [--wwise <folder>] [--vgmstream <folder>] [--masters-dir <folder>]... [--verbose] [--log <file>]
 //   sf-mod-build pack [sfmod.json] [--game <folder>] [--verbose] [--log <file>]
@@ -35,7 +35,8 @@ namespace SfModBuild
             "  doctor      find the game, the Creation Kit's tools, .NET and the checker; say how to get anything missing;\n" +
             "              then check the setup (Papyrus logging lines, CreationKitCustom.ini, unpacked script sources)\n" +
             "  validate    check a project file (sfmod.json) and show what a build would use\n" +
-            "  compile     compile the mod's Papyrus scripts with the Creation Kit's compiler (never -release)\n" +
+            "  compile     compile the mod's Papyrus scripts with the Creation Kit's compiler (never -release);\n" +
+            "              --check-only --out <folder> only checks they compile, writing nowhere but <folder>\n" +
             "  plugin      make the plugin in dist with the mod's builder: a .NET project (such as a Mutagen builder),\n" +
             "              any command (builder.command), or a ready plugin copied in (builder.prebuilt), and check\n" +
             "              the project's other plugins (parts) are there; then the project's steps.afterPlugin commands\n" +

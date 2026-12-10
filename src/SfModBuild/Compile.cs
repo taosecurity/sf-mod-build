@@ -1,6 +1,7 @@
 // sf-mod-build compile [sfmod.json]: compiles the mod's Papyrus scripts with the Creation Kit's own compiler, one call
 // per script, into <stage>/Scripts (and each part's scripts into <stage>/parts/<part>/Scripts). The game's script sources (needed as imports) are unpacked once from
 // Tools/ContentResources.zip into a cache folder per zip version. Never with -release: it strips every Debug.Trace.
+// compile --check-only --out <folder> compiles the same scripts into <folder> instead, leaving stage and dist alone.
 // Exit 0 when every script compiled, 1 when one failed (the compiler's last lines are shown), 2 bad input or setup.
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -18,12 +19,16 @@ internal sealed record ScriptToCompile(string SourceFolder, string Name)
 internal static class Compile
 {
     public const string Usage =
-        "usage: sf-mod-build compile [<sfmod.json or its folder>] [--game <game folder>] [--verbose] [--log <file>]\n" +
+        "usage: sf-mod-build compile [<sfmod.json or its folder>] [--game <game folder>] [--check-only --out <folder>] [--verbose] [--log <file>]\n" +
         "  compiles the mod's Papyrus scripts with the Creation Kit's compiler into <stage>/Scripts (stage is emptied first),\n" +
         "  and each part's scripts into <stage>/parts/<part plugin without extension>/Scripts\n" +
+        "  --check-only --out <folder>   only check that every script compiles: the .pex files go into <folder>/Scripts\n" +
+        "                                (and <folder>/parts/<part>/Scripts); the stage and dist are never touched and\n" +
+        "                                <folder> is never emptied. <folder> may not be or hold, or be inside, the stage,\n" +
+        "                                dist, creations-out, voice.out, a script source folder or the game's folder\n" +
         "  never with -release: it removes every Debug.Trace, so the mod's log and debug switch would stop working";
 
-    public static readonly ArgSpec Spec = new(new[] { "--game" }, Array.Empty<string>(), MaxPositionals: 1);
+    public static readonly ArgSpec Spec = new(new[] { "--game", "--out" }, new[] { "--check-only" }, MaxPositionals: 1);
 
     public const string FlagsFile = "Starfield_Papyrus_Flags.flg";
     public static readonly TimeSpan PerScriptTimeout = TimeSpan.FromMinutes(5);
@@ -64,6 +69,27 @@ internal static class Compile
 
     public static int Run(ParsedArgs p, IHostEnv env, TextWriter stdout)
     {
+        var checkOnly = p.Has("--check-only");
+        var outArg = p.Get("--out");
+        if (checkOnly && outArg == null)
+        {
+            stdout.WriteLine("RESULT: CANNOT COMPILE (--check-only needs --out <folder>, the folder the check's .pex files go to). Fix: add --out with a scratch folder of its own, for example --out .check.");
+            return ExitCodes.BadInput;
+        }
+        if (!checkOnly && outArg != null)
+        {
+            stdout.WriteLine("RESULT: CANNOT COMPILE (--out is only for --check-only: a normal compile always writes into the stage folder). Fix: add --check-only, or leave out --out.");
+            return ExitCodes.BadInput;
+        }
+        string? checkOut = null;
+        if (outArg != null)
+            try { checkOut = Common.Full(outArg); }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                stdout.WriteLine($"RESULT: CANNOT COMPILE (the --out folder \"{outArg}\" isn't a usable path: {e.Message}).");
+                return ExitCodes.BadInput;
+            }
+
         var project = Common.LoadProject(p, stdout, "CANNOT COMPILE");
         if (project == null) return ExitCodes.BadInput;
         var scripts = ScriptList(project);
@@ -96,7 +122,7 @@ internal static class Compile
             return ExitCodes.BadInput;
         }
         stdout.WriteLine($"game script sources: {vanilla}");
-        return CompileAll(project, scripts, compiler, vanilla, env, stdout, game.Folder);
+        return CompileAll(project, scripts, compiler, vanilla, env, stdout, game.Folder, checkOut);
     }
 
     /// <summary>Every script the project names: each .psc in &lt;source&gt;/&lt;namespace&gt;/ (the first source folder
@@ -162,29 +188,70 @@ internal static class Compile
         return Common.UnsafeToEmpty("stage", project.Stage, project.Folder, keep, gameFolders);
     }
 
-    /// <summary>Empties the stage folder, then compiles each script in turn, stopping at the first failure.</summary>
-    public static int CompileAll(SfModProject project, IReadOnlyList<ScriptToCompile> scripts, string compiler, string vanillaSource, IHostEnv env, TextWriter stdout, string? gameFolder = null)
+    /// <summary>Why compile --check-only may not write into <paramref name="checkOut"/>, or null when it may: a drive
+    /// root, the mod's own folder or a folder holding it, or a folder that is, holds or is inside the stage, dist,
+    /// creations-out, voice.out, a script source folder, the builder's folder or a game folder. The check writes
+    /// only .pex files there and empties nothing, but it must never write into the mod's own output or sources.</summary>
+    public static string? UnsafeCheckOut(SfModProject project, string checkOut, IEnumerable<string>? gameFolders = null)
+    {
+        var f = Common.Full(checkOut);
+        if (Path.GetPathRoot(f) is { } root && Common.Same(Path.TrimEndingDirectorySeparator(root), f))
+            return $"the --out folder {f} is a drive root";
+        var mod = Common.Full(project.Folder);
+        if (Common.Same(mod, f) || Common.Under(mod, f))
+            return $"the --out folder {f} is or holds the mod's folder {mod}";
+        var own = new List<(string What, string Path)>
+        {
+            ("stage", project.Stage), ("dist", project.Dist), ("creations-out", project.CreationsOut),
+        };
+        if (project.Voice != null) own.Add(("voice.out", project.Voice.Out));
+        own.AddRange(project.AllScriptSources.Select(s => ("script source", s)));
+        own.AddRange(project.BuilderFolders.Select(s => ("builder", s)));
+        own.AddRange((gameFolders ?? Array.Empty<string>()).Select(s => ("game", s)));
+        foreach (var (what, path) in own)
+        {
+            var k = Common.Full(path);
+            if (Common.Same(k, f) || Common.Under(k, f) || Common.Under(f, k))
+                return $"the --out folder {f} is, holds or is inside the {what} folder {k}";
+        }
+        return null;
+    }
+
+    /// <summary>Empties the stage folder, then compiles each script in turn, stopping at the first failure. With
+    /// <paramref name="checkOut"/> (compile --check-only), compiles into that folder instead and leaves the stage alone.</summary>
+    public static int CompileAll(SfModProject project, IReadOnlyList<ScriptToCompile> scripts, string compiler, string vanillaSource, IHostEnv env, TextWriter stdout, string? gameFolder = null, string? checkOut = null)
     {
         // every install found, plus the game in use when one is given
-        if (UnsafeStage(project, Common.GameFolders(gameFolder, env)) is { } unsafeWhy)
+        var games = Common.GameFolders(gameFolder, env);
+        if (checkOut != null)
+        {
+            if (UnsafeCheckOut(project, checkOut, games) is { } outWhy)
+            {
+                stdout.WriteLine($"RESULT: CANNOT COMPILE ({outWhy}). Fix: give --out a scratch folder of its own, outside those folders, for example {Path.Combine(project.Folder, ".check")}.");
+                return ExitCodes.BadInput;
+            }
+            Log.Write($"check only: compiling into {checkOut}; the stage {project.Stage} is left as it is");
+        }
+        else if (UnsafeStage(project, games) is { } unsafeWhy)
         {
             stdout.WriteLine($"RESULT: CANNOT COMPILE ({unsafeWhy}). Fix: in {project.File}, set \"stage\" to a folder of its own, for example \".build/stage\".");
             return ExitCodes.BadInput;
         }
         // Common.Empty also refuses when the --log file is inside stage
-        if (Common.Empty(project.Stage) is { } emptyError)
+        else if (Common.Empty(project.Stage) is { } emptyError)
         {
             stdout.WriteLine($"RESULT: CANNOT COMPILE ({emptyError}).");
             return ExitCodes.BadInput;
         }
-        // the top-level scripts into <stage>/Scripts, then each part's into <stage>/parts/<plugin base>/Scripts; a
+        var root = checkOut ?? project.Stage;
+        // the top-level scripts into <root>/Scripts, then each part's into <root>/parts/<plugin base>/Scripts; a
         // part's own source folders come first in its imports, then the top-level ones, so its scripts can use the mod's
         var jobs = new List<(string Output, List<string> Imports, IReadOnlyList<ScriptToCompile> Scripts, bool Optimize)>();
         if (project.Scripts != null)
-            jobs.Add((Path.Combine(project.Stage, "Scripts"), project.Scripts.Sources.Select(Path.GetFullPath).Append(vanillaSource).ToList(), scripts, project.Scripts.Optimize));
+            jobs.Add((Path.Combine(root, "Scripts"), project.Scripts.Sources.Select(Path.GetFullPath).Append(vanillaSource).ToList(), scripts, project.Scripts.Optimize));
         foreach (var part in project.Parts)
             if (part.Scripts != null)
-                jobs.Add((Path.Combine(part.StageIn(project.Stage), "Scripts"),
+                jobs.Add((Path.Combine(part.StageIn(root), "Scripts"),
                     part.Scripts.Sources.Concat(project.Scripts?.Sources ?? Array.Empty<string>()).Select(Path.GetFullPath)
                         .Distinct(StringComparer.OrdinalIgnoreCase).Append(vanillaSource).ToList(),
                     ScriptList(part.Scripts), part.Scripts.Optimize));
@@ -192,7 +259,7 @@ internal static class Compile
             try { Directory.CreateDirectory(folder); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                stdout.WriteLine($"RESULT: CANNOT COMPILE (the folder {folder} can't be made: {e.Message}). Fix: check that this account can write to {project.Stage}.");
+                stdout.WriteLine($"RESULT: CANNOT COMPILE (the folder {folder} can't be made: {e.Message}). Fix: check that this account can write to {root}.");
                 return ExitCodes.BadInput;
             }
 
@@ -202,10 +269,18 @@ internal static class Compile
         foreach (var script in list)
         {
             var args = CommandLine(script, imports, output, optimize: optimize);
+            var pex = Path.Combine(output, script.RelativePex);
+            // --out isn't emptied, so an earlier check's .pex there mustn't count as this one's
+            if (checkOut != null && File.Exists(pex))
+                try { File.Delete(pex); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    stdout.WriteLine($"RESULT: CANNOT COMPILE (the earlier check's {pex} can't be deleted: {e.Message}). Fix: close any program using it, or give --out an empty folder.");
+                    return ExitCodes.BadInput;
+                }
             Log.Write($"compile {script.Name}: in {script.SourceFolder}: \"{compiler}\" {args}");
             var r = env.Exec(compiler, args, script.SourceFolder, PerScriptTimeout);
             Log.Write($"compiler exit code {r.ExitCode}{(r.Why != null ? $" ({r.Why})" : "")}; output:\n{r.Output.TrimEnd()}");
-            var pex = Path.Combine(output, script.RelativePex);
             string? failed = r.Why != null ? $"the compiler couldn't be run: {r.Why}"
                 : r.ExitCode != 0 ? $"the compiler exited with code {r.ExitCode}"
                 : !File.Exists(pex) ? $"the compiler said OK but wrote no {pex}"
@@ -219,6 +294,11 @@ internal static class Compile
             }
             n++;
             stdout.WriteLine($"compiled {script.Name}.psc{(jobs.Count > 1 || project.Scripts == null ? $" into {output}" : "")}");
+        }
+        if (checkOut != null)
+        {
+            stdout.WriteLine($"RESULT: OK, {n} script(s) compile (check only: the .pex files are in {checkOut}; the stage and dist weren't touched)");
+            return ExitCodes.Ok;
         }
         stdout.WriteLine(jobs.Count == 1
             ? $"RESULT: OK, {n} script(s) compiled into {jobs[0].Output}"

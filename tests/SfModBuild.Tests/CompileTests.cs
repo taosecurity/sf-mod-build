@@ -483,6 +483,130 @@ public class CompileTests
         }
     }
 
+    // compile --check-only --out <folder> (0.8.0): a syntax check that writes .pex only into --out
+
+    [Fact]
+    public void CheckOnlyCompilesIntoOutAndNeverTouchesStageOrDist()
+    {
+        var (t, sfmod, game, env) = Setup();
+        using (t)
+        {
+            env.ExecResult = FakeCompiler;
+            var p = LoadProject(sfmod);
+            var oldPex = t.File(Path.Combine(p.Stage, "Scripts", "MYM", "Alpha.pex"), "pex from the last build");
+            var oldStage = t.File(Path.Combine(p.Stage, "old.txt"), "left from a previous build");
+            var oldDist = t.File(Path.Combine(p.Dist, "MyMod.esm"), "plugin from the last build");
+            var check = Path.Combine(t.Path, "check");
+            var code = RunApp(env, out var output, "compile", sfmod, "--game", game, "--check-only", "--out", check);
+            Assert.True(code == ExitCodes.Ok, output);
+            Assert.Contains("RESULT: OK, 3 script(s) compile", output);
+            Assert.Equal(3, env.Execs.Count);
+            Assert.All(env.Execs, e => Assert.Contains($"-o=\"{Path.Combine(check, "Scripts")}\"", e.Arguments));
+            Assert.DoesNotContain(env.Execs, e => Regex.IsMatch(e.Arguments, @"(?i)(^|\s)[-/]{1,2}r(elease)?\b"));
+            foreach (var name in new[] { Path.Combine("MYM", "Alpha"), Path.Combine("MYM", "Beta"), Path.Combine("OTH", "Zed") })
+                Assert.True(File.Exists(Path.Combine(check, "Scripts", name + ".pex")), name);
+            // the stage and dist are as they were: not emptied, nothing written
+            Assert.Equal("pex from the last build", File.ReadAllText(oldPex));
+            Assert.True(File.Exists(oldStage));
+            Assert.Equal("plugin from the last build", File.ReadAllText(oldDist));
+            Assert.Equal(2, Directory.GetFiles(p.Stage, "*", SearchOption.AllDirectories).Length);
+            Assert.Single(Directory.GetFiles(p.Dist, "*", SearchOption.AllDirectories));
+        }
+    }
+
+    [Fact]
+    public void CheckOnlyPutsEachPartsScriptsUnderOutParts()
+    {
+        var json = Json.Replace("\"builder\"", "\"parts\": [ { \"plugin\": \"MyMod-Extra.esm\", \"scripts\": { \"namespaces\": [\"PRT\"] } } ],\n  \"builder\"");
+        var (t, sfmod, game, env) = Setup(json);
+        using (t)
+        {
+            t.File(Path.Combine("mod", "Scripts", "Source", "PRT", "Gamma.psc"), "ScriptName PRT:Gamma extends Quest\n");
+            env.ExecResult = FakeCompiler;
+            var check = Path.Combine(t.Path, "check");
+            var code = RunApp(env, out var output, "compile", sfmod, "--game", game, "--check-only", "--out", check);
+            Assert.True(code == ExitCodes.Ok, output);
+            Assert.True(File.Exists(Path.Combine(check, "Scripts", "MYM", "Alpha.pex")));
+            Assert.True(File.Exists(Path.Combine(check, "parts", "MyMod-Extra", "Scripts", "PRT", "Gamma.pex")));
+            Assert.False(Directory.Exists(LoadProject(sfmod).Stage));
+        }
+    }
+
+    [Fact]
+    public void CheckOnlyNeedsOut()
+    {
+        var (t, sfmod, game, env) = Setup();
+        using (t)
+        {
+            var code = RunApp(env, out var output, "compile", sfmod, "--game", game, "--check-only");
+            Assert.Equal(ExitCodes.BadInput, code);
+            Assert.Contains("--check-only needs --out", output);
+            Assert.Empty(env.Execs);
+        }
+    }
+
+    [Fact]
+    public void OutWithoutCheckOnlyIsRefused()
+    {
+        var (t, sfmod, game, env) = Setup();
+        using (t)
+        {
+            var code = RunApp(env, out var output, "compile", sfmod, "--game", game, "--out", Path.Combine(t.Path, "check"));
+            Assert.Equal(ExitCodes.BadInput, code);
+            Assert.Contains("--out is only for --check-only", output);
+            Assert.Empty(env.Execs);
+        }
+    }
+
+    [Theory]
+    [InlineData(".build/stage")]
+    [InlineData(".build/stage/check")]
+    [InlineData("dist")]
+    [InlineData("dist/check")]
+    [InlineData("Scripts/Source/check")]
+    [InlineData("")] // the mod's own folder holds its stage, dist and sources
+    [InlineData("game/check")]
+    public void CheckOnlyRefusesAnOutInTheModsOwnFolders(string where)
+    {
+        var (t, sfmod, game, env) = Setup();
+        using (t)
+        {
+            env.ExecResult = FakeCompiler;
+            var p = LoadProject(sfmod);
+            var outDir = where.StartsWith("game", StringComparison.Ordinal)
+                ? Path.Combine(game, "check")
+                : Path.GetFullPath(Path.Combine(p.Folder, where.Replace('/', Path.DirectorySeparatorChar)));
+            var code = RunApp(env, out var output, "compile", sfmod, "--game", game, "--check-only", "--out", outDir);
+            Assert.Equal(ExitCodes.BadInput, code);
+            Assert.Contains("RESULT: CANNOT COMPILE (the --out folder", output);
+            Assert.Empty(env.Execs);
+            Assert.Empty(Directory.GetFiles(t.Path, "*.pex", SearchOption.AllDirectories));
+        }
+    }
+
+    [Fact]
+    public void CheckOnlyGivesAnOldPexInOutNoCredit()
+    {
+        var (t, sfmod, game, env) = Setup();
+        using (t)
+        {
+            // a compiler that says OK but writes nothing: the .pex left in --out by an earlier check mustn't pass
+            var check = Path.Combine(t.Path, "check");
+            t.File(Path.Combine("check", "Scripts", "MYM", "Alpha.pex"), "an earlier check's pex");
+            env.ExecResult = (_, _, _) => new ProcessResult(0, "Compilation succeeded.\n");
+            var code = RunApp(env, out var output, "compile", sfmod, "--game", game, "--check-only", "--out", check);
+            Assert.Equal(ExitCodes.Failed, code);
+            Assert.Contains("wrote no", output);
+        }
+    }
+
+    [Fact]
+    public void ReleaseAfterOutIsStillRefusedButOutsValueIsNot()
+    {
+        Assert.NotNull(Compile.ReleaseAsked(new[] { "--check-only", "--out", "x", "-release" }, Compile.Spec));
+        Assert.Null(Compile.ReleaseAsked(new[] { "--check-only", "--out", "/release" }, Compile.Spec));
+    }
+
     [Fact]
     public void RealProcessGetsTheArgumentsAsGiven()
     {
