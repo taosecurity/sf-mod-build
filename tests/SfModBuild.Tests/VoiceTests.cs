@@ -1027,6 +1027,28 @@ public partial class VoiceTests
         Assert.Contains(problems, x => x.Field == "voice.source" && x.Problem.Contains("missing"));
     }
 
+    // 0.8.0 code review round 1: the console step empties voice.out\work\console without emptying work first (no PC
+    // line to make), so a link or junction on work itself would lead that delete out of the mod's folder
+    [Fact]
+    public void AConsoleRunRefusesALinkOnVoiceOutWorkAndDeletesNothingOutside()
+    {
+        var json = XboxJson.Replace("\"source\": \"Voice\", \"reuse\": [ { \"from\": \"HelperCrew.esm\" } ] ", "");
+        using var r = new Rig(json);
+        r.Tsv = Header + Row("npcfmyvoice", "0001A2B6", "A shipped line.");
+        r.T.File(Path.Combine("mod", "Assets", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem"), "an old recording");
+        r.T.File(Path.Combine("bin", Fake.ExeName("vgmstream-cli")), "made-up vgmstream");
+        var outside = Path.Combine(r.T.Path, "outside");
+        var victim = r.T.File(Path.Combine("outside", "console", "keep.txt"), "not the mod's file");
+        var work = r.Mod(".build", "voice", "work");
+        Directory.CreateDirectory(Path.GetDirectoryName(work)!);
+        Link(work, outside);
+        Assert.Equal(ExitCodes.BadInput, r.Run(out var o));
+        Assert.Contains("RESULT: CANNOT MAKE VOICE (", o);
+        Assert.True(o.Contains("link or junction"), o);
+        Assert.True(File.Exists(victim));
+        Assert.Empty(r.Platforms);
+    }
+
     static int Pack(Rig r, out string output)
     {
         var sw = new StringWriter();

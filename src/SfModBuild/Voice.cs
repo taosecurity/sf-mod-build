@@ -112,6 +112,22 @@ internal static class Voice
                 fix = Common.EmptyFix(why, "voice.out", project.File, ".build/voice");
                 return why;
             }
+        // work: the console step empties work\console without emptying work first (when no PC line is made), so a
+        // link on work would lead that delete out of the mod's folder
+        var workFolder = Path.Combine(voice.Out, "work");
+        try
+        {
+            if (new DirectoryInfo(workFolder).LinkTarget is { } workTarget)
+            {
+                fix = $"remove the link or junction {workFolder} (removing a link leaves what it points to alone; the voice step makes the folder again), or in {project.File} set voice.out to a new folder of its own inside the mod's folder";
+                return $"the voice.out work folder {workFolder} is a link or junction to {workTarget}, and the voice step deletes and writes files there";
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            fix = $"make sure this account can read {workFolder} and that no other program has it open, then run the step again";
+            return $"the voice.out folder {workFolder} couldn't be checked ({e.Message})";
+        }
         // data, data-xbox and data-ps: the old-file sweeps walk all of each (and data-xbox and data-ps are deleted
         // whole with "xbox" off)
         foreach (var folder in new[] { voice.Data, voice.DataXbox, voice.DataPs })
