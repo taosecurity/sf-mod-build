@@ -44,9 +44,10 @@ namespace SfModBuild
             "              the project's other plugins (parts) are there; then the project's steps.afterPlugin commands\n" +
             "  voice       make the .wem voice files and .ffxanim lip files of the plugin's new lines from WAVs (the\n" +
             "              voice section): sf-mod-check voice-lines, your own Wwise 2021.1, the Creation Kit's\n" +
-            "              LipGenerator and ffxc; pack puts them in Main. PC only\n" +
+            "              LipGenerator and ffxc; pack puts them in Main. With \"xbox\": true it also makes the Xbox\n" +
+            "              and PlayStation copies (WEM Opus) for Main_xbox and Main_ps\n" +
             "  pack        pack the compiled scripts and loose files into the BA2s with the Creation Kit's Archive2\n" +
-            "              (Main and Textures, and the _xbox ones for Creations), pack each part's scripts into\n" +
+            "              (Main and Textures, and for Creations the _xbox and _ps ones), pack each part's scripts into\n" +
             "              \"<part> - Main.ba2\", make the project's archives list (packed from a folder, or a\n" +
             "              ready archive copied); then steps.afterPack\n" +
             "  zip         write the mod's zip reproducibly (same files, same bytes); a mod with parts gets one zip\n" +
@@ -57,7 +58,7 @@ namespace SfModBuild
             "  description write the Creations description from the mod's FEATURES Markdown: plain text for the\n" +
             "              Creation Kit's Description box, chosen sections and sentences left out, 10,000 characters\n" +
             "              at most, CRLF\n" +
-            "  check      run sf-mod-check (or sfmodcheck) release on the zip (on each zip, for a mod with parts)\n" +
+            "  check       run sf-mod-check (or sfmodcheck) release on the zip (on each zip, for a mod with parts)\n" +
             "  build       compile, plugin, voice (with a voice section), pack, zip and check in order\n" +
             "options for every command:\n" +
             "  --verbose       troubleshooting log on stderr (lines start \"log: \")\n" +

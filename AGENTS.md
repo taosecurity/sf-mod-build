@@ -160,7 +160,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   (address)`), with the `creations` section's `drop` headings and `dropSentences` left out. Over 10,000 characters (a
   line break counts as two) it prints `RESULT: TOO LONG`, exits 1 and writes nothing: cut text, don't ignore it. A drop that
   matches nothing is exit 2. Example: `sf-mod-build description --out creations-description.txt` prints the page fields (title,
-  version, short description) and `wrote ... (752 characters of 10,000, ...)`.
+  version, short description) and `wrote ... (<n> characters of 10,000, ...)`, then `RESULT: OK`.
 - Help: `sf-mod-build --help`, `sf-mod-build <command> --help`, `sf-mod-build --version`.
 
 ## 6. Inputs

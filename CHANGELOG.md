@@ -17,6 +17,7 @@
 - `pack` checks `voice.out` before it stages voice files (it packed through a junction inside `voice.out\data` before) and refuses a file link on the voice cache.
 - A `zip.files` name that Windows can't unpack is a PROBLEM. `voice.wwiseProject`'s folder is kept when the voice step empties `voice.out`.
 - Each refusal of dist, stage, creations-out or `voice.out` gives the fix that fits its cause.
+- `--help` no longer calls the voice step "PC only", and names the `_ps` archives pack makes for Creations.
 - The README's trust paragraph is split in three; a test warning (xUnit2029) is gone.
 
 ### Example
@@ -26,7 +27,7 @@ A made-up mod `ConsoleTalk` with `"xbox": true` and `"voice": { "source": "Voice
 ```
 > sf-mod-build build
 ...
-RESULT: OK
+RESULT: OK, built C:\Mods\ConsoleTalk\ConsoleTalk-0.1.0.zip
 > sf-mod-build compile --check-only --out .check
 RESULT: OK, 1 script(s) compile (check only: the .pex files are in C:\Mods\ConsoleTalk\.check; the stage and dist weren't touched)
 > sf-mod-build repack ConsoleTalk-0.1.0.zip --set README-ConsoleTalk.md=README.md --out ConsoleTalk-0.1.0-r2.zip

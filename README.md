@@ -243,7 +243,7 @@ when it isn't found by itself. Every command has `--help`.
 | `sf-mod-build zip [<sfmod.json>] [--source-date <time>]` | Writes the zip: dist's files plus `zip.files`, sorted, with timestamps from the mod's last git commit (`--source-date` or `SOURCE_DATE_EPOCH` overrides), so the same inputs give the same bytes. It also writes `<zip>.files.sha256` beside the zip (see [Reproducible builds](#reproducible-builds)). Never `.psc`. A `.ba2` in dist that the build doesn't make and `zip.archives` doesn't list stops it (exit 2, naming the file); so does an archive from `archives` or `zip.archives`, or a plugin or archive of `parts`, that isn't in dist, and a plugin in dist that is neither `plugin` nor a part (unless `zip.split` is `false`). `zip.files` takes no archives. A mod with `parts` gets one zip per plugin (see [More plugins](#more-plugins-parts)). |
 | `sf-mod-build verify <zip> --against <zip, folder or Data folder>` | Compares every file in a zip with the file of the same name in another zip, a folder or the game's Data folder, by SHA-256. One line per file (`ok`, `DIFFERS` or `MISSING`). Exit 0 when all match, 1 when one differs or is missing, 2 when it can't check. The `zip.files` entries (such as the README and LICENSE every mod from the starter template has) are never in dist, so `--against dist` shows them as `MISSING`: compare with an unzipped copy of the zip or the Data folder instead. |
 | `sf-mod-build check [<sfmod.json>] [--game <folder>] [--checker <exe>] [--masters-dir <folder>]... [--require-check]` | Runs `<checker> release <zip> --data <game>\Data` on each zip, and reports the worst result. A part's zip also gets `--masters-dir <dist>`, because its master (the main plugin) is in the main zip. Each `--masters-dir` (it can be given more than once) is passed to the checker, for a master plugin that isn't in the Data folder, such as another mod's folder in your mod manager; a folder that isn't there stops it with exit 2. No checker is a WARNING, or a failure with `--require-check`. |
-| `sf-mod-build build [<sfmod.json>] [--game <folder>] [--checker <exe>] [--masters-dir <folder>]... [--wwise <folder>] [--vgmstream <folder>] [--require-check]` | compile, plugin, voice (only with a voice section), pack, zip and check in order; stops at the first step that fails. |
+| `sf-mod-build build [<sfmod.json>] [--game <folder>] [--checker <exe>] [--masters-dir <folder>]... [--wwise <folder>] [--vgmstream <folder>] [--source-date <time>] [--require-check]` | compile, plugin, voice (only with a voice section), pack, zip and check in order; stops at the first step that fails. |
 | `sf-mod-build repack <zip> --set <name in zip>=<file>... --out <new zip>` | Writes a copy of a zip that passed its tests with only its text entries (`.md` and `.txt`) replaced, and proves the rest unchanged (see [Change a zip's text without a rebuild](#change-a-zips-text-without-a-rebuild-repack)). |
 | `sf-mod-build description [<sfmod.json>] [--features <file>] [--out <file>]` | Turns the mod's FEATURES Markdown into the plain text of the Creation Kit's Description box and counts it against the box's 10,000 characters (see [The Creations description](#the-creations-description-description)). |
 | `sf-mod-build --version` | The version. |
@@ -832,6 +832,7 @@ the first script that fails, as a build does (exit 1, with the compiler's own me
 
 ```
 > sf-mod-build compile --check-only --out .check
+game script sources: C:\Users\you\AppData\Local\sf-mod-build\vanilla\<sha256 of ContentResources.zip>\Scripts\Source
 compiled CHK\CheckMeScript.psc
 RESULT: OK, 1 script(s) compile (check only: the .pex files are in C:\Mods\CheckMe\.check; the stage and dist weren't touched)
 ```
@@ -844,6 +845,8 @@ with only text entries replaced:
 ```
 > sf-mod-build repack CheckMe-0.1.0.zip --set README-CheckMe.md=README.md --out CheckMe-0.1.0-r2.zip
 replaced README-CheckMe.md
+sha256   e7f1ac3596f10f692c30a68f34fa9ed76bb500541d3108ea17dff625af04667e
+files    CheckMe-0.1.0-r2.zip.files.sha256
 RESULT: OK, 1 text entry replaced, 3 entries byte-identical (C:\Mods\CheckMe\CheckMe-0.1.0-r2.zip)
 ```
 
@@ -877,10 +880,11 @@ ends; without `--out` it goes to stdout and the page fields to stderr. Example, 
 from: C:\Mods\CheckMe\FEATURES-CheckMe.md
 title: Check Me
 version: 0.1.0
-short description (46 characters): A made-up mod that checks its own scripts.
+short description (42 characters): A made-up mod that checks its own scripts.
 not in the description: Category: Utilities
 left out: Building from source
-wrote C:\Mods\CheckMe\creations-description.txt (752 characters of 10,000, a line break counted as two; CRLF line ends)
+wrote C:\Mods\CheckMe\creations-description.txt (301 characters of 10,000, a line break counted as two; CRLF line ends)
+RESULT: OK
 ```
 
 ## Known limits
