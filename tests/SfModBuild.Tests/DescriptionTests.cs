@@ -287,4 +287,35 @@ public class DescriptionTests
         var said = new System.Text.UTF8Encoding(false, true).GetString(bytes.ToArray());
         Assert.Equal("A made-up toaster — it says “hello” at the café.\r\n", said);
     }
+
+    // code review round 4: a whole list item couldn't be left out (refused as "no space or paragraph break before or
+    // after it"), and leaving out the first item of a list joined the rest of the list to the paragraph above it
+    [Theory]
+    [InlineData("Intro.\n\n- One.\n- Two.\n- Three.", "- Two.", "Intro.\n\n- One.\n- Three.")]
+    [InlineData("Intro.\n\n- One.\n- Two.\n- Three.", "- One.", "Intro.\n\n- Two.\n- Three.")]
+    [InlineData("Intro.\n\n- One.\n- Three.\n\nOutro.", "- Three.", "Intro.\n\n- One.\n\nOutro.")]
+    [InlineData("Intro.\n\n- Only.\n\nOutro.", "- Only.", "Intro.\n\nOutro.")]
+    [InlineData("- Bread:\n  - white\n  - rye\n\nOutro.", "- white", "- Bread:\n   - rye\n\nOutro.")]
+    [InlineData("1. One.\n2. Two.", "2. Two.", "1. One.")]
+    [InlineData("Intro.\n\nOutro.", "Outro.", "Intro.")]
+    [InlineData("Intro.\n\nOutro.", "Intro.", "Outro.")]
+    [InlineData("One. Two. Three.", "Two.", "One. Three.")]
+    [InlineData("One. Two. Three.", "One.", "Two. Three.")]
+    [InlineData("One. Two. Three.", "Three.", "One. Two.")]
+    public void AWholeLineOrSentenceIsLeftOutAndTheBlocksStay(string markdown, string sentence, string expected)
+    {
+        var r = Description.Make(markdown, Array.Empty<string>(), new[] { sentence });
+        Assert.Empty(r.Problems);
+        Assert.Equal(expected, r.Text);
+        Assert.Equal(new[] { sentence }, r.DroppedSentences);
+    }
+
+    [Fact]
+    public void AListItemWithoutItsMarkerIsRefusedWithAFixThatNamesTheMarker()
+    {
+        var r = Description.Make("Intro.\n\n- One.\n- Two.", Array.Empty<string>(), new[] { "Two." });
+        var p = Assert.Single(r.Problems);
+        Assert.Contains("isn't a whole sentence", p);
+        Assert.Contains("a whole list item", p);
+    }
 }

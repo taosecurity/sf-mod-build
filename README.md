@@ -881,7 +881,7 @@ the text. `## Full description` (or `## Description`) gives its text with no hea
 `sfmod.json` names the file (`features`; else `FEATURES-<name>.md`, else `FEATURES.md` beside `sfmod.json`; or give
 `--features`), the `##` or `###` headings to leave out with everything under them (`drop`, whole heading, letter case
 aside) and sentences to leave out (`dropSentences`; each must be a whole sentence that is in the text exactly once,
-from where a sentence starts through its `.`, `!` or `?`, or to a line end; part of a sentence is exit 2). A drop
+from where a sentence starts through its `.`, `!` or `?`, or to a line end; a whole list item with its marker, `- ` or `1. `; part of a sentence is exit 2). A drop
 that matches nothing is exit 2, listed, so a changed FEATURES file can't quietly keep the text in. The count is the
 CRLF text without its closing line break, with a line break counted as two and a character above U+FFFF as one. Over
 10,000 is `RESULT: TOO LONG` with exit 1 and nothing written. Written text is UTF-8 without a BOM, with CRLF line

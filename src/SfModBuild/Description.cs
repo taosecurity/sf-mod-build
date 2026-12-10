@@ -259,22 +259,22 @@ internal static class Description
             }
             if (!WholeSentence(text, s))
             {
-                problems.Add($"creations.dropSentences: \"{s}\" isn't a whole sentence (it must start where a sentence starts and end with its . ! or ? or at a line end; give the sentence as it reads in the plain text).");
+                problems.Add($"creations.dropSentences: \"{s}\" isn't a whole sentence (it must start where a sentence starts and end with its . ! or ? or at a line end; give the sentence as it reads in the plain text, and a whole list item with its marker, \"- \" or \"1. \").");
                 continue;
             }
-            var done = false;
-            foreach (var (before, after) in new[] { (" " + s, ""), ("\n\n" + s + "\n", "\n"), (s + " ", ""), ("\n\n" + s, ""), (s + "\n\n", "") })
-            {
-                var at = text.IndexOf(before, StringComparison.Ordinal);
-                if (at < 0) continue;
-                if (before == "\n\n" + s && at + before.Length != text.Length) continue;  // only at the very end
-                if (before == s + "\n\n" && at != 0) continue;                           // only at the very start
-                text = text.Remove(at, before.Length).Insert(at, after);
-                done = true;
-                break;
-            }
-            if (done) droppedSentences.Add(s);
-            else problems.Add($"creations.dropSentences: \"{s}\" isn't a whole sentence (no space or paragraph break before or after it).");
+            // a whole line (a paragraph, a list item, a table row) goes with its indent and one line break, so the
+            // blocks around it stay apart; a sentence inside a line goes with the space before it, or the space after
+            // it when it starts the line
+            var at = text.IndexOf(s, StringComparison.Ordinal);
+            var end = at + s.Length;
+            var lineStart = at == 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1;
+            if (text.AsSpan(lineStart, at - lineStart).Trim(' ').IsEmpty && (end == text.Length || text[end] == '\n'))
+                text = end < text.Length ? text.Remove(lineStart, end + 1 - lineStart)
+                    : text[..Math.Max(lineStart - 1, 0)];
+            else if (at > 0 && text[at - 1] == ' ') text = text.Remove(at - 1, s.Length + 1);
+            else text = text.Remove(at, s.Length + (end < text.Length && text[end] == ' ' ? 1 : 0));
+            text = Regex.Replace(text, @"\n{3,}", "\n\n").Trim('\n');
+            droppedSentences.Add(s);
         }
         return new Result(text, title, shortDescription, headerLines, wanted.Where(matched.Contains).ToList(), droppedSentences, problems);
     }
