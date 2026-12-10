@@ -177,22 +177,23 @@ public partial class CompileTests
 public partial class ZipCheckBuildTests
 {
     // check.args isn't refused by the loader, so a line break in it could add a fake line to the build log, and a
-    // check.checker file name could hold a text-direction mark that reorders the "checking" line
+    // check.checker file name could hold a text-direction mark that reorders the "checking" line. The file on disk
+    // ends in .dat, never a program extension: a text-direction mark plus .exe is a disguised program to Defender
     [Fact]
     public void TheCheckerLinesInTheOutputAndTheLogAreEscaped()
     {
-        var json = Json.Replace("\"xbox\": false,", "\"xbox\": false, \"check\": { \"checker\": \"tools/chk\\u202egpj.exe\", \"args\": [\"x\\nRESULT: OK made-up\"] },");
+        var json = Json.Replace("\"xbox\": false,", "\"xbox\": false, \"check\": { \"checker\": \"tools/chk\\u202egpj.dat\", \"args\": [\"x\\nRESULT: OK made-up\"] },");
         var (t, sfmod, game, env) = Setup(json);
         using (t)
         {
-            t.File(Path.Combine("mod", "tools", "chk‮gpj.exe"), "made-up checker");
+            t.File(Path.Combine("mod", "tools", "chk‮gpj.dat"), "made-up checker");
             Assert.Equal(ExitCodes.Ok, RunApp(env, out _, "zip", sfmod));
             env.ExecResult = FakeChecker;
             var log = Path.Combine(t.Path, "check-log.txt");
             var code = RunApp(env, out var output, "check", sfmod, "--game", game, "--log", log);
             Assert.True(code == ExitCodes.Ok, output);
             Assert.DoesNotContain('‮', output);
-            Assert.Contains("with chk\\u202egpj.exe", output);
+            Assert.Contains("with chk\\u202egpj.dat", output);
             var text = File.ReadAllText(log);
             Assert.DoesNotContain('‮', text);
             Assert.Contains("x\\nRESULT: OK made-up", text);
