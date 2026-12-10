@@ -176,7 +176,9 @@ public partial class VoiceTests
                         {
                             var to = Path.Combine(a[a.IndexOf("--output") + 1], platform, m.Groups[2].Value.Replace('\\', Path.DirectorySeparatorChar));
                             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                            var source = File.ReadAllText(Path.Combine(root, m.Groups[1].Value));
+                            // the real WwiseConsole is a Windows program and reads a backslash in Path as a folder
+                            // break, as the console step writes it; this fake does the same on Linux
+                            var source = File.ReadAllText(Path.Combine(root, m.Groups[1].Value.Replace('\\', Path.DirectorySeparatorChar)));
                             if (platform == "Windows") File.WriteAllText(to, "wem of " + source);
                             else File.WriteAllBytes(to, Riff(ConsoleTag, $"{platform} wem of {source}"));
                         }
