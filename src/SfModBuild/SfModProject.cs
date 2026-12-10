@@ -54,7 +54,8 @@
 //       "required": false,                         true: a missing checker fails the build
 //       "args": []                                 extra options for the checker's release command
 //     },
-//     "voice": {                                   new voice lines from WAVs (leave out when unused; PC only, not with xbox)
+//     "voice": {                                   new voice lines from WAVs (leave out when unused); with xbox it also
+//                                                  makes the console copies of every voice .wem (WAV or decoded PC .wem)
 //       "source": "Voice",                         WAVs as <voice type>\<FILENAME>.wav (Voice Cloner's output works,
 //                                                  also with its Sound\Voice\<plugin>\ folders above them)
 //       "faces": { "npcfmyvoice": "female" },      the lip face set per voice type: female, male or none (default:
@@ -140,6 +141,10 @@ internal sealed class SfModProject
         public required string Out { get; init; }
         /// <summary>out\data: the .wem and .ffxanim files the voice step made, which pack puts in Main.</summary>
         public string Data => System.IO.Path.Combine(Out, "data");
+        /// <summary>out\data-xbox: the Xbox (XboxCreation, WEM Opus) copy of every voice .wem, with "xbox" on.</summary>
+        public string DataXbox => System.IO.Path.Combine(Out, "data-xbox");
+        /// <summary>out\data-ps: the PlayStation (PS5Creation, WEM Opus) copy of every voice .wem, with "xbox" on.</summary>
+        public string DataPs => System.IO.Path.Combine(Out, "data-ps");
         /// <summary>Face set per voice type (lower case): "female", "male" or "none".</summary>
         public required IReadOnlyDictionary<string, string> Faces { get; init; }
         /// <summary>The modder's own .wproj, or null to use a copy of the Creation Kit's project.</summary>
@@ -441,7 +446,8 @@ internal sealed class SfModProject
             var voiceOk = true;
             VoiceSection? voice = null;
             if (dist != null && stage != null && creationsOut != null)
-                voice = Voice(root, plugin, xbox, new List<(string, string)> { ("dist", dist), ("stage", stage), ("creationsOut", creationsOut) }, packed, out voiceOk);
+                voice = Voice(root, plugin, xbox, assets?.General.Any(f => SfModBuild.Voice.IsVoiceWem(f.Relative)) == true,
+                    new List<(string, string)> { ("dist", dist), ("stage", stage), ("creationsOut", creationsOut) }, packed, out voiceOk);
             if (voice != null) packed.Add(("voice.out", voice.Out));
             var extra = Archives(root, plugin, xbox, scripts != null || assets is { General.Count: > 0 } || voice != null, assets is { Textures.Count: > 0 },
                 dist, stage, creationsOut, packed);
@@ -813,8 +819,9 @@ internal sealed class SfModProject
 
         /// <summary>The voice section: the WAV folder (only read, so it may be anywhere), the voice step's own out
         /// folder (inside the mod, apart from every other output and packed folder), the face sets, the Wwise project
-        /// and conversion. ok is false when it has a PROBLEM.</summary>
-        SfModProject.VoiceSection? Voice(JsonElement root, string? plugin, bool xbox, List<(string Name, string Path)> outputs, List<(string Field, string Path)> packed, out bool ok)
+        /// and conversion. ok is false when it has a PROBLEM. With xbox on and voice .wem in assets.source
+        /// (assetsVoice), the section may have no source and no reuse: its job is then the console copies.</summary>
+        SfModProject.VoiceSection? Voice(JsonElement root, string? plugin, bool xbox, bool assetsVoice, List<(string Name, string Path)> outputs, List<(string Field, string Path)> packed, out bool ok)
         {
             ok = true;
             if (!root.TryGetProperty("voice", out var v) || v.ValueKind == JsonValueKind.Null) return null;
@@ -826,15 +833,14 @@ internal sealed class SfModProject
                 return null;
             }
             Fields(v, "voice.", VoiceFields);
-            if (xbox)
-                Error("voice", "it can't be used with \"xbox\": true in this version: the voice step makes PC .wem files, which play silent on Xbox and PlayStation 5.",
-                    "leave \"xbox\" off for this mod, or make the console versions of the lines in the Creation Kit.");
             string? source = null;
             var hasReuse = v.TryGetProperty("reuse", out var rv) && rv.ValueKind == JsonValueKind.Array && rv.GetArrayLength() > 0;
+            var consoleOnly = xbox && assetsVoice;
             if (!v.TryGetProperty("source", out var sv) || sv.ValueKind == JsonValueKind.Null)
             {
-                // a section that only reuses recordings needs no WAVs
-                if (!hasReuse)
+                // a section that only reuses recordings needs no WAVs, nor one that only makes the console copies of
+                // the voice .wem in assets.source
+                if (!hasReuse && !consoleOnly)
                     Error("voice.source", "it is missing.", "add \"source\": \"Voice\" (the folder of WAVs, one folder per voice type), or a reuse list.");
             }
             else source = Folder(v, "source", "Voice", "voice.source");
@@ -918,7 +924,7 @@ internal sealed class SfModProject
             if (output != null && Directory.Exists(Path.Combine(output, "data")))
                 files = ScanAssets(Path.Combine(output, "data"), "voice.out");
             ok = problems.Count(x => !x.IsWarning) == before;
-            if (!ok || output == null || (source == null && reuse.Count == 0)) return null;
+            if (!ok || output == null || (source == null && reuse.Count == 0 && !consoleOnly)) return null;
             return new SfModProject.VoiceSection { Source = source, Out = output, Faces = faces, WwiseProject = wproj, Conversion = conversion, Files = files, Reuse = reuse, Replace = replace };
         }
 

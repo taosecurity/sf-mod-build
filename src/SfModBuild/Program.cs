@@ -3,7 +3,7 @@
 //   sf-mod-build validate [sfmod.json] [--verbose] [--log <file>]
 //   sf-mod-build compile [sfmod.json] [--game <folder>] [--verbose] [--log <file>]
 //   sf-mod-build plugin [sfmod.json] [--game <folder>] [--verbose] [--log <file>]
-//   sf-mod-build voice [sfmod.json] [--game <folder>] [--checker <exe>] [--wwise <folder>] [--masters-dir <folder>]... [--verbose] [--log <file>]
+//   sf-mod-build voice [sfmod.json] [--game <folder>] [--checker <exe>] [--wwise <folder>] [--vgmstream <folder>] [--masters-dir <folder>]... [--verbose] [--log <file>]
 //   sf-mod-build pack [sfmod.json] [--game <folder>] [--verbose] [--log <file>]
 //   sf-mod-build zip [sfmod.json] [--verbose] [--log <file>]
 //   sf-mod-build verify <zip> --against <zip, folder or Data folder>

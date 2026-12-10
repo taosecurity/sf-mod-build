@@ -22,6 +22,12 @@
 //     master must be one of my plugin's masters, so my archive loads after its own.
 //   - One source per path: a WAV for a line assets.source or an archives source folder already ships is refused
 //     before Wwise runs, and such a line needs no WAV.
+// Console copies (0.8.0, with "xbox": true): a PC .wem (Vorbis) plays silent on Xbox and PlayStation, so every voice
+// .wem the PC Main gets (each line made from a WAV, each reused copy, each .wem under Sound\Voice\ in assets.source)
+// is also made for the Creation Kit's XboxCreation and PS5Creation platforms (WEM Opus, format tag 0x3041), in one
+// Wwise run, into voice.out\data-xbox and voice.out\data-ps (only .wem: the lip files are the same on every platform).
+// A line with a WAV is made from it; a reused or shipped .wem is first decoded to a WAV by the user's own vgmstream
+// (--vgmstream, else vgmstream-cli on PATH; never bundled). With "xbox" off both folders are deleted.
 // A line whose WAV, text and face set haven't changed since the last run is skipped (voice.out\cache.json), so a
 // rerun needs no Wwise when nothing changed. Wwise is never shipped or bundled: the voice step uses the modder's own
 // install, found by --wwise, WWISEROOT, or the Audiokinetic folder on each drive.
@@ -35,16 +41,32 @@ namespace SfModBuild;
 internal static class Voice
 {
     public const string Usage =
-        "usage: sf-mod-build voice [<sfmod.json or its folder>] [--game <game folder>] [--checker <exe>] [--wwise <folder or exe>] [--masters-dir <folder>]... [--verbose] [--log <file>]\n" +
+        "usage: sf-mod-build voice [<sfmod.json or its folder>] [--game <game folder>] [--checker <exe>] [--wwise <folder or exe>] [--vgmstream <folder or exe>] [--masters-dir <folder>]... [--verbose] [--log <file>]\n" +
         "  makes the .wem voice files and .ffxanim lip files of the plugin's new lines from the WAVs in voice.source:\n" +
         "  sf-mod-check voice-lines (0.21.0 or later) lists the lines, your own Wwise 2021.1 converts the WAVs, and the\n" +
         "  Creation Kit's LipGenerator and ffxc make the lip files; they go into voice.out\\data, which pack puts in Main.\n" +
         "  voice.reuse copies another plugin's recording (same voice type and number) for a line with no WAV;\n" +
         "  voice.replace makes new recordings for a master's lines from WAVs in voice.source\\Sound\\Voice\\<master>.\n" +
         "  --wwise: the Wwise folder (such as C:\\Audiokinetic\\Wwise2021.1.14.8108) or its WwiseConsole.exe\n" +
-        "  (default: WWISEROOT, then the Audiokinetic folder on each drive); unchanged lines are skipped";
+        "  (default: WWISEROOT, then the Audiokinetic folder on each drive); unchanged lines are skipped\n" +
+        "  with \"xbox\": true it also makes the Xbox and PlayStation copies of every voice .wem (WEM Opus) in\n" +
+        "  voice.out\\data-xbox and data-ps; a reused or shipped .wem with no WAV is decoded first with vgmstream:\n" +
+        "  --vgmstream: its folder or vgmstream-cli.exe (default: vgmstream-cli on PATH)";
 
-    public static readonly ArgSpec Spec = new(new[] { "--game", "--checker", "--masters-dir", "--wwise" }, Array.Empty<string>(), MaxPositionals: 1, Repeatable: new[] { "--masters-dir" });
+    public static readonly ArgSpec Spec = new(new[] { "--game", "--checker", "--masters-dir", "--wwise", "--vgmstream" }, Array.Empty<string>(), MaxPositionals: 1, Repeatable: new[] { "--masters-dir" });
+
+    public static readonly TimeSpan DecodeTimeout = TimeSpan.FromMinutes(2);
+
+    /// <summary>The Wwise platforms of the console copies, in one run: the Creation Kit's project defines both, and
+    /// each gets its own subfolder (named as the platform) under --output.</summary>
+    public const string ConsolePlatforms = "XboxCreation PS5Creation";
+
+    /// <summary>The fmt format tag of WEM Opus, what the consoles play (a PC voice .wem is Vorbis, 0xFFFF).</summary>
+    public const ushort OpusTag = 0x3041;
+
+    public const string VgmstreamHowTo =
+        "Download vgmstream's Windows command-line build (the zip that holds vgmstream-cli.exe) from https://github.com/vgmstream/vgmstream/releases, " +
+        "unzip it to a folder of its own, and give that folder with --vgmstream <folder> (or put it on PATH)";
 
     public static readonly TimeSpan ListTimeout = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan WwiseTimeout = TimeSpan.FromMinutes(60);
@@ -82,36 +104,39 @@ internal static class Voice
         keep.AddRange(project.AllScriptSources);
         if (voice.Source != null) keep.Add(voice.Source);
         var games = gameFolders.ToList();
-        foreach (var folder in new[] { voice.Out, voice.Data, Path.Combine(voice.Out, "work"), Path.Combine(voice.Out, "reuse-cache"), Path.Combine(voice.Out, "wwise", "Starfield") })
+        foreach (var folder in new[] { voice.Out, voice.Data, voice.DataXbox, voice.DataPs, Path.Combine(voice.Out, "work"), Path.Combine(voice.Out, "reuse-cache"), Path.Combine(voice.Out, "wwise", "Starfield") })
             if (Common.UnsafeToEmpty("voice.out", folder, project.Folder, keep, games) is { } why)
                 return why;
-        try
-        {
-            var data = new DirectoryInfo(voice.Data);
-            if (data.LinkTarget is { } target)
-                return $"the voice.out folder {voice.Data} is a link or junction to {target}, and the voice step deletes its old files there";
-            // the old-file sweep walks all of data, and a link anywhere inside it (data\Sound, a file) would lead the
-            // deletes and the new files outside the mod, so nothing under data may be a link either (as pack checks)
-            // each entry is checked before the walk goes into it, so the walk never goes through a link; a folder
-            // that can't be read is reported (IgnoreInaccessible off) instead of skipped
-            var pending = new Stack<DirectoryInfo>();
-            if (data.Exists) pending.Push(data);
-            while (pending.TryPop(out var dir))
-                foreach (var e in dir.EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false }))
-                {
-                    if (e.LinkTarget is { } inner)
+        // data, data-xbox and data-ps: the old-file sweeps walk all of each (and data-xbox and data-ps are deleted
+        // whole with "xbox" off)
+        foreach (var folder in new[] { voice.Data, voice.DataXbox, voice.DataPs })
+            try
+            {
+                var data = new DirectoryInfo(folder);
+                if (data.LinkTarget is { } target)
+                    return $"the voice.out folder {folder} is a link or junction to {target}, and the voice step deletes its old files there";
+                // a link anywhere inside it (data\Sound, a file) would lead the deletes and the new files outside the
+                // mod, so nothing under it may be a link either (as pack checks); each entry is checked before the
+                // walk goes into it, so the walk never goes through a link; a folder that can't be read is reported
+                // (IgnoreInaccessible off) instead of skipped
+                var pending = new Stack<DirectoryInfo>();
+                if (data.Exists) pending.Push(data);
+                while (pending.TryPop(out var dir))
+                    foreach (var e in dir.EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false }))
                     {
-                        fix = $"remove the link or junction {e.FullName} (removing a link leaves what it points to alone), or in {project.File} set voice.out to a new folder of its own inside the mod's folder";
-                        return $"{e.FullName} in the voice.out folder {voice.Data} is a link or junction to {inner}, and the voice step deletes and writes files there";
+                        if (e.LinkTarget is { } inner)
+                        {
+                            fix = $"remove the link or junction {e.FullName} (removing a link leaves what it points to alone), or in {project.File} set voice.out to a new folder of its own inside the mod's folder";
+                            return $"{e.FullName} in the voice.out folder {folder} is a link or junction to {inner}, and the voice step deletes and writes files there";
+                        }
+                        if (e is DirectoryInfo sub) pending.Push(sub);
                     }
-                    if (e is DirectoryInfo sub) pending.Push(sub);
-                }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            fix = $"make sure this account can read every folder under {voice.Data} and that no other program has it open, then run the step again";
-            return $"the voice.out folder {voice.Data} couldn't be checked ({e.Message})";
-        }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                fix = $"make sure this account can read every folder under {folder} and that no other program has it open, then run the step again";
+                return $"the voice.out folder {folder} couldn't be checked ({e.Message})";
+            }
         return null;
     }
 
@@ -374,8 +399,261 @@ internal static class Voice
             stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({voice.Data} can't be tidied: {e.Message}. Fix: close any program using files there and run again).");
             return ExitCodes.BadInput;
         }
+        // 8. the console copies (with "xbox" on): every voice .wem the PC Main gets, made again for Xbox and
+        // PlayStation; with "xbox" off the console folders go, so a stale console set never ships
+        var consoleNote = "";
+        if (project.Xbox)
+        {
+            var files = new List<ConsoleFile>();
+            foreach (var w in work) files.Add(new ConsoleFile(Rel(w.Owner, w.Line, ".wem"), w.Wav, Decode: false));
+            foreach (var x in reused) files.Add(new ConsoleFile(Rel(project.Plugin, x.Line, ".wem"), x.Wem, Decode: true));
+            foreach (var f in project.Assets?.General ?? Array.Empty<SfModProject.AssetFile>())
+                if (IsVoiceWem(f.Relative)) files.Add(new ConsoleFile(f.Relative, f.Full, Decode: true));
+            var code = ConsoleCopies(voice, env, stdout, p, tools: Path.Combine(game.Folder, "Tools"), files, cache, newCache, cachePath);
+            if (code != ExitCodes.Ok) return code;
+            consoleNote = $"; {files.Count} console cop{(files.Count == 1 ? "y" : "ies")} each in {voice.DataXbox} and {voice.DataPs}";
+        }
+        else
+            foreach (var folder in new[] { voice.DataXbox, voice.DataPs })
+                try
+                {
+                    if (!Directory.Exists(folder)) continue;
+                    Directory.Delete(folder, recursive: true);
+                    Log.Write($"voice: deleted {folder} (\"xbox\" is off)");
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({folder} holds console copies from an earlier build and can't be deleted: {e.Message}. Fix: close any program using files there and run again).");
+                    return ExitCodes.BadInput;
+                }
         var lipCount = work.Count(w => FaceOf(w.Line) != "none") + reused.Count(x => x.Ffxanim != null);
-        stdout.WriteLine($"RESULT: OK, {work.Count + reused.Count} voice line(s) in {voice.Data} ({toMake} made, {work.Count - toMake} unchanged{(reused.Count > 0 ? $", {reused.Count} reused" : "")}; {lipCount} with a lip file{(removed > 0 ? $"; {removed} old file(s) deleted" : "")})");
+        stdout.WriteLine($"RESULT: OK, {work.Count + reused.Count} voice line(s) in {voice.Data} ({toMake} made, {work.Count - toMake} unchanged{(reused.Count > 0 ? $", {reused.Count} reused" : "")}; {lipCount} with a lip file{(removed > 0 ? $"; {removed} old file(s) deleted" : "")}){consoleNote}");
+        return ExitCodes.Ok;
+    }
+
+    /// <summary>One file that gets console copies: its path in the archive (Sound\Voice\...), and what it is made
+    /// from: a WAV, or a PC .wem that vgmstream decodes first.</summary>
+    sealed record ConsoleFile(string Rel, string Source, bool Decode);
+
+    /// <summary>True when a path in an archive (either separator) is a .wem under Sound\Voice\.</summary>
+    public static bool IsVoiceWem(string relative)
+    {
+        var r = relative.Replace('\\', '/');
+        return r.StartsWith("sound/voice/", StringComparison.OrdinalIgnoreCase) && r.EndsWith(".wem", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The fmt chunk's format tag of a RIFF .wem (0x3041 WEM Opus, 0xFFFF Vorbis), or null when the file
+    /// isn't a RIFF WAVE file or has no fmt chunk in its first 64 KB.</summary>
+    public static ushort? WemFormat(string path)
+    {
+        try
+        {
+            using var s = File.OpenRead(path);
+            var head = new byte[Math.Min(s.Length, 65536)];
+            s.ReadExactly(head);
+            if (head.Length < 12 || Encoding.ASCII.GetString(head, 0, 4) != "RIFF" || Encoding.ASCII.GetString(head, 8, 4) != "WAVE") return null;
+            var pos = 12;
+            while (pos + 8 <= head.Length)
+            {
+                var id = Encoding.ASCII.GetString(head, pos, 4);
+                var size = BitConverter.ToUInt32(head, pos + 4);
+                if (id == "fmt ") return pos + 10 <= head.Length ? BitConverter.ToUInt16(head, pos + 8) : null;
+                var next = pos + 8L + size + (size & 1);
+                if (next > head.Length) return null;
+                pos = (int)next;
+            }
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"voice: {path} can't be read for its format ({e.Message})");
+            return null;
+        }
+    }
+
+    /// <summary>vgmstream-cli: --vgmstream (its folder or the exe), else vgmstream-cli on PATH. Null (with the error)
+    /// when there is none.</summary>
+    public static string? FindVgmstream(string? option, IHostEnv env, out string? error)
+    {
+        error = null;
+        var exeName = env.IsWindows ? "vgmstream-cli.exe" : "vgmstream-cli";
+        if (option != null)
+        {
+            string full;
+            try { full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(option.Trim().Trim('"'))); }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                error = $"--vgmstream \"{option}\" isn't a usable path ({e.Message}). Give the folder that holds {exeName}";
+                return null;
+            }
+            if (File.Exists(full) && Path.GetFileName(full).StartsWith("vgmstream", StringComparison.OrdinalIgnoreCase)) return full;
+            if (File.Exists(Path.Combine(full, exeName))) return Path.Combine(full, exeName);
+            error = $"--vgmstream {full}: there is no {exeName} there. Give the folder that holds {exeName}, or the file itself";
+            return null;
+        }
+        if (PathSearch.Find(env, "vgmstream-cli") is { } found) return found;
+        error = $"vgmstream wasn't found (it decodes a PC .wem that has no WAV, so Wwise can make its console copy). {VgmstreamHowTo}";
+        return null;
+    }
+
+    /// <summary>Makes the Xbox and PlayStation copies (one Wwise run for both platforms) of the files that changed
+    /// since the last run, checks each is WEM Opus, puts them in voice.out\data-xbox and data-ps, deletes the old
+    /// files there, and writes the cache with the console entries added.</summary>
+    static int ConsoleCopies(SfModProject.VoiceSection voice, IHostEnv env, TextWriter stdout, ParsedArgs p, string tools, List<ConsoleFile> files,
+        Dictionary<string, string> cache, Dictionary<string, string> newCache, string cachePath)
+    {
+        static string Under(string folder, string rel) => Path.Combine(folder, rel.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar));
+        var todo = new List<ConsoleFile>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in files)
+        {
+            if (!seen.Add(f.Rel.Replace('/', '\\'))) continue;
+            var key = "console\\" + f.Rel.Replace('/', '\\')["Sound\\Voice\\".Length..];
+            string hash;
+            try
+            {
+                using var s = File.OpenRead(f.Source);
+                var all = SHA256.HashData(s).Concat(Encoding.UTF8.GetBytes($"\n{voice.Conversion}\n{ConsolePlatforms}")).ToArray();
+                hash = System.Convert.ToHexString(SHA256.HashData(all));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({f.Source} can't be read: {e.Message}. Fix: close any program using it and run again).");
+                return ExitCodes.BadInput;
+            }
+            newCache[key] = hash;
+            var made = File.Exists(Under(voice.DataXbox, f.Rel)) && File.Exists(Under(voice.DataPs, f.Rel));
+            if (!(made && cache.TryGetValue(key, out var old) && old == hash)) todo.Add(f);
+        }
+        stdout.WriteLine($"console  {seen.Count} voice file(s) for Xbox and PlayStation: {todo.Count} to make, {seen.Count - todo.Count} unchanged");
+
+        if (todo.Count > 0)
+        {
+            var workDir = Path.Combine(voice.Out, "work", "console");
+            if (Common.Empty(workDir) is { } why)
+            {
+                stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({why}).");
+                return ExitCodes.BadInput;
+            }
+            var wavDir = Path.Combine(workDir, "wav");
+            var output = Path.Combine(workDir, "wem");
+            // the WAV of each: copied, or decoded from the PC .wem by the user's own vgmstream
+            string? vgmstream = null;
+            var decode = todo.Count(t => t.Decode);
+            if (decode > 0)
+            {
+                vgmstream = FindVgmstream(p.Get("--vgmstream"), env, out var error);
+                if (vgmstream == null)
+                {
+                    stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({error}; {decode} voice file(s) have no WAV: {Few(todo.Where(t => t.Decode).Select(t => t.Rel).ToList())}).");
+                    return ExitCodes.BadInput;
+                }
+                stdout.WriteLine($"decode   {decode} PC .wem file(s) to WAV with {vgmstream}");
+            }
+            foreach (var t in todo)
+            {
+                var wav = Under(wavDir, Path.ChangeExtension(t.Rel, ".wav"));
+                Directory.CreateDirectory(Path.GetDirectoryName(wav)!);
+                if (!t.Decode)
+                {
+                    Common.CopyFile(t.Source, wav, overwrite: true);
+                    continue;
+                }
+                var args = $"-o {Common.Quote(wav)} {Common.Quote(t.Source)}";
+                Log.Write($"vgmstream: in {workDir}: \"{vgmstream}\" {args}");
+                var r = env.Exec(vgmstream!, args, workDir, DecodeTimeout);
+                Log.Write($"vgmstream exit code {r.ExitCode}{(r.Why != null ? $" ({r.Why})" : "")}; output:\n{r.Output.TrimEnd()}");
+                if (r.Why != null)
+                {
+                    stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({vgmstream} couldn't be run: {r.Why}).");
+                    return ExitCodes.BadInput;
+                }
+                if (r.ExitCode != 0 || !File.Exists(wav))
+                {
+                    Common.ShowLastLines(stdout, r.Output, 10);
+                    stdout.WriteLine($"RESULT: FAILED, vgmstream couldn't decode {t.Source} (exit code {r.ExitCode}; see its message above). Fix: check that the file is a PC voice .wem that plays, or give the line a WAV.");
+                    return ExitCodes.Failed;
+                }
+            }
+
+            var tool = WwiseReady(voice, env, stdout, p.Get("--wwise"), tools);
+            if (tool == null) return ExitCodes.BadInput;
+            var (wwise, wproj) = tool.Value;
+            // Data-style paths in Root and Destination, so one run covers my own lines and every replaced master's
+            var sources = Path.Combine(workDir, "convert.wsources");
+            var xml = new StringBuilder();
+            xml.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n");
+            xml.Append($"<ExternalSourcesList SchemaVersion=\"1\" Root=\"{Xml(Path.GetFullPath(wavDir))}\">\r\n");
+            foreach (var t in todo)
+            {
+                var rel = t.Rel.Replace('/', '\\');
+                xml.Append($"  <Source Path=\"{Xml(Path.ChangeExtension(rel, ".wav"))}\" Conversion=\"{Xml(voice.Conversion)}\" Destination=\"{Xml(rel)}\"/>\r\n");
+            }
+            xml.Append("</ExternalSourcesList>\r\n");
+            File.WriteAllText(sources, xml.ToString(), new UTF8Encoding(false));
+            var wargs = $"convert-external-source {Common.Quote(wproj)} --platform {ConsolePlatforms} --source-file {Common.Quote(sources)} --output {Common.Quote(output)}";
+            stdout.WriteLine($"wwise    converting {todo.Count} WAV(s) for XboxCreation and PS5Creation with {wwise}");
+            Log.Write($"wwise: in {workDir}: \"{wwise}\" {wargs}");
+            var wr = env.Exec(wwise, wargs, workDir, WwiseTimeout);
+            Log.Write($"wwise exit code {wr.ExitCode}{(wr.Why != null ? $" ({wr.Why})" : "")}; output:\n{wr.Output.TrimEnd()}");
+            if (wr.Why != null)
+            {
+                stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({wwise} couldn't be run: {wr.Why}).");
+                return ExitCodes.BadInput;
+            }
+            // every file for both platforms, each WEM Opus, before any is copied
+            var platforms = ConsolePlatforms.Split(' ');
+            var missing = new List<string>();
+            var notOpus = new List<string>();
+            foreach (var t in todo)
+                foreach (var platform in platforms)
+                {
+                    var made = Under(Path.Combine(output, platform), t.Rel);
+                    if (!File.Exists(made)) missing.Add($"{platform}\\{t.Rel}");
+                    else if (WemFormat(made) is var tag && tag != OpusTag) notOpus.Add($"{platform}\\{t.Rel} ({(tag is { } x ? $"0x{x:X4}" : "not a RIFF file")})");
+                }
+            if (missing.Count > 0)
+            {
+                Common.ShowLastLines(stdout, wr.Output, 20);
+                stdout.WriteLine($"RESULT: FAILED, Wwise made no console .wem for {missing.Count} file(s) (exit code {wr.ExitCode}): {Few(missing)}. Fix: see Wwise's message above (run with --log for all of it); the Wwise project must have the XboxCreation and PS5Creation platforms (the Creation Kit's has them, so leave voice.wwiseProject out or use a copy of it) and the conversion setting \"{voice.Conversion}\".");
+                return ExitCodes.Failed;
+            }
+            if (notOpus.Count > 0)
+            {
+                stdout.WriteLine($"RESULT: FAILED, {notOpus.Count} console .wem file(s) aren't WEM Opus (format 0x3041), so they would play silent on Xbox and PlayStation: {Few(notOpus)}. Fix: use the Creation Kit's Wwise project (leave voice.wwiseProject out), whose \"{voice.Conversion}\" setting makes Opus for both consoles.");
+                return ExitCodes.Failed;
+            }
+            if (wr.ExitCode != 0) stdout.WriteLine($"note     Wwise exited with code {wr.ExitCode} but made every console .wem (the log has its messages)");
+            foreach (var t in todo)
+                foreach (var (platform, folder) in new[] { (platforms[0], voice.DataXbox), (platforms[1], voice.DataPs) })
+                {
+                    var to = Under(folder, t.Rel);
+                    Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                    Common.CopyFile(Under(Path.Combine(output, platform), t.Rel), to, overwrite: true);
+                }
+        }
+
+        // files no current voice file has are left from an earlier build: deleted
+        try
+        {
+            foreach (var folder in new[] { voice.DataXbox, voice.DataPs })
+            {
+                if (!Directory.Exists(folder)) continue;
+                var keep = new HashSet<string>(seen.Select(rel => Path.GetFullPath(Under(folder, rel))), StringComparer.OrdinalIgnoreCase);
+                foreach (var f in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+                    if (!keep.Contains(Path.GetFullPath(f)))
+                    {
+                        File.Delete(f);
+                        Log.Write($"voice: deleted {f} (no current voice file has it)");
+                    }
+            }
+            WriteCache(cachePath, newCache);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({voice.DataXbox} or {voice.DataPs} can't be tidied: {e.Message}. Fix: close any program using files there and run again).");
+            return ExitCodes.BadInput;
+        }
         return ExitCodes.Ok;
     }
 
@@ -979,15 +1257,14 @@ internal static class Voice
             if (!Path.GetFileName(d).StartsWith('.') && new DirectoryInfo(d).LinkTarget == null) CopyTree(d, Path.Combine(to, Path.GetFileName(d)));
     }
 
-    /// <summary>Converts the WAVs to .wem with WwiseConsole convert-external-source, in one run.</summary>
-    static int Convert(SfModProject project, SfModProject.VoiceSection voice, IHostEnv env, TextWriter stdout, string? wwiseOption, string tools, string wavRoot,
-        List<(Line Line, string Wav, string Face)> todo, string workDir, Func<Line, string, string> rel)
+    /// <summary>WwiseConsole.exe and the Wwise project, or null (with the RESULT line) when either is missing.</summary>
+    static (string Wwise, string Project)? WwiseReady(SfModProject.VoiceSection voice, IHostEnv env, TextWriter stdout, string? wwiseOption, string tools)
     {
         var wwise = FindWwise(wwiseOption, env, out var error);
         if (wwise == null)
         {
             stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({error})");
-            return ExitCodes.BadInput;
+            return null;
         }
         if (WwiseVersion(wwise) is { } version && !(version.Major == 2021 && version.Minor == 1))
             stdout.WriteLine($"WARNING  {wwise} is Wwise {version}, but the Creation Kit's project is made for Wwise 2021.1, so this one may refuse or change the project. Fix: install Wwise 2021.1 (such as 2021.1.14.8108) and give it with --wwise.");
@@ -995,8 +1272,17 @@ internal static class Voice
         if (wproj == null)
         {
             stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({error}).");
-            return ExitCodes.BadInput;
+            return null;
         }
+        return (wwise, wproj);
+    }
+
+    /// <summary>Converts the WAVs to .wem with WwiseConsole convert-external-source, in one run.</summary>
+    static int Convert(SfModProject project, SfModProject.VoiceSection voice, IHostEnv env, TextWriter stdout, string? wwiseOption, string tools, string wavRoot,
+        List<(Line Line, string Wav, string Face)> todo, string workDir, Func<Line, string, string> rel)
+    {
+        if (WwiseReady(voice, env, stdout, wwiseOption, tools) is not { } tool) return ExitCodes.BadInput;
+        var (wwise, wproj) = tool;
         var sources = Path.Combine(workDir, "convert.wsources");
         var output = Path.Combine(workDir, "wem");
         var xml = new StringBuilder();

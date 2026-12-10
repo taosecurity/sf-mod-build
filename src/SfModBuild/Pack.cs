@@ -197,6 +197,13 @@ internal static class Pack
             stdout.WriteLine($"RESULT: CANNOT PACK ({unsafeWhy}). Fix: in {project.File}, set \"creationsOut\" to a folder of its own, for example \"creations-out\".");
             return ExitCodes.BadInput;
         }
+        // the voice step makes the console copies, but pack doesn't yet put them in Main_xbox and Main_ps, so the PC
+        // .wem files (silent on consoles) would ship there: refused until it does
+        if (project.Xbox && project.Voice != null)
+        {
+            stdout.WriteLine($"RESULT: CANNOT PACK (pack can't yet put the voice step's console copies (voice.out\\data-xbox and data-ps) into \"{project.XboxBa2Name}\" and \"{project.PsBa2Name}\", so their PC .wem files would play silent on Xbox and PlayStation. Fix: leave \"xbox\" off for this mod until a version of sf-mod-build packs console voice).");
+            return ExitCodes.BadInput;
+        }
         // dist gets the new archives and loses the old ones: it may not be or be inside any install either
         if (UnsafePackDist(project, games) is { } distWhy)
         {

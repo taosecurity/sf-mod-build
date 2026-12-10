@@ -19,6 +19,26 @@ public class VoiceTests
     static string Row(string vt, string file, string text, string sex = "female") =>
         $"{vt}\t{file}\t{text}\t\t\t{sex}\tData\\Sound\\Voice\\MyMod.esm\\{vt}\\{file}.wem\t000800:MyMod.esm\t1\r\n";
 
+    /// <summary>A made-up .wem: a RIFF WAVE header whose fmt chunk has the format tag (0x3041 Opus as the consoles
+    /// take, 0xFFFF Vorbis as on PC), then a data chunk holding the text.</summary>
+    static byte[] Riff(ushort tag, string payload)
+    {
+        var data = System.Text.Encoding.UTF8.GetBytes(payload);
+        var s = new MemoryStream();
+        void Ascii(string x) => s.Write(System.Text.Encoding.ASCII.GetBytes(x));
+        Ascii("RIFF");
+        s.Write(BitConverter.GetBytes((uint)(4 + 8 + 16 + 8 + data.Length)));
+        Ascii("WAVE");
+        Ascii("fmt ");
+        s.Write(BitConverter.GetBytes(16u));
+        s.Write(BitConverter.GetBytes(tag));
+        s.Write(new byte[14]);
+        Ascii("data");
+        s.Write(BitConverter.GetBytes((uint)data.Length));
+        s.Write(data);
+        return s.ToArray();
+    }
+
     /// <summary>A plugin made of a TES4 header only (HEDR, the MAST fields, DATA after each), as a builder writes it.</summary>
     static byte[] Tes4(params string[] masters)
     {
@@ -55,6 +75,12 @@ public class VoiceTests
         public int CheckerExit { get; set; }
         public List<string> WwiseSources { get; } = new();
         public List<string> LipArgs { get; } = new();
+        /// <summary>The platforms of each Wwise run, space-separated.</summary>
+        public List<string> Platforms { get; } = new();
+        /// <summary>The .wem files the fake vgmstream decoded.</summary>
+        public List<string> Decoded { get; } = new();
+        /// <summary>The fmt tag the fake Wwise writes for a console platform (0x3041 Opus, as the real one does).</summary>
+        public ushort ConsoleTag { get; set; } = 0x3041;
 
         public Rig(string json = Json)
         {
@@ -77,6 +103,8 @@ public class VoiceTests
 
         public string Mod(params string[] parts) => Path.Combine(new[] { T.Path, "mod" }.Concat(parts).ToArray());
         public string Data(string vt, string file) => Mod(".build", "voice", "data", "Sound", "Voice", "MyMod.esm", vt, file);
+        /// <summary>A console copy: folder is "data-xbox" or "data-ps".</summary>
+        public string Console(string folder, string owner, string vt, string file) => Mod(".build", "voice", folder, "Sound", "Voice", owner, vt, file);
         public void Wav(string vt, string id, string content) => T.File(Path.Combine("mod", "Voice", vt, id + ".wav"), content);
 
         static List<string> Split(string args) =>
@@ -136,13 +164,24 @@ public class VoiceTests
                     var sources = File.ReadAllText(a[a.IndexOf("--source-file") + 1]);
                     WwiseSources.Add(sources);
                     var root = Regex.Match(sources, "Root=\"([^\"]+)\"").Groups[1].Value;
+                    // every name after --platform up to the next option, as the real one takes them; one output
+                    // subfolder per platform
+                    var platforms = a.Skip(a.IndexOf("--platform") + 1).TakeWhile(x => !x.StartsWith("--", StringComparison.Ordinal)).ToList();
+                    Platforms.Add(string.Join(" ", platforms));
                     foreach (Match m in Regex.Matches(sources, "Path=\"([^\"]+)\" Conversion=\"[^\"]+\" Destination=\"([^\"]+)\""))
-                    {
-                        var to = Path.Combine(a[a.IndexOf("--output") + 1], "Windows", m.Groups[2].Value.Replace('\\', Path.DirectorySeparatorChar));
-                        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                        File.WriteAllText(to, "wem of " + File.ReadAllText(Path.Combine(root, m.Groups[1].Value)));
-                    }
+                        foreach (var platform in platforms)
+                        {
+                            var to = Path.Combine(a[a.IndexOf("--output") + 1], platform, m.Groups[2].Value.Replace('\\', Path.DirectorySeparatorChar));
+                            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                            var source = File.ReadAllText(Path.Combine(root, m.Groups[1].Value));
+                            if (platform == "Windows") File.WriteAllText(to, "wem of " + source);
+                            else File.WriteAllBytes(to, Riff(ConsoleTag, $"{platform} wem of {source}"));
+                        }
                     return new ProcessResult(0, "Conversion done");
+                case "vgmstream-cli":
+                    Decoded.Add(a[^1]);
+                    File.WriteAllText(a[a.IndexOf("-o") + 1], "wav of " + File.ReadAllText(a[^1]));
+                    return new ProcessResult(0, "metadata from: Audiokinetic Wwise RIFF header");
                 case "LipGenerator":
                     LipArgs.Add(args);
                     var name = Regex.Match(args, "-OutputFileName:(\\S+)").Groups[1].Value;
@@ -388,7 +427,6 @@ public class VoiceTests
     }
 
     [Theory]
-    [InlineData("\"xbox\": true,", "can't be used with \"xbox\": true")]
     [InlineData("\"voice\": { \"source\": \"Voice\", \"out\": \"dist/voice\" }, \"x\": 1,", "voice.out")]
     [InlineData("\"voice\": { \"source\": \"Voice\", \"faces\": { \"npcfa\": \"robot\" } }, \"x\": 1,", "isn't \"female\", \"male\" or \"none\"")]
     [InlineData("\"voice\": { \"source\": \"NoSuchFolder\" }, \"x\": 1,", "isn't there")]
@@ -830,5 +868,179 @@ public class VoiceTests
         Assert.NotNull(p);
         Assert.Null(p!.Voice!.Source);
         Assert.Equal("Starfield.esm", p.Voice.Reuse.Single().From);
+    }
+
+    // ---- console voice ("xbox": true, 0.8.0) ----
+
+    const string XboxJson = """
+        {
+          "plugin": "MyMod.esm",
+          "version": "0.1.0",
+          "builder": { "prebuilt": "Original/MyMod.esm" },
+          "xbox": true,
+          "assets": { "source": "Assets" },
+          "voice": { "source": "Voice", "reuse": [ { "from": "HelperCrew.esm" } ] }
+        }
+        """;
+
+    /// <summary>The console rig: two lines with WAVs, one reused from a master's archive, one shipped as a .wem in
+    /// assets.source, and vgmstream on PATH.</summary>
+    static Rig ConsoleRig(out string masters)
+    {
+        var r = new Rig(XboxJson);
+        r.Tsv += Row("npcfmyvoice", "0001A2B5", "An old line, said again.") + Row("npcfmyvoice", "0001A2B6", "A shipped line.");
+        masters = r.T.Dir("masters");
+        r.Archive(Path.Combine("masters", "HelperCrew - Main.ba2"),
+            Voiced("HelperCrew.esm", "npcfmyvoice", "0001A2B5", ".wem", "her recording"), Voiced("HelperCrew.esm", "npcfmyvoice", "0001A2B5", ".ffxanim", "her lips"));
+        r.T.File(Path.Combine("mod", "Assets", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem"), "an old recording");
+        r.T.File(Path.Combine("bin", Fake.ExeName("vgmstream-cli")), "made-up vgmstream");
+        return r;
+    }
+
+    static string Text(string path) => System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path));
+
+    [Fact]
+    public void XboxMakesAnOpusCopyOfEveryVoiceFileForBothConsolesInOneWwiseRun()
+    {
+        using var r = ConsoleRig(out var masters);
+        Assert.Equal(0, r.Run(out var o, "--masters-dir", masters));
+        Assert.Contains("RESULT: OK", o);
+        // the PC run as before, then one run for both consoles
+        Assert.Equal(new[] { "Windows", "XboxCreation PS5Creation" }, r.Platforms);
+        var console = r.WwiseSources[1];
+        Assert.Equal(4, Regex.Matches(console, "<Source ").Count);
+        Assert.Contains(@"Destination=""Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem""", console);
+        // the lines with a WAV are made from the WAV; the reused and the shipped .wem are decoded first
+        Assert.EndsWith("XboxCreation wem of wav one", Text(r.Console("data-xbox", "MyMod.esm", "npcfmyvoice", "0001A2B3.wem")));
+        Assert.EndsWith("PS5Creation wem of wav two", Text(r.Console("data-ps", "MyMod.esm", "npcfmyvoice", "0001A2B4.wem")));
+        Assert.EndsWith("PS5Creation wem of wav of her recording", Text(r.Console("data-ps", "MyMod.esm", "npcfmyvoice", "0001A2B5.wem")));
+        Assert.EndsWith("XboxCreation wem of wav of an old recording", Text(r.Console("data-xbox", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem")));
+        Assert.Equal(2, r.Decoded.Count);
+        Assert.Contains("console  4 voice file(s) for Xbox and PlayStation: 4 to make, 0 unchanged", o);
+        // only .wem files: the lip files come from data for every platform
+        Assert.Empty(Directory.GetFiles(r.Mod(".build", "voice", "data-xbox"), "*.ffxanim", SearchOption.AllDirectories));
+        Assert.Equal(4, Directory.GetFiles(r.Mod(".build", "voice", "data-ps"), "*", SearchOption.AllDirectories).Length);
+    }
+
+    [Fact]
+    public void AConsoleRerunWithNothingChangedRunsNeitherWwiseNorVgmstream()
+    {
+        using var r = ConsoleRig(out var masters);
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        r.Env.Execs.Clear();
+        Assert.Equal(0, r.Run(out var o, "--masters-dir", masters));
+        Assert.Contains("4 voice file(s) for Xbox and PlayStation: 0 to make, 4 unchanged", o);
+        Assert.Equal(0, r.Ran("WwiseConsole") + r.Ran("vgmstream-cli"));
+        // a changed WAV makes only its own console copy again
+        r.Wav("npcfmyvoice", "0001A2B3", "wav one, new take");
+        Assert.Equal(0, r.Run(out o, "--masters-dir", masters));
+        Assert.Single(Regex.Matches(r.WwiseSources[^1], "<Source "));
+        Assert.Equal(0, r.Ran("vgmstream-cli"));
+        Assert.EndsWith("XboxCreation wem of wav one, new take", Text(r.Console("data-xbox", "MyMod.esm", "npcfmyvoice", "0001A2B3.wem")));
+    }
+
+    [Fact]
+    public void AConsoleWemThatIsntOpusFails()
+    {
+        using var r = ConsoleRig(out var masters);
+        r.ConsoleTag = 0xFFFF;
+        Assert.Equal(ExitCodes.Failed, r.Run(out var o, "--masters-dir", masters));
+        Assert.Contains("RESULT: FAILED", o);
+        Assert.Contains("0x3041", o);
+        Assert.Contains("0001A2B3", o);
+        Assert.False(File.Exists(r.Console("data-xbox", "MyMod.esm", "npcfmyvoice", "0001A2B3.wem")));
+    }
+
+    [Fact]
+    public void NoVgmstreamIsCannotMakeVoiceOnlyWhenAFileHasNoWav()
+    {
+        using var r = ConsoleRig(out var masters);
+        File.Delete(Path.Combine(r.T.Path, "bin", Fake.ExeName("vgmstream-cli")));
+        Assert.Equal(ExitCodes.BadInput, r.Run(out var o, "--masters-dir", masters));
+        Assert.Contains("RESULT: CANNOT MAKE VOICE (vgmstream", o);
+        Assert.Contains("--vgmstream", o);
+        // with WAVs for every line, no decoder is needed
+        using var w = new Rig(Json.Replace("\"voice\"", "\"xbox\": true, \"voice\""));
+        Assert.Equal(0, w.Run(out o));
+        Assert.Equal(2, Directory.GetFiles(w.Mod(".build", "voice", "data-xbox"), "*.wem", SearchOption.AllDirectories).Length);
+    }
+
+    [Fact]
+    public void VgmstreamCanBeGivenAsAFolderOrTheExe()
+    {
+        using var r = ConsoleRig(out var masters);
+        var exe = Path.Combine(r.T.Path, "bin", Fake.ExeName("vgmstream-cli"));
+        var moved = r.T.File(Path.Combine("tools", "vgmstream", Path.GetFileName(exe)), "made-up vgmstream");
+        File.Delete(exe);
+        Assert.Equal(0, r.Run(out var o, "--masters-dir", masters, "--vgmstream", Path.GetDirectoryName(moved)!));
+        Assert.Equal(2, r.Decoded.Count);
+        // a wrong one matters only when a file needs decoding (like --wwise, it is looked for only then)
+        Assert.Equal(0, r.Run(out o, "--masters-dir", masters, "--vgmstream", Path.Combine(r.T.Path, "no such folder")));
+        r.T.File(Path.Combine("mod", "Assets", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem"), "a new recording");
+        Assert.Equal(ExitCodes.BadInput, r.Run(out o, "--masters-dir", masters, "--vgmstream", Path.Combine(r.T.Path, "no such folder")));
+        Assert.Contains("RESULT: CANNOT MAKE VOICE (--vgmstream", o);
+    }
+
+    [Fact]
+    public void OldConsoleFilesAreDeletedAndXboxOffMakesNone()
+    {
+        using var r = ConsoleRig(out var masters);
+        var stale = r.T.File(Path.Combine("mod", ".build", "voice", "data-xbox", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "00000001.wem"), "left from an old build");
+        Assert.Equal(0, r.Run(out var o, "--masters-dir", masters));
+        Assert.False(File.Exists(stale));
+        Assert.True(File.Exists(r.Console("data-xbox", "MyMod.esm", "npcfmyvoice", "0001A2B3.wem")));
+        // with "xbox" off, the console folders go, so a stale set never ships
+        File.WriteAllText(r.Sfmod, XboxJson.Replace("\"xbox\": true", "\"xbox\": false"));
+        r.Platforms.Clear();
+        Assert.Equal(0, r.Run(out o, "--masters-dir", masters));
+        Assert.False(Directory.Exists(r.Mod(".build", "voice", "data-xbox")));
+        Assert.False(Directory.Exists(r.Mod(".build", "voice", "data-ps")));
+        Assert.DoesNotContain(r.Platforms, x => x.Contains("XboxCreation"));
+    }
+
+    [Fact]
+    public void WithXboxAVoiceSectionMayOnlyMakeConsoleCopiesOfTheAssetsVoice()
+    {
+        var json = XboxJson.Replace("\"source\": \"Voice\", \"reuse\": [ { \"from\": \"HelperCrew.esm\" } ] ", "");
+        using var r = new Rig(json);
+        r.Tsv = Header + Row("npcfmyvoice", "0001A2B6", "A shipped line.");
+        r.T.File(Path.Combine("mod", "Assets", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem"), "an old recording");
+        r.T.File(Path.Combine("bin", Fake.ExeName("vgmstream-cli")), "made-up vgmstream");
+        Assert.Equal(0, r.Run(out var o));
+        Assert.Equal(new[] { "XboxCreation PS5Creation" }, r.Platforms);
+        Assert.EndsWith("PS5Creation wem of wav of an old recording", Text(r.Console("data-ps", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem")));
+        // without a voice .wem in the assets, such a section still needs a source or a reuse list
+        using var t = new TempDir();
+        t.File(Path.Combine("Original", "MyMod.esm"));
+        t.File(Path.Combine("Assets", "Meshes", "a.nif"));
+        var problems = new List<ProjectProblem>();
+        Assert.Null(SfModProject.Load(t.File("sfmod.json", json), problems));
+        Assert.Contains(problems, x => x.Field == "voice.source" && x.Problem.Contains("missing"));
+    }
+
+    [Fact]
+    public void PackRefusesXboxWithVoiceUntilItPacksTheConsoleCopies()
+    {
+        using var r = ConsoleRig(out var masters);
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        var sw = new StringWriter();
+        Assert.Equal(ExitCodes.BadInput, App.Run(new[] { "pack", r.Sfmod, "--game", r.Game }, r.Env, sw));
+        Assert.Contains("RESULT: CANNOT PACK", sw.ToString());
+        Assert.Equal(0, r.Ran("Archive2"));
+    }
+
+    [Fact]
+    public void WemFormatReadsTheFmtTag()
+    {
+        using var t = new TempDir();
+        Assert.Equal((ushort)0x3041, Voice.WemFormat(Write(t, "a.wem", Riff(0x3041, "x"))));
+        Assert.Equal((ushort)0xFFFF, Voice.WemFormat(Write(t, "b.wem", Riff(0xFFFF, "x"))));
+        Assert.Null(Voice.WemFormat(t.File("c.wem", "not a riff file")));
+        static string Write(TempDir t, string name, byte[] bytes)
+        {
+            var p = Path.Combine(t.Path, name);
+            File.WriteAllBytes(p, bytes);
+            return p;
+        }
     }
 }
