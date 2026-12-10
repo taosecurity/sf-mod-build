@@ -119,6 +119,8 @@ internal sealed class SfModProject
     public string PsBa2Name => $"{PluginBase} - Main_ps.ba2";
     public string TexturesBa2Name => $"{PluginBase} - Textures.ba2";
     public string XboxTexturesBa2Name => $"{PluginBase} - Textures_xbox.ba2";
+    /// <summary>The PlayStation texture archive in the Creations set: a copy of the PC one (PS5 takes PC-format textures).</summary>
+    public string PsTexturesBa2Name => $"{PluginBase} - Textures_ps.ba2";
     public ScriptsSection? Scripts { get; init; }
     public AssetsSection? Assets { get; init; }
     /// <summary>True when the build makes "&lt;plugin&gt; - Main.ba2": the mod has scripts or general loose files.</summary>
@@ -495,7 +497,7 @@ internal sealed class SfModProject
                 if (extra.Any(x => string.Equals(x.Name, a, StringComparison.OrdinalIgnoreCase)))
                     Error("zip.archives", $"\"{a}\" is also in the archives list, which pack makes.", "list it in one place only: in archives when pack makes or copies it, in zip.archives when your builder writes it.");
             // a part's archive may not take a name another archive of this build has
-            var otherArchives = new[] { p.Ba2Name, p.TexturesBa2Name, p.XboxBa2Name, p.XboxTexturesBa2Name, p.PsBa2Name }
+            var otherArchives = new[] { p.Ba2Name, p.TexturesBa2Name, p.XboxBa2Name, p.XboxTexturesBa2Name, p.PsBa2Name, p.PsTexturesBa2Name }
                 .Concat(extra.Select(x => x.Name)).Concat(zipArchives).ToList();
             for (var i = 0; i < parts.Count; i++)
                 if (parts[i].Scripts != null && otherArchives.Contains(parts[i].Ba2Name, StringComparer.OrdinalIgnoreCase))
@@ -506,7 +508,7 @@ internal sealed class SfModProject
                     Error("zip.files", $"\"{inZip}\" is a name the build itself puts in the zip (the plugin and its archives come from dist).", "leave the plugin and the archives out of zip.files.");
             // all four of pack's names are refused, made by this build or not: pack deletes the PC ones from dist as
             // old leftovers and writes the Xbox ones into creations-out over whatever is there
-            var packNames = new[] { p.Ba2Name, p.TexturesBa2Name, p.XboxBa2Name, p.XboxTexturesBa2Name, p.PsBa2Name };
+            var packNames = new[] { p.Ba2Name, p.TexturesBa2Name, p.XboxBa2Name, p.XboxTexturesBa2Name, p.PsBa2Name, p.PsTexturesBa2Name };
             foreach (var a in zipArchives)
                 if (packNames.Contains(a, StringComparer.OrdinalIgnoreCase))
                     Error("zip.archives", $"\"{a}\" is a name that sf-mod-build pack uses for its own archives.", "give your builder's archive another name (for example \"MyMod - Extra.ba2\"), and list only archives your builder writes.");
@@ -777,9 +779,15 @@ internal sealed class SfModProject
                 }
                 if (general.Count + textures.Count == 0 && problems.Count(x => !x.IsWarning) == before)
                     Warn("assets.source", $"{source} holds no files to pack.", "put the mod's loose files there (laid out like Data: Meshes\\, Textures\\ ...), or remove the assets section.");
-                if (xbox && general.Any(f => f.Relative.EndsWith(".wem", StringComparison.OrdinalIgnoreCase)))
-                    Warn("assets.source", "it holds .wem sound files and \"xbox\" is on. A PC .wem copied into the Xbox archive plays silent on Xbox and PlayStation 5.",
-                        "make console versions of the sounds in the Creation Kit from WAV sources, or use the game's own sounds for the Creation.");
+                // with "xbox", every .wem needs a console (WEM Opus) copy, which only the voice step makes, and only of
+                // voice lines: a PC .wem in a console archive plays silent on Xbox and PlayStation 5
+                if (xbox && general.FirstOrDefault(f => f.Relative.EndsWith(".wem", StringComparison.OrdinalIgnoreCase) && !SfModBuild.Voice.IsVoiceWem(f.Relative)) is { } effect)
+                    Error($"assets.source ({effect.Relative})", "it is a .wem sound effect (outside Sound\\Voice\\) and \"xbox\" is on. Pack can't make a console copy of a sound effect, and the PC .wem would play silent on Xbox and PlayStation 5.",
+                        "leave \"xbox\" off for this mod, or use the game's own sounds for the Creation.");
+                if (xbox && general.Any(f => SfModBuild.Voice.IsVoiceWem(f.Relative))
+                    && (!root.TryGetProperty("voice", out var vs) || vs.ValueKind == JsonValueKind.Null))
+                    Error("assets.source", "it holds voice .wem files (under Sound\\Voice\\) and \"xbox\" is on, but there is no voice section, so nothing makes their console copies and the PC .wem would play silent on Xbox and PlayStation 5.",
+                        "add \"voice\": {} so the voice step (sf-mod-build voice) makes the console copies.");
             }
             var xboxFiles = new List<SfModProject.AssetFile>();
             if (xboxFolder != null)

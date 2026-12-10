@@ -205,4 +205,24 @@ public class DoctorTests
         Assert.Contains("exit code 0", text);
         Assert.Equal(2, App.Run(new[] { "doctor", "--game", game, "--log", Path.Combine(t.Path, "x.esm") }, env, new StringWriter()));
     }
+
+    [Fact]
+    public void DoctorReportsVgmstreamForConsoleVoiceAsANote()
+    {
+        using var t = new TempDir();
+        var game = Fake.Game(t, "G");
+        var r = Doctor.Examine(game, null, Fake.EnvWithPath(t, "dotnet", "sf-mod-check"), out _)!;
+        var item = r.Items.Single(i => i.Name.StartsWith("vgmstream", StringComparison.Ordinal));
+        Assert.False(item.Found);
+        var o = new StringWriter();
+        Doctor.Print(r, o);
+        var text = o.ToString();
+        // missing, it is a note (needed only for console voice), never a WARNING
+        Assert.Contains("note     vgmstream (console voice only)", text);
+        Assert.Contains("\"xbox\": true", text);
+        Assert.Contains("github.com/vgmstream/vgmstream/releases", text);
+        using var u = new TempDir();
+        var found = Doctor.Examine(Fake.Game(u, "G"), null, Fake.EnvWithPath(u, "vgmstream-cli"), out _)!;
+        Assert.True(found.Items.Single(i => i.Name.StartsWith("vgmstream", StringComparison.Ordinal)).Found);
+    }
 }

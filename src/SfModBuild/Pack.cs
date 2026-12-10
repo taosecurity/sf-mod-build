@@ -8,7 +8,10 @@
 //   "<plugin> - <suffix>.ba2"  each entry of the top-level archives list: its source folder packed as it is (with
 //                              -compression=None and -format=DDS when asked), or its ready file copied (not with xbox)
 // With "xbox": true it also makes the Creations upload set: what earlier builds made in creations-out is deleted (anything else there stops it), dist's files are copied into it,
-// and "<plugin> - Main_xbox.ba2" and "<plugin> - Textures_xbox.ba2" are packed there with -compression=XBox. The Xbox
+// and "<plugin> - Main_xbox.ba2" and "<plugin> - Textures_xbox.ba2" are packed there with -compression=XBox (None when
+// Main holds a .wem); "<plugin> - Main_ps.ba2" and "<plugin> - Textures_ps.ba2" are copies of the PC archives. When
+// Main holds a .wem, Main_xbox and Main_ps are packed from their own stages instead, each .wem swapped for the voice
+// step's WEM Opus copy (voice.out\data-xbox, data-ps); a missing or non-Opus copy stops pack. The Xbox
 // texture archive is always a separate archive (never the PC one renamed by hand); it takes assets.xboxTextures when
 // given (Xbox-format exports, which must cover every PC texture), else the PC textures. Pack deletes the mod's own old
 // archives from dist (names match without case), and with "xbox" on it refuses any other .ba2 in dist (sf-mod-build
@@ -26,8 +29,9 @@ internal static class Pack
         "  packs the compiled scripts and the loose files (assets) into \"<plugin> - Main.ba2\" and \"<plugin> - Textures.ba2\"\n" +
         "  in dist with the Creation Kit's Archive2, packs each part's scripts into \"<part> - Main.ba2\", and makes each\n" +
         "  archive in the archives list (packed from its source folder, or copied from its file); with \"xbox\": true\n" +
-        "  also makes creations-out (dist's files plus the \"_xbox\" archives), first deleting what earlier builds made\n" +
-        "  there (it stops if creations-out holds anything else); then runs steps.afterPack";
+        "  also makes creations-out (dist's files plus the \"_xbox\" and \"_ps\" archives, with the voice step's console\n" +
+        "  copies of every .wem in Main_xbox and Main_ps), first deleting what earlier builds made there (it stops if\n" +
+        "  creations-out holds anything else); then runs steps.afterPack";
 
     public static readonly ArgSpec Spec = new(new[] { "--game" }, Array.Empty<string>(), MaxPositionals: 1);
 
@@ -197,13 +201,6 @@ internal static class Pack
             stdout.WriteLine($"RESULT: CANNOT PACK ({unsafeWhy}). Fix: in {project.File}, set \"creationsOut\" to a folder of its own, for example \"creations-out\".");
             return ExitCodes.BadInput;
         }
-        // the voice step makes the console copies, but pack doesn't yet put them in Main_xbox and Main_ps, so the PC
-        // .wem files (silent on consoles) would ship there: refused until it does
-        if (project.Xbox && project.Voice != null)
-        {
-            stdout.WriteLine($"RESULT: CANNOT PACK (pack can't yet put the voice step's console copies (voice.out\\data-xbox and data-ps) into \"{project.XboxBa2Name}\" and \"{project.PsBa2Name}\", so their PC .wem files would play silent on Xbox and PlayStation. Fix: leave \"xbox\" off for this mod until a version of sf-mod-build packs console voice).");
-            return ExitCodes.BadInput;
-        }
         // dist gets the new archives and loses the old ones: it may not be or be inside any install either
         if (UnsafePackDist(project, games) is { } distWhy)
         {
@@ -283,6 +280,18 @@ internal static class Pack
             }
             if (stagedMain != null) mainSource = mainRoot = stagedMain;
         }
+        // with "xbox" and a .wem in Main, each console gets its own Main: the PC stage with every .wem swapped for the
+        // voice step's WEM Opus copy (a PC .wem is Vorbis and plays silent on Xbox and PlayStation). Checked and
+        // staged before any archive is made, so a missing or wrong console copy stops pack before Archive2 runs.
+        string? xboxMain = null, psMain = null;
+        if (project.Xbox && mainRoot != null && mainRoot == mainSource && HasWem(mainRoot))
+        {
+            if (ConsoleStages(project, mainRoot, PackFolder(project), out xboxMain, out psMain, stdout) is { } consoleWhy)
+            {
+                stdout.WriteLine($"RESULT: CANNOT PACK ({consoleWhy}).");
+                return ExitCodes.BadInput;
+            }
+        }
         var mainCompression = project.UncompressedMain ? "None" : null;
         if (mainCompression != null)
             stdout.WriteLine($"note     \"{project.Ba2Name}\" holds .wem or .ffxanim files, which play silent when stored compressed, so it is packed with -compression=None");
@@ -332,9 +341,17 @@ internal static class Pack
         }
         var xboxJobs = new List<Job>();
         if (project.HasMainArchive)
-            xboxJobs.Add(new Job(Path.Combine(project.CreationsOut, project.XboxBa2Name), mainSource!, mainRoot!, null, mainCompression ?? "XBox"));
+            xboxJobs.Add(new Job(Path.Combine(project.CreationsOut, project.XboxBa2Name), xboxMain ?? mainSource!, xboxMain ?? mainRoot!, null, mainCompression ?? "XBox"));
+        // PlayStation reads PC-format archives, so with no voice its Main is a copy of the PC one; with voice it is
+        // packed like the PC Main from its own stage (the PS5 copies of the .wem)
+        if (psMain != null)
+            xboxJobs.Add(new Job(Path.Combine(project.CreationsOut, project.PsBa2Name), psMain, psMain, null, mainCompression));
         if (project.HasTexturesArchive)
             xboxJobs.Add(new Job(Path.Combine(project.CreationsOut, project.XboxTexturesBa2Name), xboxTexSource ?? texSource!, xboxTexSource ?? texSource!, "DDS", "XBox"));
+        // dist's archive copied under its PlayStation name
+        var psCopies = new List<(string From, string To, string What)>();
+        if (project.HasMainArchive && psMain == null) psCopies.Add((project.Ba2Name, project.PsBa2Name, "PS5 reads the PC archive"));
+        if (project.HasTexturesArchive) psCopies.Add((project.TexturesBa2Name, project.PsTexturesBa2Name, "PS5 takes PC-format textures"));
         // only what CheckCreationsOut found to be an earlier build's (0.4.0 and earlier emptied the folder); the made
         // list goes last, so a delete that fails (an archive open in another program) leaves it for the next run
         foreach (var f in creationsDelete.OrderBy(f => string.Equals(f.Name, Common.MadeList, StringComparison.OrdinalIgnoreCase)))
@@ -355,18 +372,18 @@ internal static class Pack
             // were refused above)
             var copies = Directory.GetFiles(project.Dist).Order(StringComparer.OrdinalIgnoreCase).Where(Common.Shippable).ToList();
             // listed before anything is written, so a copy or Archive2 run that fails still leaves its file listed
-            Common.RecordMade(project.CreationsOut, copies.Concat(xboxJobs.Select(j => j.Ba2)).Select(Path.GetFileName).Select(n => n!).Concat(project.HasMainArchive ? new[] { project.PsBa2Name } : Array.Empty<string>()), add: false);
+            Common.RecordMade(project.CreationsOut, copies.Concat(xboxJobs.Select(j => j.Ba2)).Select(Path.GetFileName).Select(n => n!).Concat(psCopies.Select(c => c.To)), add: false);
             foreach (var f in copies)
             {
                 Common.CopyFile(f, Path.Combine(project.CreationsOut, Path.GetFileName(f)), overwrite: true);
                 Log.Write($"copied {f} into {project.CreationsOut}");
             }
-            // PS5 reads PC-format archives (audio apart), so its Main is a copy of the PC one
-            if (project.HasMainArchive)
+            // PS5 reads PC-format archives (audio apart)
+            foreach (var (from, to, what) in psCopies)
             {
-                Common.CopyFile(Path.Combine(project.Dist, project.Ba2Name), Path.Combine(project.CreationsOut, project.PsBa2Name), overwrite: true);
-                Log.Write($"copied {project.Ba2Name} into {project.CreationsOut} as {project.PsBa2Name}");
-                stdout.WriteLine($"copied   {project.Ba2Name} as {project.PsBa2Name} (PS5 reads the PC archive)");
+                Common.CopyFile(Path.Combine(project.Dist, from), Path.Combine(project.CreationsOut, to), overwrite: true);
+                Log.Write($"copied {from} into {project.CreationsOut} as {to}");
+                stdout.WriteLine($"copied   {from} as {to} ({what})");
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -529,6 +546,56 @@ internal static class Pack
         return null;
     }
 
+    /// <summary>True when the folder holds a .wem anywhere below it.</summary>
+    static bool HasWem(string folder) =>
+        Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*.wem", SearchOption.AllDirectories).Any();
+
+    /// <summary>Stages the console Mains (pack\main-xbox and pack\main-ps): every file of the PC Main stage, with each
+    /// .wem swapped for its copy from voice.out\data-xbox or data-ps. Every copy must be there and be WEM Opus (fmt
+    /// tag 0x3041), checked before anything is staged; a PC .wem never reaches a console archive. Null when done,
+    /// else why not, with the fix.</summary>
+    static string? ConsoleStages(SfModProject project, string main, string pack, out string? xbox, out string? ps, TextWriter stdout)
+    {
+        xbox = ps = null;
+        var voice = project.Voice;
+        var swap = new Dictionary<string, (string Xbox, string Ps)>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var files = Directory.GetFiles(main, "*", SearchOption.AllDirectories).Order(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var w in files.Where(f => f.EndsWith(".wem", StringComparison.OrdinalIgnoreCase)))
+            {
+                var rel = Path.GetRelativePath(main, w);
+                // the loader refuses this with "xbox"; checked again so a PC .wem never ships to a console
+                if (voice == null)
+                    return $"{rel} in \"{project.Ba2Name}\" is a PC .wem, which plays silent on Xbox and PlayStation, and {project.File} has no voice section to make its console copies. Fix: add \"voice\": {{}} to {project.File} and run sf-mod-build voice";
+                var pair = (Xbox: Path.Combine(voice.DataXbox, rel), Ps: Path.Combine(voice.DataPs, rel));
+                foreach (var (copy, platform) in new[] { (pair.Xbox, "Xbox"), (pair.Ps, "PlayStation") })
+                {
+                    if (!File.Exists(copy))
+                        return $"{rel} in \"{project.Ba2Name}\" has no {platform} copy ({copy} isn't there), so the PC .wem would play silent on {platform}. Fix: run sf-mod-build voice, which makes the console copies when \"xbox\" is on, then pack again";
+                    if (Voice.WemFormat(copy) is var tag && tag != Voice.OpusTag)
+                        return $"{copy}, the {platform} copy of {rel}, isn't WEM Opus (its format tag is {(tag is { } x ? $"0x{x:X4}" : "missing: not a RIFF file")}; consoles need 0x{Voice.OpusTag:X4}), so it would play silent on {platform}. Fix: run sf-mod-build voice to make it again, and never copy a PC .wem into {voice.DataXbox} or {voice.DataPs}";
+                }
+                swap[rel] = pair;
+            }
+            xbox = Path.Combine(pack, "main-xbox");
+            ps = Path.Combine(pack, "main-ps");
+            foreach (var f in files)
+            {
+                var rel = Path.GetRelativePath(main, f);
+                var swapped = swap.TryGetValue(rel, out var c);
+                Copy(swapped ? c.Xbox : f, Path.Combine(xbox, rel));
+                Copy(swapped ? c.Ps : f, Path.Combine(ps, rel));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return $"the console Mains couldn't be staged in {pack}: {e.Message}. Fix: check that the voice step's files in {voice?.Out} are there and readable, and run again";
+        }
+        stdout.WriteLine($"staged   {swap.Count} console voice file(s) for \"{project.XboxBa2Name}\" and \"{project.PsBa2Name}\" from {voice!.DataXbox} and {voice.DataPs}");
+        return null;
+    }
+
     /// <summary>Copies the textures into the folder. Null when done, else why not: two of them differ only in case.</summary>
     static string? StageTextures(IReadOnlyList<SfModProject.AssetFile> files, string into, string field)
     {
@@ -677,7 +744,7 @@ internal static class Pack
                 ? $"the creations-out folder {project.CreationsOut} is a link or junction to {to}, so pack would delete archives wherever it points"
                 : null;
             if (why == null)
-                files = new[] { project.XboxBa2Name, project.XboxTexturesBa2Name, project.PsBa2Name, project.Ba2Name, project.TexturesBa2Name }
+                files = new[] { project.XboxBa2Name, project.XboxTexturesBa2Name, project.PsBa2Name, project.PsTexturesBa2Name, project.Ba2Name, project.TexturesBa2Name }
                     .SelectMany(n => Common.FilesNamed(project.CreationsOut, n)).ToList();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

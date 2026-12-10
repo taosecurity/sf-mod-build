@@ -277,15 +277,15 @@ public class AssetsTests
     }
 
     [Fact]
-    public void WemWithXboxWarnsThatConsolesNeedTheirOwnAudio()
+    public void ASoundEffectWemWithXboxIsAnError()
     {
         var (t, sfmod, _, _) = Setup(WithXbox(Json));
         using (t)
         {
             t.File(Path.Combine("mod", "Assets", "Sound", "FX", "MyMod", "Beep.wem"), "wem");
             var problems = Load(sfmod, out var p);
-            Assert.True(p!.Assets!.UncompressedMain);
-            Assert.Contains(problems, x => x.IsWarning && x.Problem.Contains("plays silent on Xbox"));
+            Assert.Null(p);
+            Assert.Contains(problems, x => !x.IsWarning && x.Problem.Contains("play silent on Xbox"));
         }
     }
 
@@ -378,7 +378,7 @@ public class AssetsTests
             Assert.EndsWith("-compression=XBox -q", env.Execs[2].Arguments);
             Assert.Equal($"{tex} \"-c={xboxTex}\" -r={tex} -format=DDS -compression=XBox -q", env.Execs[3].Arguments);
             var files = Directory.GetFiles(Mod(t, "creations-out")).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();
-            Assert.Equal(new[] { Common.MadeList, "MyMod - Main.ba2", "MyMod - Main_ps.ba2", "MyMod - Main_xbox.ba2", "MyMod - Textures.ba2", "MyMod - Textures_xbox.ba2", "MyMod.esm" }, files);
+            Assert.Equal(new[] { Common.MadeList, "MyMod - Main.ba2", "MyMod - Main_ps.ba2", "MyMod - Main_xbox.ba2", "MyMod - Textures.ba2", "MyMod - Textures_ps.ba2", "MyMod - Textures_xbox.ba2", "MyMod.esm" }, files);
             Assert.Contains("holds the PC-format textures", output);
         }
     }

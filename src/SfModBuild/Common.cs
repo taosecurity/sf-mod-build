@@ -206,7 +206,7 @@ internal static class Common
     public static HashSet<string> OwnNames(SfModProject project)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            { project.Plugin, project.Ba2Name, project.TexturesBa2Name, project.XboxBa2Name, project.XboxTexturesBa2Name, project.PsBa2Name };
+            { project.Plugin, project.Ba2Name, project.TexturesBa2Name, project.XboxBa2Name, project.XboxTexturesBa2Name, project.PsBa2Name, project.PsTexturesBa2Name };
         foreach (var part in project.Parts) { names.Add(part.Plugin); names.Add(part.Ba2Name); }
         names.UnionWith(project.Archives.Select(a => a.Name));
         names.UnionWith(project.ZipArchives);

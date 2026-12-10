@@ -115,6 +115,9 @@ public class VoiceTests
         /// <summary>Made-up archives: full path to (name inside, lower case with /) to content.</summary>
         public Dictionary<string, Dictionary<string, string>> Archives { get; } = new(StringComparer.OrdinalIgnoreCase);
         public List<string> Listed { get; } = new();
+        /// <summary>What each Archive2 run packed, by archive file name: its command line and each file of its source
+        /// folder (path there, content).</summary>
+        public Dictionary<string, (string Args, Dictionary<string, string> Files)> Packed { get; } = new(StringComparer.OrdinalIgnoreCase);
         /// <summary>The size column of ba2 list, which sf-mod-check writes in the current culture.</summary>
         public string SizeText { get; set; } = "1,234";
 
@@ -198,7 +201,11 @@ public class VoiceTests
                     return new ProcessResult(0, "1 succeeded");
                 case "Archive2":
                     var c = Regex.Match(args, "\"-c=(?<q>[^\"]+)\"|(?<![\"\\S])-c=(?<b>\\S+)");
-                    File.WriteAllText(c.Groups["q"].Success ? c.Groups["q"].Value : c.Groups["b"].Value, "made-up ba2");
+                    var ba2 = c.Groups["q"].Success ? c.Groups["q"].Value : c.Groups["b"].Value;
+                    // what it packed: every file under the source folder, by its path there
+                    Packed[Path.GetFileName(ba2)] = (args, Directory.GetFiles(a[0], "*", SearchOption.AllDirectories)
+                        .ToDictionary(f => Path.GetRelativePath(a[0], f).Replace('/', '\\'), f => System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(f)), StringComparer.OrdinalIgnoreCase));
+                    File.WriteAllText(ba2, "made-up ba2");
                     return new ProcessResult(0, "");
             }
             return new ProcessResult(3, "unexpected program " + exe);
@@ -1018,15 +1025,130 @@ public class VoiceTests
         Assert.Contains(problems, x => x.Field == "voice.source" && x.Problem.Contains("missing"));
     }
 
+    static int Pack(Rig r, out string output)
+    {
+        var sw = new StringWriter();
+        var code = App.Run(new[] { "pack", r.Sfmod, "--game", r.Game }, r.Env, sw);
+        output = sw.ToString();
+        return code;
+    }
+
     [Fact]
-    public void PackRefusesXboxWithVoiceUntilItPacksTheConsoleCopies()
+    public void PackPutsTheConsoleCopiesInMainXboxAndMainPs()
+    {
+        using var r = ConsoleRig(out var masters);
+        r.T.File(Path.Combine("mod", "Assets", "Textures", "MyMod", "skin.dds"), "made-up texture");
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        Assert.Equal(0, Pack(r, out var o));
+        Assert.Contains("RESULT: OK", o);
+        Assert.Contains("staged   4 console voice file(s)", o);
+        const string voice = @"Sound\Voice\MyMod.esm\npcfmyvoice\";
+        // the PC Main keeps the PC .wem; each console Main has its own WEM Opus copy of every one, and the same lip files
+        var pc = r.Packed["MyMod - Main.ba2"].Files;
+        Assert.Equal("wem of wav one", pc[voice + "0001A2B3.wem"]);
+        foreach (var (ba2, platform) in new[] { ("MyMod - Main_xbox.ba2", "XboxCreation"), ("MyMod - Main_ps.ba2", "PS5Creation") })
+        {
+            var (args, files) = r.Packed[ba2];
+            Assert.Equal(pc.Keys.Order(StringComparer.OrdinalIgnoreCase), files.Keys.Order(StringComparer.OrdinalIgnoreCase));
+            Assert.StartsWith("RIFF", files[voice + "0001A2B3.wem"]);
+            Assert.EndsWith($"{platform} wem of wav one", files[voice + "0001A2B3.wem"]);
+            Assert.EndsWith($"{platform} wem of wav of her recording", files[voice + "0001A2B5.wem"]);
+            Assert.EndsWith($"{platform} wem of wav of an old recording", files[voice + "0001A2B6.wem"]);
+            Assert.Equal(pc[voice + "0001A2B3.ffxanim"], files[voice + "0001A2B3.ffxanim"]);
+            // voice plays silent when stored compressed, on every platform
+            Assert.Contains("-compression=None", args);
+        }
+        // the whole Creations set, as the hand-made one: Textures_ps is a copy of the PC textures
+        var set = Directory.GetFiles(r.Mod("creations-out")).Select(Path.GetFileName).Where(n => !n!.StartsWith('.')).Order(StringComparer.Ordinal);
+        Assert.Equal(new[] { "MyMod - Main.ba2", "MyMod - Main_ps.ba2", "MyMod - Main_xbox.ba2", "MyMod - Textures.ba2", "MyMod - Textures_ps.ba2", "MyMod - Textures_xbox.ba2", "MyMod.esm" }, set);
+        Assert.Contains("copied   MyMod - Textures.ba2 as MyMod - Textures_ps.ba2", o);
+        Assert.DoesNotContain("as MyMod - Main_ps.ba2", o);
+        Assert.Contains("MyMod - Textures_ps.ba2", File.ReadAllText(r.Mod("creations-out", ".sf-mod-build-made")));
+    }
+
+    [Fact]
+    public void PackRefusesAMissingConsoleCopy()
     {
         using var r = ConsoleRig(out var masters);
         Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
-        var sw = new StringWriter();
-        Assert.Equal(ExitCodes.BadInput, App.Run(new[] { "pack", r.Sfmod, "--game", r.Game }, r.Env, sw));
-        Assert.Contains("RESULT: CANNOT PACK", sw.ToString());
+        File.Delete(r.Console("data-ps", "MyMod.esm", "npcfmyvoice", "0001A2B5.wem"));
+        Assert.Equal(ExitCodes.BadInput, Pack(r, out var o));
+        Assert.Contains("RESULT: CANNOT PACK", o);
+        Assert.Contains("0001A2B5.wem", o);
+        Assert.Contains("no PlayStation copy", o);
+        Assert.Contains("sf-mod-build voice", o);
         Assert.Equal(0, r.Ran("Archive2"));
+    }
+
+    [Fact]
+    public void PackRefusesAConsoleCopyThatIsntOpus()
+    {
+        using var r = ConsoleRig(out var masters);
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        // a PC (Vorbis) .wem put where a console copy goes
+        File.WriteAllBytes(r.Console("data-xbox", "MyMod.esm", "npcfmyvoice", "0001A2B4.wem"), Riff(0xFFFF, "a PC wem"));
+        Assert.Equal(ExitCodes.BadInput, Pack(r, out var o));
+        Assert.Contains("RESULT: CANNOT PACK", o);
+        Assert.Contains("0001A2B4.wem", o);
+        Assert.Contains("0xFFFF", o);
+        Assert.Equal(0, r.Ran("Archive2"));
+    }
+
+    [Fact]
+    public void PackWithXboxAndNoWemStillCopiesThePcMainForPlayStation()
+    {
+        using var r = new Rig("""
+            { "plugin": "MyMod.esm", "version": "0.1.0", "builder": { "prebuilt": "Original/MyMod.esm" }, "xbox": true, "assets": { "source": "Assets" } }
+            """);
+        r.T.File(Path.Combine("mod", "Assets", "Meshes", "MyMod", "box.nif"), "made-up mesh");
+        Assert.Equal(0, Pack(r, out var o));
+        Assert.Contains("copied   MyMod - Main.ba2 as MyMod - Main_ps.ba2", o);
+        Assert.False(r.Packed.ContainsKey("MyMod - Main_ps.ba2"));
+        Assert.Contains("-compression=XBox", r.Packed["MyMod - Main_xbox.ba2"].Args);
+    }
+
+    [Fact]
+    public void WithXboxTheLoaderRefusesASoundEffectWemAndAVoiceWemWithNoVoiceSection()
+    {
+        using var t = new TempDir();
+        t.File(Path.Combine("Original", "MyMod.esm"));
+        t.File(Path.Combine("Assets", "Sound", "FX", "MyMod", "boom.wem"), "a made-up sound effect");
+        const string json = """{ "plugin": "MyMod.esm", "version": "0.1.0", "builder": { "prebuilt": "Original/MyMod.esm" }, "xbox": true, "assets": { "source": "Assets" } }""";
+        var problems = new List<ProjectProblem>();
+        Assert.Null(SfModProject.Load(t.File("sfmod.json", json), problems));
+        Assert.Contains(problems, x => !x.IsWarning && x.Field.StartsWith("assets.source", StringComparison.Ordinal) && x.Problem.Contains("sound effect"));
+        // without "xbox" it is fine: the PC plays a PC .wem
+        problems.Clear();
+        Assert.NotNull(SfModProject.Load(t.File("sfmod.json", json.Replace("\"xbox\": true", "\"xbox\": false")), problems));
+        // a voice .wem with "xbox" needs a voice section to make its console copies
+        File.Delete(Path.Combine(t.Path, "Assets", "Sound", "FX", "MyMod", "boom.wem"));
+        t.File(Path.Combine("Assets", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem"), "an old recording");
+        problems.Clear();
+        Assert.Null(SfModProject.Load(t.File("sfmod.json", json), problems));
+        Assert.Contains(problems, x => !x.IsWarning && x.Field == "assets.source" && x.Fix.Contains("\"voice\": {}"));
+        problems.Clear();
+        Assert.NotNull(SfModProject.Load(t.File("sfmod.json", json.Replace("\"xbox\": true", "\"xbox\": true, \"voice\": {}")), problems));
+    }
+
+    [Fact]
+    public void ValidateNamesEveryConsoleArchiveAndTheConsoleVoice()
+    {
+        using var r = ConsoleRig(out var masters);
+        r.T.File(Path.Combine("mod", "Assets", "Textures", "MyMod", "skin.dds"), "made-up texture");
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        var sw = new StringWriter();
+        Assert.Equal(0, App.Run(new[] { "validate", r.Sfmod }, r.Env, sw));
+        var o = sw.ToString();
+        var xbox = o.Split('\n').Single(l => l.StartsWith("xbox:", StringComparison.Ordinal));
+        foreach (var name in new[] { "Main_xbox", "Main_ps", "Textures_xbox", "Textures_ps" })
+            Assert.Contains($"\"MyMod - {name}.ba2\"", xbox);
+        Assert.Contains("console voice: yes (4 file(s) in", xbox);
+        // a section with neither WAVs nor reuse only makes the console copies; it isn't "reuse only"
+        File.WriteAllText(r.Sfmod, XboxJson.Replace("\"source\": \"Voice\", \"reuse\": [ { \"from\": \"HelperCrew.esm\" } ] ", ""));
+        sw = new StringWriter();
+        Assert.Equal(0, App.Run(new[] { "validate", r.Sfmod }, r.Env, sw));
+        Assert.DoesNotContain("reuse only", sw.ToString());
+        Assert.Contains("console copies of the voice .wem in assets.source only", sw.ToString());
     }
 
     [Fact]

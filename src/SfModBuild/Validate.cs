@@ -66,7 +66,8 @@ internal static class Validate
         }
         if (p.Voice != null)
         {
-            o.WriteLine((p.Voice.Source != null ? $"voice:    WAVs from {Voice.WavRoot(p.Voice.Source, p.Plugin)}: {Voice.IndexWavs(Voice.WavRoot(p.Voice.Source, p.Plugin)).Count} line WAV(s)" : "voice:    no WAVs (reuse only)")
+            o.WriteLine((p.Voice.Source != null ? $"voice:    WAVs from {Voice.WavRoot(p.Voice.Source, p.Plugin)}: {Voice.IndexWavs(Voice.WavRoot(p.Voice.Source, p.Plugin)).Count} line WAV(s)"
+                    : p.Voice.Reuse.Count > 0 ? "voice:    no WAVs (reuse only)" : "voice:    no WAVs (console copies of the voice .wem in assets.source only)")
                 + $"; made files in {p.Voice.Data}: {p.Voice.Files.Count} (packed into Main, uncompressed)");
             foreach (var r in p.Voice.Reuse)
                 o.WriteLine($"          reuse: lines with no WAV take {r.From}'s recording of the same voice type and number, from "
@@ -109,8 +110,9 @@ internal static class Validate
         o.WriteLine($"dist:     {p.Dist}");
         o.WriteLine($"stage:    {p.Stage}");
         var xboxArchives = (p.HasMainArchive ? new[] { p.XboxBa2Name, p.PsBa2Name } : Array.Empty<string>())
-            .Concat(p.HasTexturesArchive ? new[] { p.XboxTexturesBa2Name } : Array.Empty<string>()).ToList();
-        o.WriteLine($"xbox:     {(!p.Xbox ? "no" : xboxArchives.Count == 0 ? $"yes, but there is nothing to pack for it; {p.CreationsOut} isn't made" : $"yes, {string.Join(" and ", xboxArchives.Select(a => $"\"{a}\""))} in {p.CreationsOut}")}");
+            .Concat(p.HasTexturesArchive ? new[] { p.XboxTexturesBa2Name, p.PsTexturesBa2Name } : Array.Empty<string>()).ToList();
+        o.WriteLine($"xbox:     {(!p.Xbox ? "no" : xboxArchives.Count == 0 ? $"yes, but there is nothing to pack for it; {p.CreationsOut} isn't made" : $"yes, {string.Join(", ", xboxArchives.Select(a => $"\"{a}\""))} in {p.CreationsOut}")}"
+            + (p.Xbox && p.Voice != null ? $"; console voice: yes ({ConsoleWems(p.Voice.DataXbox)} file(s) in {p.Voice.DataXbox})" : ""));
         if (!Zip.Splits(p))
         {
             o.WriteLine($"zip:      {p.ZipPath}");
@@ -135,6 +137,13 @@ internal static class Validate
         // check.checker is a program a build runs and check.args go to it, so this line is escaped like the runs: lines
         o.WriteLine(Common.OneLine($"check:    {p.Checker ?? "sf-mod-check or sfmodcheck from PATH"}{(p.CheckRequired ? ", required" : ", a missing checker is a WARNING")}"
             + (p.CheckArgs.Count > 0 ? $", extra options {string.Join(" ", p.CheckArgs)}" : "")));
+    }
+
+    /// <summary>The .wem files the voice step made for Xbox so far (0 when the folder isn't there or can't be read).</summary>
+    static int ConsoleWems(string folder)
+    {
+        try { return Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*.wem", SearchOption.AllDirectories).Count() : 0; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 0; }
     }
 
     /// <summary>Writes each line through <see cref="Common.OneLine"/>, so no value from sfmod.json can move the cursor

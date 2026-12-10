@@ -6,8 +6,8 @@ using System.Text.RegularExpressions;
 namespace SfModBuild;
 
 /// <summary>One thing doctor looked for. VoiceOnly: needed only by a project with a voice section, so a missing one
-/// is a note and doesn't count as a warning.</summary>
-internal sealed record DoctorItem(string Name, bool Found, bool Required, string? Path, string For, string? HowToGet, string? Detail = null, bool VoiceOnly = false);
+/// is a note and doesn't count as a warning; NeededBy then names those projects (default: "a project with a voice section").</summary>
+internal sealed record DoctorItem(string Name, bool Found, bool Required, string? Path, string For, string? HowToGet, string? Detail = null, bool VoiceOnly = false, string? NeededBy = null);
 
 internal sealed record DoctorReport(GameInstall? Game, List<GameInstall> OtherInstalls, List<DoctorItem> Items, List<SetupCheck> Setup)
 {
@@ -119,6 +119,10 @@ internal static class Doctor
             wwiseVersion == null ? null : wwiseVersion is { Major: 2021, Minor: 1 } ? $"Wwise {wwiseVersion}" : $"Wwise {wwiseVersion}; the Creation Kit's project is made for 2021.1, so use 2021.1 if voice fails", VoiceOnly: true));
         items.Add(new DoctorItem("LipGenerator and ffxc (voice only)", game != null && File.Exists(Tool(System.IO.Path.Combine("Tools", "LipGenerator", "LipGenerator.exe"))) && File.Exists(Tool(System.IO.Path.Combine("Tools", "FaceFX", "ffxc.exe"))),
             false, game != null ? Tool(System.IO.Path.Combine("Tools", "LipGenerator")) : null, "make the .ffxanim lip files of new voice lines (sf-mod-build voice)", CkHowTo, VoiceOnly: true));
+        // only for console voice ("voice" with "xbox": true) when a line has no WAV (a reused or shipped PC .wem)
+        var vgmstream = Voice.FindVgmstream(null, env, out _);
+        items.Add(new DoctorItem("vgmstream (console voice only)", vgmstream != null, false, vgmstream, "decodes a PC .wem that has no WAV (a reused line or one shipped in assets.source), so Wwise can make its Xbox and PlayStation copies (sf-mod-build voice)",
+            Voice.VgmstreamHowTo, VoiceOnly: true, NeededBy: "a project with \"voice\" and \"xbox\": true, and only when a line has no WAV"));
         foreach (var i in items) Log.Write($"{(i.Found ? "found" : "missing")}: {i.Name} {i.Path ?? ""} {i.Detail ?? ""}");
         return new DoctorReport(game, others, items, SetupChecks.Run(game, myGamesOption, env));
     }
@@ -178,7 +182,7 @@ internal static class Doctor
             var label = i.Found ? "FOUND  " : i.Required ? "MISSING" : i.VoiceOnly ? "note   " : "WARNING";
             o.WriteLine($"{label}  {i.Name}: {(i.Found ? i.Path : i.Path != null ? $"not at {i.Path}" : "not found")}{(i.Found && i.Detail != null ? $" ({i.Detail})" : "")}");
             if (!i.Found && i.VoiceOnly)
-                o.WriteLine($"         needed only for a project with a voice section; {i.For}. How to get it: {i.HowToGet}");
+                o.WriteLine($"         needed only for {i.NeededBy ?? "a project with a voice section"}; {i.For}. How to get it: {i.HowToGet}");
             else if (!i.Found)
             {
                 o.WriteLine($"         what it is for: {i.For}");
