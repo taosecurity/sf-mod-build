@@ -66,11 +66,17 @@ public partial class ZipCheckBuildTests
         using (t)
         {
             var zip = Mod(t, "MyMod-0.1.0.zip");
+            // With no git commit the entry time is the newest input's (in 2-second steps). Every input gets one fixed
+            // time first: left as written, LICENSE (the newest input on run 2) and the dist files (the newest on run 1)
+            // can fall on either side of a 2-second step, and the test then failed now and then (0.8.0 bug hunt).
+            var fixedTime = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Local);
+            var inputs = Directory.GetFiles(Mod(t, "dist")).Append(Mod(t, "README.md")).Append(Mod(t, "LICENSE")).ToList();
+            foreach (var f in inputs) File.SetLastWriteTime(f, fixedTime);
             Assert.Equal(ExitCodes.Ok, RunApp(env, out var o1, "zip", sfmod));
             var first = Sha(zip);
-            // new modification times on every input must not change the zip
-            foreach (var f in Directory.GetFiles(Mod(t, "dist")).Append(Mod(t, "README.md")))
-                File.SetLastWriteTime(f, DateTime.Now.AddDays(-3));
+            // new modification times on the older inputs must not change the zip while the newest stays as it was
+            foreach (var f in inputs.Where(f => f != Mod(t, "LICENSE")))
+                File.SetLastWriteTime(f, fixedTime.AddDays(-3));
             Assert.Equal(ExitCodes.Ok, RunApp(env, out var o2, "zip", sfmod));
             Assert.Equal(first, Sha(zip));
             Assert.Contains($"sha256   {first}", o2);

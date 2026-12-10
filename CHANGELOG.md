@@ -22,7 +22,7 @@
 
 ### Example
 
-A made-up mod `ConsoleTalk` with `"xbox": true` and `"voice": { "source": "Voice" }`:
+A made-up mod `ConsoleTalk` with `"xbox": true`, `"voice": { "source": "Voice" }`, one script and its README in the zip:
 
 ```
 > sf-mod-build build
@@ -31,7 +31,7 @@ RESULT: OK, built C:\Mods\ConsoleTalk\ConsoleTalk-0.1.0.zip
 > sf-mod-build compile --check-only --out .check
 RESULT: OK, 1 script(s) compile (check only: the .pex files are in C:\Mods\ConsoleTalk\.check; the stage and dist weren't touched)
 > sf-mod-build repack ConsoleTalk-0.1.0.zip --set README-ConsoleTalk.md=README.md --out ConsoleTalk-0.1.0-r2.zip
-RESULT: OK, 1 text entry replaced, 3 entries byte-identical (C:\Mods\ConsoleTalk\ConsoleTalk-0.1.0-r2.zip)
+RESULT: OK, 1 text entry replaced, 2 entries byte-identical (C:\Mods\ConsoleTalk\ConsoleTalk-0.1.0-r2.zip)
 ```
 
 `creations-out` now holds `ConsoleTalk - Main_xbox.ba2` and `ConsoleTalk - Main_ps.ba2` with the Opus voice files, and the PC `Main` still holds the PC ones.

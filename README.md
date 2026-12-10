@@ -715,13 +715,14 @@ A PC `.wem` plays silent on Xbox and PlayStation 5. With `"xbox": true` and a `v
 makes the console copies, as WEM Opus files, with your own Wwise for the Creation Kit's `XboxCreation` and
 `PS5Creation` platforms (one Wwise run makes both). They go to `<voice.out>\data-xbox` and `<voice.out>\data-ps`, and
 `pack` puts them in `<plugin> - Main_xbox.ba2` and `<plugin> - Main_ps.ba2`, uncompressed, in creations-out, with the
-same file names as the PC Main. `pack` also makes `<plugin> - Textures_ps.ba2` (a copy of the PC Textures), so the
-set has the six archives a Creations upload takes. The copies cover every voice `.wem` the PC Main gets: each line with
+same file names as the PC Main. For a mod with textures, `pack` also makes `<plugin> - Textures_ps.ba2` (a copy of the
+PC Textures), so the set has the six archives a Creations upload takes. The copies cover every voice `.wem` the PC Main gets: each line with
 a WAV, each `voice.reuse` copy and each `.wem` under `Sound\Voice\` in `assets.source`. The last two have no WAV, so
 they are decoded first with [vgmstream](https://github.com/vgmstream/vgmstream), which you install yourself
 (sf-mod-build never ships it): `--vgmstream <folder or vgmstream-cli.exe>`, else `vgmstream-cli` on PATH. It is looked
 for only when a file needs decoding, and `doctor` lists it as a note. `pack` refuses a console archive that would hold
-a PC `.wem` (a missing copy, or one that isn't Opus), and `validate` says so.
+a PC `.wem` (a missing copy, or one that isn't Opus) before Archive2 runs; `validate` shows how many console copies
+the voice step has made.
 
 With `"xbox": true`, a voice section needs no `source` and no `reuse` when `assets.source` already holds voice `.wem`
 files. A `.wem` outside `Sound\Voice\` in `assets.source` is an Error (it was a WARNING before 0.8.0), and so is a voice
@@ -735,20 +736,30 @@ Example: a made-up mod `ConsoleTalk.esm` with one WAV for a made-up voice type:
   "plugin": "ConsoleTalk.esm", "version": "0.1.0",
   "builder": { "project": "Builder", "args": ["{data}", "{dist}"] },
   "xbox": true,
-  "voice": { "source": "Voice" }      // Voice\npcmconsolevoice\00000800_1.wav
+  "voice": { "source": "Voice" }      // Voice\npcmconsolevoice\00000800.wav
 }
 ```
 
 ```
 > sf-mod-build voice
-...
+listing  the voiced lines of ConsoleTalk.esm with sf-mod-check.exe voice-lines
+lines    1 voiced line(s): 1 with a WAV (1 to make, 0 unchanged), 0 without
+wwise    converting 1 WAV(s) with C:\Audiokinetic\Wwise2021.1.14.8108\Authoring\x64\Release\bin\WwiseConsole.exe
+lips     making 1 lip file(s) with LipGenerator and ffxc
 console  1 voice file(s) for Xbox and PlayStation: 1 to make, 0 unchanged
 wwise    converting 1 WAV(s) for XboxCreation and PS5Creation with C:\Audiokinetic\Wwise2021.1.14.8108\Authoring\x64\Release\bin\WwiseConsole.exe
-RESULT: OK, 1 voice line(s) in ... (1 made, 0 unchanged; 1 with a lip file); 1 console copies each in ...
+RESULT: OK, 1 voice line(s) in C:\Mods\ConsoleTalk\.build\voice\data (1 made, 0 unchanged; 1 with a lip file); 1 console copy each in C:\Mods\ConsoleTalk\.build\voice\data-xbox and C:\Mods\ConsoleTalk\.build\voice\data-ps
 > sf-mod-build validate
 ...
-    xbox:     yes, "ConsoleTalk - Main_xbox.ba2", "ConsoleTalk - Main_ps.ba2" ... in C:\Mods\ConsoleTalk\creations-out; console voice: yes (1 file(s) in C:\Mods\ConsoleTalk\.build\voice\data-xbox)
+xbox:     yes, "ConsoleTalk - Main_xbox.ba2", "ConsoleTalk - Main_ps.ba2" in C:\Mods\ConsoleTalk\creations-out; console voice: yes (1 file(s) in C:\Mods\ConsoleTalk\.build\voice\data-xbox)
+> sf-mod-build pack
+...
+packed   C:\Mods\ConsoleTalk\dist\ConsoleTalk - Main.ba2 (9437 bytes)
+packed   C:\Mods\ConsoleTalk\creations-out\ConsoleTalk - Main_xbox.ba2 (14747 bytes)
+packed   C:\Mods\ConsoleTalk\creations-out\ConsoleTalk - Main_ps.ba2 (14747 bytes)
 ```
+
+A mod with textures also gets `Textures_xbox` and `Textures_ps`.
 
 Nobody has tested the console files on a console yet: the layout and the file formats match a hand-made Creations set.
 
