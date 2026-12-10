@@ -69,6 +69,12 @@
 //                                                  before --masters-dir and the game's Data); source may then be left out
 //       "replace": ["HelperCrew.esm"]              masters whose lines get new recordings from WAVs in
 //                                                  source\Sound\Voice\<master>\<voice type>\ (each must be a master)
+//     },
+//     "creations": {                               what the description command reads (leave out for the defaults)
+//       "features": "FEATURES.md",                 the Markdown the Creations description is made from (default:
+//                                                  FEATURES-{name}.md, else FEATURES.md, beside sfmod.json)
+//       "drop": ["Building from source"],          headings (## or ###) left out with everything under them
+//       "dropSentences": ["See the zip."]          sentences left out, as they read in the plain text (each once)
 //     }
 //   }
 //
@@ -227,6 +233,13 @@ internal sealed class SfModProject
     public string? Checker { get; init; }
     public bool CheckRequired { get; init; }
     public required IReadOnlyList<string> CheckArgs { get; init; }
+    /// <summary>creations.features: the Markdown file the description command reads (full path), or null for the default
+    /// (FEATURES-{name}.md, else FEATURES.md, beside sfmod.json).</summary>
+    public string? CreationsFeatures { get; init; }
+    /// <summary>creations.drop: headings left out of the Creations description with everything under them.</summary>
+    public IReadOnlyList<string> CreationsDrop { get; init; } = Array.Empty<string>();
+    /// <summary>creations.dropSentences: sentences left out of the Creations description, as they read in the plain text.</summary>
+    public IReadOnlyList<string> CreationsDropSentences { get; init; } = Array.Empty<string>();
 
     public sealed class ScriptsSection
     {
@@ -279,7 +292,8 @@ internal sealed class SfModProject
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return e.Message; }
     }
 
-    static readonly string[] TopFields = { "$schema", "name", "version", "plugin", "scripts", "builder", "steps", "dist", "stage", "xbox", "creationsOut", "assets", "archives", "parts", "zip", "check", "voice" };
+    static readonly string[] TopFields = { "$schema", "name", "version", "plugin", "scripts", "builder", "steps", "dist", "stage", "xbox", "creationsOut", "assets", "archives", "parts", "zip", "check", "voice", "creations" };
+    static readonly string[] CreationsFields = { "features", "drop", "dropSentences" };
     static readonly string[] VoiceFields = { "source", "faces", "out", "wwiseProject", "conversion", "reuse", "replace" };
     static readonly string[] ReuseFields = { "from", "sources" };
     public static readonly string[] FaceKinds = { "female", "male", "none" };
@@ -481,6 +495,7 @@ internal sealed class SfModProject
                 else Error("zip.split", $"it is a {Kind(zs)}, not true or false.", "write true (one zip per plugin, the default) or false (every plugin in one zip).");
             }
             var (checker, checkRequired, checkArgs) = Check(root);
+            var (featuresFile, creationsDrop, creationsDropSentences) = Creations(root);
 
             if (plugin == null || name == null || version == null || builder == null || steps == null || dist == null
                 || stage == null || creationsOut == null || parts == null || !assetsOk || !voiceOk || extra == null || zipName == null || zipFolder == null || zipFiles == null || zipArchives == null || checkArgs == null)
@@ -492,6 +507,7 @@ internal sealed class SfModProject
                 BuilderArgs = builder.Args, AfterPlugin = steps.Value.AfterPlugin, AfterPack = steps.Value.AfterPack, Dist = dist, Stage = stage, Xbox = xbox,
                 CreationsOut = creationsOut, Parts = parts, Archives = extra, ZipName = zipName, ZipFolder = zipFolder, ZipFiles = zipFiles, ZipArchives = zipArchives,
                 Checker = checker, CheckRequired = checkRequired, CheckArgs = checkArgs, ZipSplit = zipSplit, Voice = voice,
+                CreationsFeatures = featuresFile, CreationsDrop = creationsDrop, CreationsDropSentences = creationsDropSentences,
             };
             foreach (var a in zipArchives)
                 if (extra.Any(x => string.Equals(x.Name, a, StringComparison.OrdinalIgnoreCase)))
@@ -1600,6 +1616,29 @@ internal sealed class SfModProject
             var required = Bool(c, "required", false, "check.required");
             var args = StringList(c, "args", "check.args", "[\"--strict\"]");
             return (checker, required, args);
+        }
+
+        /// <summary>The creations section, read by the description command: the FEATURES file (null for the default),
+        /// the headings and the sentences left out.</summary>
+        (string?, List<string>, List<string>) Creations(JsonElement root)
+        {
+            if (!root.TryGetProperty("creations", out var c) || c.ValueKind == JsonValueKind.Null) return (null, new(), new());
+            if (c.ValueKind != JsonValueKind.Object)
+            {
+                Error("creations", $"it is a {Kind(c)}, not an object.", "write it like \"creations\": { \"drop\": [\"Building from source\"] }, or leave it out.");
+                return (null, new(), new());
+            }
+            Fields(c, "creations.", CreationsFields);
+            string? features = null;
+            if (String(c, "features", false, "\"FEATURES.md\"", "creations.features") is { } value && PathOf(value, "creations.features") is { } full)
+            {
+                if (NamesFolder(value) || Directory.Exists(full))
+                    Error("creations.features", $"\"{value}\" names a folder, not a Markdown file.", "give the FEATURES file's path relative to sfmod.json, for example \"FEATURES.md\".");
+                else features = full;
+            }
+            var drop = StringList(c, "drop", "creations.drop", "[\"Building from source\"]");
+            var sentences = StringList(c, "dropSentences", "creations.dropSentences", "[\"The full text is in the zip.\"]");
+            return (features, drop, sentences);
         }
 
         // ---- small readers ----

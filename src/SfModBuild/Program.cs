@@ -8,6 +8,7 @@
 //   sf-mod-build zip [sfmod.json] [--verbose] [--log <file>]
 //   sf-mod-build verify <zip> --against <zip, folder or Data folder>
 //   sf-mod-build repack <zip> --set <name in zip>=<file> [--set ...] --out <new zip>
+//   sf-mod-build description [sfmod.json] [--features <file>] [--out <file>] [--verbose] [--log <file>]
 //   sf-mod-build check [sfmod.json] [--game <folder>] [--checker <exe>] [--require-check] [--verbose] [--log <file>]
 //   sf-mod-build build [sfmod.json] [--game <folder>] [--checker <exe>] [--require-check] [--verbose] [--log <file>]
 //   sf-mod-build --help | --version
@@ -53,6 +54,9 @@ namespace SfModBuild
             "  verify      compare a zip's files with another zip, a folder or the game's Data folder by checksum\n" +
             "  repack      replace only text entries (README, FEATURES: .md and .txt) in a zip that passed its tests,\n" +
             "              copy every other entry unchanged and prove it by checksum, so the text changes without a rebuild\n" +
+            "  description write the Creations description from the mod's FEATURES Markdown: plain text for the\n" +
+            "              Creation Kit's Description box, chosen sections and sentences left out, 10,000 characters\n" +
+            "              at most, CRLF\n" +
             "  check      run sf-mod-check (or sfmodcheck) release on the zip (on each zip, for a mod with parts)\n" +
             "  build       compile, plugin, voice (with a voice section), pack, zip and check in order\n" +
             "options for every command:\n" +
@@ -91,6 +95,7 @@ namespace SfModBuild
                     "zip" => RunCommand(args, Zip.Spec, Zip.Usage, p => Zip.Run(p, env, stdout), stdout),
                     "verify" => RunCommand(args, Verify.Spec, Verify.Usage, p => Verify.Run(p, stdout), stdout),
                     "repack" => RunCommand(args, Repack.Spec, Repack.Usage, p => Repack.Run(p, stdout), stdout),
+                    "description" => RunCommand(args, Description.Spec, Description.Usage, p => Description.Run(p, stdout), stdout),
                     "check" => RunCommand(args, Check.Spec, Check.Usage, p => Check.Run(p, env, stdout), stdout),
                     "build" => Compile.ReleaseAsked(args[1..], Build.Spec) is { } buildWhy
                         ? Refuse(buildWhy)
