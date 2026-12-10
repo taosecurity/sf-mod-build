@@ -4,7 +4,7 @@ using Xunit;
 
 namespace SfModBuild.Tests;
 
-public class CompileTests
+public partial class CompileTests
 {
     const string Json = """
         {

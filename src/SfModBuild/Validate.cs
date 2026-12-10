@@ -49,7 +49,11 @@ internal static class Validate
     {
         o.WriteLine($"project:  {p.File}");
         o.WriteLine($"mod:      {p.Name} {p.Version}");
+        // before the voice step has run its files aren't on disk, but a build makes them and pack puts them in Main,
+        // so the archive lines show Main (and its console copies) for a voice mod from the start
+        var mainLater = !p.HasMainArchive && p.Voice != null;
         var archives = p.ArchiveNames.ToList();
+        if (mainLater) archives.Insert(0, p.Ba2Name);
         o.WriteLine(archives.Count switch
         {
             0 when p.ZipArchives.Count > 0 => $"plugin:   {p.Plugin} (pack makes no archive: no scripts or loose files; zip.archives lists {string.Join(" and ", p.ZipArchives.Select(a => $"\"{a}\""))})",
@@ -101,7 +105,8 @@ internal static class Validate
         else
         {
             o.WriteLine(Common.OneLine(p.BuilderProject != null ? $"builder:  {p.BuilderProject}" : $"builder:  command {p.BuilderCommand![0]}"));
-            o.WriteLine(Common.OneLine($"          args {string.Join(" ", p.BuilderArgs)}"));
+            // quoted as the build quotes them, so one argument with a space doesn't look like two
+            o.WriteLine(Common.OneLine($"          args {Plugin.Join(p.BuilderArgs, p.BuilderCommand?[0])}"));
             // every program a build would run, so a downloaded mod's sfmod.json can be read before it is built; the
             // loader already refuses control characters in them, and OneLine is a second guard for these lines
             o.WriteLine(Common.OneLine($"runs:     {Plugin.Shown(p)}"));
@@ -109,7 +114,7 @@ internal static class Validate
         foreach (var line in Steps.Shown(p)) o.WriteLine(Common.OneLine($"runs:     {line}"));
         o.WriteLine($"dist:     {p.Dist}");
         o.WriteLine($"stage:    {p.Stage}");
-        var xboxArchives = (p.HasMainArchive ? new[] { p.XboxBa2Name, p.PsBa2Name } : Array.Empty<string>())
+        var xboxArchives = (p.HasMainArchive || mainLater ? new[] { p.XboxBa2Name, p.PsBa2Name } : Array.Empty<string>())
             .Concat(p.HasTexturesArchive ? new[] { p.XboxTexturesBa2Name, p.PsTexturesBa2Name } : Array.Empty<string>()).ToList();
         o.WriteLine($"xbox:     {(!p.Xbox ? "no" : xboxArchives.Count == 0 ? $"yes, but there is nothing to pack for it; {p.CreationsOut} isn't made" : $"yes, {string.Join(", ", xboxArchives.Select(a => $"\"{a}\""))} in {p.CreationsOut}")}"
             + (p.Xbox && p.Voice != null ? $"; console voice: yes ({ConsoleWems(p.Voice.DataXbox)} file(s) in {p.Voice.DataXbox})" : ""));
@@ -136,7 +141,7 @@ internal static class Validate
         }
         // check.checker is a program a build runs and check.args go to it, so this line is escaped like the runs: lines
         o.WriteLine(Common.OneLine($"check:    {p.Checker ?? "sf-mod-check or sfmodcheck from PATH"}{(p.CheckRequired ? ", required" : ", a missing checker is a WARNING")}"
-            + (p.CheckArgs.Count > 0 ? $", extra options {string.Join(" ", p.CheckArgs)}" : "")));
+            + (p.CheckArgs.Count > 0 ? $", extra options {Plugin.Join(p.CheckArgs, p.Checker)}" : "")));
     }
 
     /// <summary>The .wem files the voice step made for Xbox so far (0 when the folder isn't there or can't be read).</summary>
@@ -147,12 +152,15 @@ internal static class Validate
     }
 
     /// <summary>Writes each line through <see cref="Common.OneLine"/>, so no value from sfmod.json can move the cursor
-    /// or start a new line in validate's report. Print uses only WriteLine(string).</summary>
-    sealed class OneLineWriter(TextWriter inner) : TextWriter
+    /// or start a new line in validate's report. Every Write and WriteLine overload ends in one of these (the base
+    /// class turns numbers, objects and spans into strings or char arrays), and WriteLine() writes a real line break.</summary>
+    internal sealed class OneLineWriter(TextWriter inner) : TextWriter
     {
         public override System.Text.Encoding Encoding => inner.Encoding;
         public override void Write(char value) => inner.Write(Common.OneLine(value.ToString()));
+        public override void Write(char[] buffer, int index, int count) => inner.Write(Common.OneLine(new string(buffer, index, count)));
         public override void Write(string? value) => inner.Write(Common.OneLine(value ?? ""));
+        public override void WriteLine() => inner.WriteLine();
         public override void WriteLine(string? value) => inner.WriteLine(Common.OneLine(value ?? ""));
     }
 }

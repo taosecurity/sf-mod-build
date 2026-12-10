@@ -234,7 +234,7 @@ internal static class Compile
         }
         else if (UnsafeStage(project, games) is { } unsafeWhy)
         {
-            stdout.WriteLine($"RESULT: CANNOT COMPILE ({unsafeWhy}). Fix: in {project.File}, set \"stage\" to a folder of its own, for example \".build/stage\".");
+            stdout.WriteLine($"RESULT: CANNOT COMPILE ({unsafeWhy}). Fix: {Common.EmptyFix(unsafeWhy, "stage", project.File, ".build/stage")}.");
             return ExitCodes.BadInput;
         }
         // Common.Empty also refuses when the --log file is inside stage

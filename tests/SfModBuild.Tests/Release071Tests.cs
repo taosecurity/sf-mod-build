@@ -32,7 +32,8 @@ public partial class SfModProjectTests
         var code = App.Run(new[] { "validate", file }, new FakeHostEnv(), o);
         var output = o.ToString().Replace(Environment.NewLine, "\n");
         Assert.Equal(ExitCodes.BadInput, code);
-        Assert.Contains($": {field}: it holds a control character", output);
+        Assert.Contains($": {field}: it holds a", output);
+        Assert.Contains("which could make validate's runs: line show a different command", output);
         Assert.Contains("RESULT: ", output);
         Assert.DoesNotContain('\r', output);
         Assert.DoesNotContain('\u001b', output);
@@ -60,7 +61,7 @@ public partial class SfModProjectTests
         var output = o.ToString().Replace(Environment.NewLine, "\n");
         var check = Assert.Single(output.Split('\n'), l => l.StartsWith("check:", StringComparison.Ordinal));
         Assert.DoesNotContain('\r', output);
-        Assert.Contains("extra options --strict import os\\rruns:", check);
+        Assert.Contains("extra options --strict \"import os\\rruns:", check);
     }
 
     // security review round 1: a later line (here the holds line, from a zip.files target) could carry an ESC
@@ -75,10 +76,12 @@ public partial class SfModProjectTests
         var o = new StringWriter();
         var code = App.Run(new[] { "validate", file }, new FakeHostEnv(), o);
         var output = o.ToString().Replace(Environment.NewLine, "\n");
-        Assert.Equal(ExitCodes.Ok, code);
+        // 0.8.0: the loader now refuses a control character in a zip.files name (Windows can't unpack it), and the
+        // PROBLEM line that quotes it is escaped too
+        Assert.Equal(ExitCodes.BadInput, code);
         Assert.DoesNotContain('\u001b', output);
         Assert.DoesNotContain('\r', output);
-        var holds = Assert.Single(output.Split('\n'), l => l.TrimStart().StartsWith("holds ", StringComparison.Ordinal));
+        var holds = Assert.Single(output.Split('\n'), l => l.Contains("isn't a usable name inside the zip", StringComparison.Ordinal));
         Assert.Contains("README.md\\u001b[6A", holds);
     }
 

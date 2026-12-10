@@ -1548,9 +1548,11 @@ internal sealed class SfModProject
                     }
                     if (!Placeholders(target, field, ZipPlaceholders)) continue;
                     var inZip = Expand(target, values).Replace('\\', '/');
-                    if (inZip.Length == 0 || inZip.StartsWith('/') || inZip.Contains(':') || inZip.Split('/').Any(x => x is "" or "." or ".."))
+                    // each part must also be a name Windows can unpack (no < > : " | ? * or control character, no
+                    // space at either end), or players on Windows get an error when they extract the zip
+                    if (inZip.Length == 0 || inZip.StartsWith('/') || inZip.Contains(':') || inZip.Split('/').Any(x => x is "" or "." or ".." || !GoodFileName(x)))
                     {
-                        Error(field, $"\"{target}\" isn't a usable name inside the zip.", "use a plain name such as \"README-{name}.md\", or a folder inside the zip such as \"Docs/README.md\" (no .., no drive, no leading /).");
+                        Error(field, $"\"{target}\" isn't a usable name inside the zip.", "use a plain name such as \"README-{name}.md\", or a folder inside the zip such as \"Docs/README.md\" (no .., no drive, no leading /, none of < > : \" | ? * and no space at the start or end of a name).");
                         continue;
                     }
                     if (!seen.Add(inZip))
@@ -1749,7 +1751,14 @@ internal sealed class SfModProject
         bool Printable(string text, string field)
         {
             if (!text.Contains('\t') && Common.OneLine(text) == text) return true;
-            Error(field, "it holds a control character (such as a tab, line break, carriage return or escape) or an invisible format character, which could make validate's runs: line show a different command from the one that runs.",
+            // name the first such character, so a soft hyphen or a variation selector isn't called a control character
+            var at = Enumerable.Range(0, text.Length).First(i => text[i] == '\t' || Common.Hidden(text, i));
+            var code = char.IsHighSurrogate(text[at]) && at + 1 < text.Length && char.IsLowSurrogate(text[at + 1])
+                ? char.ConvertToUtf32(text[at], text[at + 1]) : text[at];
+            var what = char.IsControl(text[at])
+                ? $"a control character (U+{code:X4}: a tab, line break, carriage return, escape or the like)"
+                : $"an invisible character (U+{code:X4}: a format mark, filler, variation selector or unassigned code point)";
+            Error(field, $"it holds {what}, which could make validate's runs: line show a different command from the one that runs.",
                 "remove the character; a command and its arguments are plain text on one line.");
             return false;
         }

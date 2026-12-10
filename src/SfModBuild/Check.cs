@@ -115,13 +115,13 @@ internal static class Check
     static int CheckZip(SfModProject project, IHostEnv env, TextWriter stdout, string checker, string zip, string? data, List<string> masters)
     {
         var line = CommandLine(zip, data, masters.SelectMany(m => new[] { "--masters-dir", m }).Concat(project.CheckArgs));
-        stdout.WriteLine($"checking {Path.GetFileName(zip)} with {Path.GetFileName(checker)}");
-        Log.Write($"checker: in {project.Folder}: \"{checker}\" {line}");
+        stdout.WriteLine(Common.OneLine($"checking {Path.GetFileName(zip)} with {Path.GetFileName(checker)}"));
+        Log.Write(Common.OneLine($"checker: in {project.Folder}: \"{checker}\" {line}"));
         var r = env.Exec(checker, line, project.Folder, Timeout);
         Log.Write($"checker exit code {r.ExitCode}{(r.Why != null ? $" ({r.Why})" : "")}; output:\n{r.Output.TrimEnd()}");
         if (r.Why != null)
         {
-            stdout.WriteLine($"RESULT: CANNOT CHECK ({checker} couldn't be run: {r.Why}). Fix: run it by hand to see why, or give another one with --checker.");
+            stdout.WriteLine(Common.OneLine($"RESULT: CANNOT CHECK ({checker} couldn't be run: {r.Why}). Fix: run it by hand to see why, or give another one with --checker."));
             return ExitCodes.BadInput;
         }
         if (r.ExitCode == 0)

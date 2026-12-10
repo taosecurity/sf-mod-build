@@ -50,7 +50,8 @@ public partial class ZipCheckBuildTests
             GitSays(env, 1700000000);
             Assert.Equal(ExitCodes.Ok, RunApp(env, out _, "zip", sfmod));
             var git = Assert.Single(env.Execs, x => Path.GetFileNameWithoutExtension(x.Exe) == "git");
-            Assert.Equal("-c core.fsmonitor=false log --no-show-signature -1 --format=%ct -- .", git.Arguments);
+            // 0.8.0: core.fsmonitor empty (git before 2.36 runs a non-boolean value as a hook) and no lazy fetch
+            Assert.Equal("-c core.fsmonitor= -c protocol.allow=never log --no-show-signature -1 --format=%ct -- .", git.Arguments);
         }
     }
 

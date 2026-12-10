@@ -98,15 +98,20 @@ internal static class Voice
     /// making it readable).</summary>
     public static string? UnsafeOut(SfModProject project, SfModProject.VoiceSection voice, IEnumerable<string> gameFolders, out string fix)
     {
-        fix = $"in {project.File}, set voice.out to a folder of its own inside the mod's folder, with no link or junction on the way, for example \".build/voice\"";
+        fix = "";
         var keep = new List<string> { project.Folder, project.Dist, project.Stage, project.CreationsOut };
         keep.AddRange(project.BuilderFolders);
         keep.AddRange(project.AllScriptSources);
         if (voice.Source != null) keep.Add(voice.Source);
+        // the user's own Wwise project: emptying work or the Wwise copy must never delete it
+        if (voice.WwiseProject != null && Path.GetDirectoryName(Path.GetFullPath(voice.WwiseProject)) is { } wwiseFolder) keep.Add(wwiseFolder);
         var games = gameFolders.ToList();
         foreach (var folder in new[] { voice.Out, voice.Data, voice.DataXbox, voice.DataPs, Path.Combine(voice.Out, "work"), Path.Combine(voice.Out, "reuse-cache"), Path.Combine(voice.Out, "wwise", "Starfield") })
             if (Common.UnsafeToEmpty("voice.out", folder, project.Folder, keep, games) is { } why)
+            {
+                fix = Common.EmptyFix(why, "voice.out", project.File, ".build/voice");
                 return why;
+            }
         // data, data-xbox and data-ps: the old-file sweeps walk all of each (and data-xbox and data-ps are deleted
         // whole with "xbox" off)
         foreach (var folder in new[] { voice.Data, voice.DataXbox, voice.DataPs })
@@ -114,7 +119,10 @@ internal static class Voice
             {
                 var data = new DirectoryInfo(folder);
                 if (data.LinkTarget is { } target)
-                    return $"the voice.out folder {folder} is a link or junction to {target}, and the voice step deletes its old files there";
+                {
+                    fix = $"remove the link or junction {folder} (removing a link leaves what it points to alone; the voice step makes the folder again), or in {project.File} set voice.out to a new folder of its own inside the mod's folder";
+                    return $"the voice.out data folder {folder} is a link or junction to {target}, and the voice step deletes its old files there";
+                }
                 // a link anywhere inside it (data\Sound, a file) would lead the deletes and the new files outside the
                 // mod, so nothing under it may be a link either (as pack checks); each entry is checked before the
                 // walk goes into it, so the walk never goes through a link; a folder that can't be read is reported
@@ -136,6 +144,21 @@ internal static class Voice
             {
                 fix = $"make sure this account can read every folder under {folder} and that no other program has it open, then run the step again";
                 return $"the voice.out folder {folder} couldn't be checked ({e.Message})";
+            }
+        // the two files the step rewrites in place: a file link there would make it write over the file it points to
+        foreach (var file in new[] { Path.Combine(voice.Out, "cache.json"), Path.Combine(voice.Out, "wwise", "copied-from.txt") })
+            try
+            {
+                if (new FileInfo(file).LinkTarget is { } target)
+                {
+                    fix = $"remove the link {file} (removing a link leaves what it points to alone); the voice step makes the file again";
+                    return $"{file} in the voice.out folder is a link to {target}, and the voice step writes that file";
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                fix = $"make sure this account can read {file} and that no other program has it open, then run the step again";
+                return $"{file} in the voice.out folder couldn't be checked ({e.Message})";
             }
         return null;
     }

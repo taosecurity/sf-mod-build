@@ -408,8 +408,18 @@ RESULT: OK, MyMod.esm built into C:\Mods\MyMod\dist
 `builder.project` runs the builder project's code, and `check.checker` names the checker program a build runs.
 Before you build a mod someone else made, run `sf-mod-build validate` and read its `runs:` lines, which show the
 builder and each step a build would run, and its `check:` line, which names the checker program and its extra options.
-A mod's own `.git` folder is trusted input too: `zip` runs git in the mod's folder to read the time of the last commit, so git reads the config of the git repository that holds that folder, which can also be a repository in a folder above it (sf-mod-build turns off git's signature checks and file-system monitor for that call, and changes nothing else in it).
-`sf-mod-build` refuses an sfmod.json whose `builder.command`, `builder.args` or `steps` hold a control character (a tab, a carriage return, an escape code) or an invisible format character (such as a text-direction mark), and the `check:` line shows a line break, carriage return, escape code or format character in `check.checker` or `check.args` as an escape such as `\r` (a tab there is printed as it is), so those lines show what would run.
+
+A mod's own `.git` folder is trusted input too. `zip` runs git in the mod's folder to read the time of the last
+commit, so git reads the config of the git repository that holds that folder, which can also be a repository in a
+folder above it. For that call sf-mod-build turns off git's signature checks and file-system monitor and stops git
+from fetching anything from a remote (a partial clone then gets the newest file's time instead), and changes
+nothing else in it.
+
+`sf-mod-build` refuses an sfmod.json whose `builder.command`, `builder.args` or `steps` hold a control character
+(a tab, a carriage return, an escape code) or an invisible character (such as a text-direction mark, a variation
+selector or a filler), and the PROBLEM names the character. The `check:` line shows such a character in
+`check.checker` or `check.args` as an escape such as `\r` (a tab there is printed as it is), and the `runs:`,
+`args` and `check:` lines quote each argument as the build does, so those lines show what would run.
 
 `validate` refuses a plugin name that ends in an official plugin's name (such as `-ShatteredSpace.esm`) or starts
 with `BlueprintShips-`, because the game removes such names from Plugins.txt and they stop loading. It warns

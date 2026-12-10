@@ -168,8 +168,13 @@ internal static class Plugin
     /// prebuilt plugin, which is only copied.</summary>
     public static string? Shown(SfModProject project) =>
         project.BuilderProject != null ? "dotnet " + CommandLine(project.BuilderProject, project.BuilderArgs)
-        : project.BuilderCommand != null ? Join(project.BuilderCommand.Concat(project.BuilderArgs))
+        : project.BuilderCommand != null ? Shown(project.BuilderCommand.Concat(project.BuilderArgs).ToList())
         : null;
+
+    /// <summary>A command (program first) as a build runs it: the program quoted on its own, the arguments quoted for
+    /// it (cmd.exe's rules too for a .cmd or .bat program), so validate's runs: lines show what really runs.</summary>
+    public static string Shown(IReadOnlyList<string> command) =>
+        Common.Quote(command[0]) + (command.Count > 1 ? " " + Join(command.Skip(1), command[0]) : "");
 
     /// <summary>Why emptying dist would be unsafe, or null.</summary>
     public static string? UnsafeDist(SfModProject project, IEnumerable<string> gameFolders)
@@ -196,7 +201,7 @@ internal static class Plugin
         }
         if (UnsafeDist(project, Common.GameFolders(gameFolder, env)) is { } why)
         {
-            stdout.WriteLine($"RESULT: CANNOT BUILD THE PLUGIN ({why}). Fix: in {project.File}, set \"dist\" to a folder of its own, for example \"dist\".");
+            stdout.WriteLine($"RESULT: CANNOT BUILD THE PLUGIN ({why}). Fix: {Common.EmptyFix(why, "dist", project.File, "dist")}.");
             return ExitCodes.BadInput;
         }
         if (Common.CleanDist(project) is { } cleanError)
@@ -275,7 +280,7 @@ internal static class Plugin
             label = $"{Path.GetFileName(exe!)} (builder.command)";
         }
         stdout.WriteLine(Common.OneLine($"running the builder: {label}"));
-        Log.Write($"builder ({project.BuilderKind}): in {project.Folder}: \"{exe}\" {line}");
+        Log.Write(Common.OneLine($"builder ({project.BuilderKind}): in {project.Folder}: \"{exe}\" {line}"));
         Dictionary<string, string>? vars = null;
         if (gapChecker != null)
         {

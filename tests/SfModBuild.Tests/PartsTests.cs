@@ -343,7 +343,7 @@ public class PartsTests
         var (t, sfmod, game, env) = Setup(Json(Patch, "\n  \"zip\": { \"archives\": [\"MyMod-Patch - Main.ba2\"] },"));
         using (t)
         {
-            Assert.Empty(Load(sfmod, out _).Where(p => !p.IsWarning));
+            Assert.DoesNotContain(Load(sfmod, out _), p => !p.IsWarning);
             t.File(Path.Combine("mod", ".build", "stage", "Scripts", "MYM", "Alpha.pex"), "pex");
             t.File(Path.Combine("mod", "dist", "MyMod.esm"), "made-up plugin");
             t.File(Path.Combine("mod", "dist", "MyMod-Patch.esm"), "made-up plugin");

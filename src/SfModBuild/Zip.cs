@@ -79,13 +79,15 @@ internal static class Zip
     }
 
     /// <summary>The arguments of the git call that reads the mod's last commit time (-c must come before log).</summary>
-    internal const string GitTimeArguments = "-c core.fsmonitor=false log --no-show-signature -1 --format=%ct -- .";
+    internal const string GitTimeArguments = "-c core.fsmonitor= -c protocol.allow=never log --no-show-signature -1 --format=%ct -- .";
 
     static DateTimeOffset? GitTime(SfModProject project, IHostEnv? env)
     {
         if (env == null || PathSearch.Find(env, "git") is not { } git) return null;
         // The mod folder's own .git\config is read by git here, so turn off the parts that can run a program:
-        // signature checks (log.showSignature runs gpg.program) and the file-system monitor.
+        // signature checks (log.showSignature runs gpg.program) and the file-system monitor (an empty value, since git
+        // before 2.36 reads core.fsmonitor as a hook path and would run a program named "false"). protocol.allow=never
+        // stops a partial clone from fetching missing objects (a lazy fetch) from its remote during zip.
         var r = env.Exec(git, GitTimeArguments, project.Folder, TimeSpan.FromSeconds(30));
         if (r.Why != null || r.ExitCode != 0) { Log.Write($"zip: git gave no commit time ({r.Why ?? "exit code " + r.ExitCode})"); return null; }
         var line = r.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";

@@ -21,8 +21,8 @@ internal static class Steps
 
     /// <summary>What validate shows for each command, with the placeholders still in.</summary>
     public static IEnumerable<string> Shown(SfModProject project) =>
-        project.AfterPlugin.Select((c, i) => $"(steps.afterPlugin[{i}]) {Plugin.Join(c)}")
-            .Concat(project.AfterPack.Select((c, i) => $"(steps.afterPack[{i}]) {Plugin.Join(c)}"));
+        project.AfterPlugin.Select((c, i) => $"(steps.afterPlugin[{i}]) {Plugin.Shown(c)}")
+            .Concat(project.AfterPack.Select((c, i) => $"(steps.afterPack[{i}]) {Plugin.Shown(c)}"));
 
     /// <summary>Runs a step (run, which writes its own lines and RESULT line), then the list's commands. With no
     /// commands it is just run. The programs and {data} are looked up before the step runs, so a missing program
@@ -69,18 +69,18 @@ internal static class Steps
         {
             var name = Path.GetFileName(exe);
             stdout.WriteLine(Common.OneLine($"running  {field}: {name} {line}"));
-            Log.Write($"{field}: in {project.Folder}: \"{exe}\" {line}");
+            Log.Write(Common.OneLine($"{field}: in {project.Folder}: \"{exe}\" {line}"));
             var r = env.Exec(exe, line, project.Folder, Timeout);
             Log.Write($"{field} exit code {r.ExitCode}{(r.Why != null ? $" ({r.Why})" : "")}; output:\n{r.Output.TrimEnd()}");
             if (r.Why != null || r.ExitCode != 0)
             {
                 var what = r.Why != null ? $"couldn't be run: {r.Why}" : $"exited with code {r.ExitCode}";
-                stdout.WriteLine($"FAILED   {field} ({name}) {what}");
+                stdout.WriteLine(Common.OneLine($"FAILED   {field} ({name}) {what}"));
                 Common.ShowLastLines(stdout, r.Output, 20);
-                stdout.WriteLine($"RESULT: FAILED at {field} ({name} {what}). Fix: fix the error shown above (the full output is in the log: --log <file>), or the command in {project.File}, and run again.");
+                stdout.WriteLine(Common.OneLine($"RESULT: FAILED at {field} ({name} {what}). Fix: fix the error shown above (the full output is in the log: --log <file>), or the command in {project.File}, and run again."));
                 return ExitCodes.Failed;
             }
-            stdout.WriteLine($"ok       {field}");
+            stdout.WriteLine(Common.OneLine($"ok       {field}"));
         }
         held.Release();
         return ExitCodes.Ok;

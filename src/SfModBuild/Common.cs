@@ -25,9 +25,10 @@ internal static class Common
     }
 
     /// <summary>Text from a file (a plugin name, a project value) made safe to print on one line: control, format
-    /// (bidi marks, zero-width, the tag characters above U+FFFF), line and paragraph separator characters are written as
-    /// \uXXXX (a surrogate pair as two of them, a line break as \n or
-    /// \r), so a name can't fake a line, move the cursor or reorder the text. Tabs and everything else stay.</summary>
+    /// (bidi marks, zero-width, the tag characters above U+FFFF), line and paragraph separator characters, the other
+    /// default-ignorable code points (U+034F, variation selectors, Hangul fillers), unassigned code points and lone
+    /// surrogate halves are written as \uXXXX (a surrogate pair as two of them, a line break as \n or \r), so a name
+    /// can't fake a line, move the cursor, reorder the text or hide a character. Tabs and everything else stay.</summary>
     public static string OneLine(string text)
     {
         System.Text.StringBuilder? sb = null;
@@ -37,9 +38,7 @@ internal static class Common
             // A surrogate pair is one character: its category (for example the invisible tag characters U+E0001 and
             // U+E0020-U+E007F, which are Format) decides for both halves.
             var pair = char.IsHighSurrogate(ch) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]);
-            var raw = ch != '\t' && System.Globalization.CharUnicodeInfo.GetUnicodeCategory(text, i) is System.Globalization.UnicodeCategory.Control
-                or System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.LineSeparator
-                or System.Globalization.UnicodeCategory.ParagraphSeparator;
+            var raw = ch != '\t' && Hidden(text, i);
             if (!raw)
             {
                 sb?.Append(ch);
@@ -51,6 +50,24 @@ internal static class Common
             if (pair) { i++; sb.Append($"\\u{(int)text[i]:x4}"); }
         }
         return sb?.ToString() ?? text;
+    }
+
+    /// <summary>True when the character at <paramref name="i"/> (a whole surrogate pair when it starts one) can't be
+    /// seen or changes the line: a control, format, separator, unassigned or lone surrogate character, or another
+    /// default-ignorable code point (Unicode's Default_Ignorable_Code_Point list, which also holds letters and marks
+    /// such as U+034F, U+115F, U+3164 and U+FE00-U+FE0F that a terminal draws as nothing).</summary>
+    public static bool Hidden(string text, int i)
+    {
+        if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(text, i) is System.Globalization.UnicodeCategory.Control
+            or System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.LineSeparator
+            or System.Globalization.UnicodeCategory.ParagraphSeparator or System.Globalization.UnicodeCategory.OtherNotAssigned
+            or System.Globalization.UnicodeCategory.Surrogate) return true;
+        var c = char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])
+            ? char.ConvertToUtf32(text[i], text[i + 1]) : text[i];
+        return c is 0x00AD or 0x034F or 0x061C or (>= 0x115F and <= 0x1160) or (>= 0x17B4 and <= 0x17B5)
+            or (>= 0x180B and <= 0x180F) or (>= 0x200B and <= 0x200F) or (>= 0x202A and <= 0x202E) or (>= 0x2060 and <= 0x206F)
+            or 0x3164 or (>= 0xFE00 and <= 0xFE0F) or 0xFEFF or 0xFFA0 or (>= 0xFFF0 and <= 0xFFF8)
+            or (>= 0x1BCA0 and <= 0x1BCA3) or (>= 0x1D173 and <= 0x1D17A) or (>= 0xE0000 and <= 0xE0FFF);
     }
 
     /// <summary>The game named by --game, else the first one found (Steam before Game Pass).</summary>
@@ -113,6 +130,26 @@ internal static class Common
             if (Same(n, f) || Under(n, f) || Under(f, n))
                 return $"the {what} folder {f} is inside or holds the game's folder {n}, so the build could delete game files there";
         return null;
+    }
+
+    /// <summary>The Fix text for a refusal of an output folder (from <see cref="UnsafeToEmpty"/>, or a link or read
+    /// check on the same folder), chosen by its cause, so the user isn't told to pick another folder when removing a
+    /// link or moving the mod out of the game's folder is what helps. It reads the cause from the reason texts this
+    /// file and the callers write (Release080RideAlongTests checks the game-folder, link and data-link causes).</summary>
+    public static string EmptyFix(string why, string field, string file, string example)
+    {
+        var own = $"in {file}, set \"{field}\" to a folder of its own inside the mod's folder, for example \"{example}\"";
+        if (why.Contains("the game's folder", StringComparison.Ordinal))
+            return $"keep the mod's folder outside the game's folder (for example in Documents\\My Mods) and build it there; if the mod's folder is already outside it, {own}";
+        if (why.Contains("is a link or junction to", StringComparison.Ordinal))
+            return $"remove the link or junction it names (removing a link leaves what it points to alone), or {own} with no link or junction on the way";
+        if (why.Contains("couldn't be checked", StringComparison.Ordinal) || why.Contains("can't be checked", StringComparison.Ordinal))
+            return "make sure this account can read the folder it names and that no other program has it open, then run again";
+        if (why.Contains("(letter case)", StringComparison.Ordinal))
+            return $"in {file}, spell \"{field}\" with the same letter case as the mod's folder";
+        if (why.Contains(" is or holds ", StringComparison.Ordinal))
+            return $"{own} that holds none of the folders the build keeps";
+        return own;
     }
 
     /// <summary>Why the way from the mod's folder (not included) down to the target's parent can't be trusted, or

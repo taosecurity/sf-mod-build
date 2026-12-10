@@ -198,13 +198,21 @@ internal static class Pack
         string? unsafeWhy = project.Xbox ? UnsafeCreationsOut(project, games) : null;
         if (unsafeWhy != null)
         {
-            stdout.WriteLine($"RESULT: CANNOT PACK ({unsafeWhy}). Fix: in {project.File}, set \"creationsOut\" to a folder of its own, for example \"creations-out\".");
+            stdout.WriteLine($"RESULT: CANNOT PACK ({unsafeWhy}). Fix: {Common.EmptyFix(unsafeWhy, "creationsOut", project.File, "creations-out")}.");
             return ExitCodes.BadInput;
         }
         // dist gets the new archives and loses the old ones: it may not be or be inside any install either
         if (UnsafePackDist(project, games) is { } distWhy)
         {
             stdout.WriteLine(DistRefused(project, distWhy));
+            return ExitCodes.BadInput;
+        }
+        // pack copies the voice step's files out of voice.out\data, data-xbox and data-ps into the archives, so the
+        // voice step's own checks (no link on the way or inside them) apply here too: a link there would put files
+        // from outside the mod into the archives
+        if (project.Voice != null && Voice.UnsafeOut(project, project.Voice, games, out var voiceFix) is { } voiceWhy)
+        {
+            stdout.WriteLine($"RESULT: CANNOT PACK ({voiceWhy}). Fix: {voiceFix}.");
             return ExitCodes.BadInput;
         }
         if (project.Assets != null && gameFolder != null && AssetsInGame(project.Assets, gameFolder) is { } inGame)
@@ -383,7 +391,7 @@ internal static class Pack
             {
                 Common.CopyFile(Path.Combine(project.Dist, from), Path.Combine(project.CreationsOut, to), overwrite: true);
                 Log.Write($"copied {from} into {project.CreationsOut} as {to}");
-                stdout.WriteLine($"copied   {from} as {to} ({what})");
+                stdout.WriteLine(Common.OneLine($"copied   {from} as {to} ({what})"));
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -707,7 +715,7 @@ internal static class Pack
     static string? FolderLink(string folder) => new DirectoryInfo(Path.TrimEndingDirectorySeparator(folder)).LinkTarget;
 
     static string DistRefused(SfModProject project, string why) =>
-        $"RESULT: CANNOT PACK ({why}). Fix: in {project.File}, set \"dist\" to a folder of its own, for example \"dist\".";
+        $"RESULT: CANNOT PACK ({why}). Fix: {Common.EmptyFix(why, "dist", project.File, "dist")}.";
 
     /// <summary>The game folders the nothing-to-pack path protects: every install found (not only the first), plus
     /// the --game folder. A game that isn't found doesn't stop this path (nothing here needs the game's tools); a
@@ -764,7 +772,7 @@ internal static class Pack
         }
         if (why != null)
         {
-            stdout.WriteLine($"RESULT: CANNOT PACK ({why}). Fix: in {project.File}, set \"creationsOut\" to a folder of its own, for example \"creations-out\".");
+            stdout.WriteLine($"RESULT: CANNOT PACK ({why}). Fix: {Common.EmptyFix(why, "creationsOut", project.File, "creations-out")}.");
             return ExitCodes.BadInput;
         }
         foreach (var path in files)

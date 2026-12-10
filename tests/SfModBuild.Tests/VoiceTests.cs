@@ -3,7 +3,7 @@ using Xunit;
 
 namespace SfModBuild.Tests;
 
-public class VoiceTests
+public partial class VoiceTests
 {
     const string Json = """
         {
@@ -612,6 +612,8 @@ public class VoiceTests
 
     /// <summary>Makes <paramref name="link"/> a symlink to <paramref name="target"/>, or a junction on Windows
     /// without admin or Developer Mode (as the dist and stage link tests do).</summary>
+    internal static void MakeLink(string link, string target) => Link(link, target);
+
     static void Link(string link, string target)
     {
         try { Directory.CreateSymbolicLink(link, target); }
