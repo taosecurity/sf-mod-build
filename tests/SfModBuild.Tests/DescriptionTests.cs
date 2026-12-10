@@ -228,4 +228,14 @@ public class DescriptionTests
         Assert.Contains("creations.dropSentence", output);
         Assert.Contains("did you mean \"dropSentences\"", output);
     }
+
+    // code review round 2: a link written "text at address" (text ending in ")" or inside parentheses) kept the period
+    // or comma right after the address, so clicking it opened a broken address
+    [Theory]
+    [InlineData("Try [Made-Up Toaster (beta)](https://example.com/toaster). It hums.", "Try Made-Up Toaster (beta) at https://example.com/toaster\n\nIt hums.")]
+    [InlineData("Try [Made-Up Toaster (beta)](https://example.com/toaster), then hum.", "Try Made-Up Toaster (beta) at https://example.com/toaster then hum.")]
+    [InlineData("It hums (see [the guide](https://example.com/guide).)", "It hums (see the guide at https://example.com/guide)")]
+    [InlineData("See [the guide](https://example.com/guide). It hums.", "See the guide (https://example.com/guide). It hums.")]
+    public void AnAddressNeverHasAPeriodOrCommaRightAfterIt(string markdown, string expected) =>
+        Assert.Equal(expected, Description.Inline(markdown, "\n\n"));
 }

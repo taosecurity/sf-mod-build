@@ -348,14 +348,15 @@ internal static class Description
         {
             string text = m.Groups[1].Value, url = m.Groups[2].Value, punct = m.Groups[3].Value;
             if (!Regex.IsMatch(url, "^https?://", RegexOptions.IgnoreCase)) return text + punct;
+            var after = m.Index + m.Length;
+            var end = url + (punct == "." && after < m.Result("$_").Length && char.IsWhiteSpace(m.Result("$_")[after]) ? "\u0002" : "");
             if (!SameAddress(text, url))
             {
                 var before = m.Result("$`");
                 return text.TrimEnd().EndsWith(')') || before.Count(c => c == '(') > before.Count(c => c == ')')
-                    ? $"{text} at {url}{punct}" : $"{text} ({url}){punct}";
+                    ? $"{text} at {end}" : $"{text} ({url}){punct}";
             }
-            var after = m.Index + m.Length;
-            return punct == "." && after < m.Result("$_").Length && char.IsWhiteSpace(m.Result("$_")[after]) ? url + "\u0002" : url;
+            return end;
         });
         t = Regex.Replace(t, @"\u0002\s+", paraBreak).Replace("\u0002", "");
         t = Bold.Replace(t, m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value);
