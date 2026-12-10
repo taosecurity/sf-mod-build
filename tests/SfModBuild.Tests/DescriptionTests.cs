@@ -238,4 +238,53 @@ public class DescriptionTests
     [InlineData("See [the guide](https://example.com/guide). It hums.", "See the guide (https://example.com/guide). It hums.")]
     public void AnAddressNeverHasAPeriodOrCommaRightAfterIt(string markdown, string expected) =>
         Assert.Equal(expected, Description.Inline(markdown, "\n\n"));
+
+    // code review round 3: a dropSentences entry that is only part of a sentence cut the sentence in two and was
+    // reported as a sentence left out ("Read the README. for more.", exit 0)
+    [Theory]
+    [InlineData("See the zip")]                      // the start of a sentence only
+    [InlineData("See the zip for the source")]       // the sentence without its period
+    [InlineData("the zip for the source.")]          // the end of a sentence only
+    public void APartOfASentenceIsNotLeftOut(string part)
+    {
+        using var t = Mod($$"""
+              "creations": { "dropSentences": ["{{part}}"] },
+            """);
+        var (code, output, text) = Describe(t);
+        Assert.Equal(ExitCodes.BadInput, code);
+        Assert.Contains("isn't a whole sentence", output);
+        Assert.DoesNotContain("sentence left out", output);
+        Assert.Null(text);
+    }
+
+    // code review round 3: without --out the text went to stdout in the console's code page (437 on most Windows
+    // PCs), so a dash, curly quotes or an accented letter came out as "-", '"' or another byte
+    [Fact]
+    public async Task WithoutOutTheTextIsUtf8OnStdout()
+    {
+        using var t = Mod(features: """
+            # Made-Up Toaster
+
+            ## Full description
+
+            A made-up toaster — it says “hello” at the café.
+            """);
+        var dll = typeof(App).Assembly.Location;
+        var dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } host ? host : "dotnet";
+        var start = new System.Diagnostics.ProcessStartInfo(dotnet)
+        {
+            CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+        };
+        foreach (var a in new[] { "exec", dll, "description", Path.Combine(t.Path, "sfmod.json") }) start.ArgumentList.Add(a);
+        using var run = System.Diagnostics.Process.Start(start)!;
+        var bytes = new MemoryStream();
+        var copy = run.StandardOutput.BaseStream.CopyToAsync(bytes);
+        var errors = run.StandardError.ReadToEndAsync();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await run.WaitForExitAsync(limit.Token);
+        await copy;
+        Assert.True(run.ExitCode == ExitCodes.Ok, await errors);
+        var said = new System.Text.UTF8Encoding(false, true).GetString(bytes.ToArray());
+        Assert.Equal("A made-up toaster — it says “hello” at the café.\r\n", said);
+    }
 }

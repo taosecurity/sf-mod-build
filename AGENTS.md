@@ -212,7 +212,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 - Optional `creations` (for `description`): `{ "features", "drop", "dropSentences" }`. `features` is the FEATURES Markdown
   (default `FEATURES-<name>.md`, else `FEATURES.md`); `drop` lists `##` or `###` headings to leave out with their
   content (whole heading, letter case aside); `dropSentences` lists whole sentences to leave out, each present exactly
-  once. A drop that matches nothing is exit 2.
+  once (from a sentence's start through its `.`, `!` or `?`, or to a line end). A drop that matches nothing, or a
+  sentence given only in part, is exit 2. Without `--out` the text goes to stdout in UTF-8.
 - Optional `voice`: `{ "source", "faces", "out", "wwiseProject", "conversion", "reuse", "replace" }`. `source` (required unless the section only reuses) is the WAV
   folder (only read; refused when it is, holds or is inside dist, stage, `creationsOut`, `voice.out`, `assets.source`,
   `assets.xboxTextures` or an `archives` source, and it must

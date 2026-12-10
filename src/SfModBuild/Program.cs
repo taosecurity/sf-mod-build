@@ -96,7 +96,7 @@ namespace SfModBuild
                     "zip" => RunCommand(args, Zip.Spec, Zip.Usage, p => Zip.Run(p, env, stdout), stdout),
                     "verify" => RunCommand(args, Verify.Spec, Verify.Usage, p => Verify.Run(p, stdout), stdout),
                     "repack" => RunCommand(args, Repack.Spec, Repack.Usage, p => Repack.Run(p, stdout), stdout),
-                    "description" => RunCommand(args, Description.Spec, Description.Usage, p => Description.Run(p, stdout), stdout),
+                    "description" => RunCommand(args, Description.Spec, Description.Usage, p => Description.WithUtf8Console(stdout, w => Description.Run(p, w)), stdout),
                     "check" => RunCommand(args, Check.Spec, Check.Usage, p => Check.Run(p, env, stdout), stdout),
                     "build" => Compile.ReleaseAsked(args[1..], Build.Spec) is { } buildWhy
                         ? Refuse(buildWhy)

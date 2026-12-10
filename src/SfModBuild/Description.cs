@@ -47,6 +47,42 @@ internal static class Description
         return ExitCodes.BadInput;
     }
 
+    /// <summary>Runs the command with the console's output in UTF-8, so the text on stdout (and the page fields on
+    /// stderr) keep every character, whether they go to the screen, a file or a pipe; the console's own code page
+    /// (437 on most Windows PCs) would turn a dash, curly quotes or an accented letter into another character. The
+    /// code page is set back afterwards. A writer that isn't the console (the tests' writer) is used as it is.</summary>
+    public static int WithUtf8Console(TextWriter stdout, Func<TextWriter, int> run)
+    {
+        if (!ReferenceEquals(stdout, Console.Out)) return run(stdout);
+        stdout.Flush();
+        var utf8 = new UTF8Encoding(false);
+        Encoding? old = null;
+        try { old = Console.OutputEncoding; Console.OutputEncoding = utf8; }
+        catch (Exception e) when (e is IOException or PlatformNotSupportedException or ArgumentException)
+        {
+            Log.Write($"description: the console's output encoding can't be set ({e.Message}); writing UTF-8 to stdout directly");
+            old = null;
+        }
+        if (old == null)
+        {
+            using var direct = new StreamWriter(Console.OpenStandardOutput(), utf8, 4096, leaveOpen: true);
+            var code = run(direct);
+            direct.Flush();
+            return code;
+        }
+        try { return run(Console.Out); }
+        finally
+        {
+            Console.Out.Flush();
+            Console.Error.Flush();
+            try { Console.OutputEncoding = old; }
+            catch (Exception e) when (e is IOException or PlatformNotSupportedException or ArgumentException)
+            {
+                Log.Write($"description: the console's output encoding can't be set back ({e.Message})");
+            }
+        }
+    }
+
     public static int Run(ParsedArgs p, TextWriter stdout)
     {
         var project = Common.LoadProject(p, stdout, "CANNOT DESCRIBE");
@@ -221,6 +257,11 @@ internal static class Description
                 problems.Add($"creations.dropSentences: \"{s}\" is in the description {n} times, not once (give it as it reads in the plain text).");
                 continue;
             }
+            if (!WholeSentence(text, s))
+            {
+                problems.Add($"creations.dropSentences: \"{s}\" isn't a whole sentence (it must start where a sentence starts and end with its . ! or ? or at a line end; give the sentence as it reads in the plain text).");
+                continue;
+            }
             var done = false;
             foreach (var (before, after) in new[] { (" " + s, ""), ("\n\n" + s + "\n", "\n"), (s + " ", ""), ("\n\n" + s, ""), (s + "\n\n", "") })
             {
@@ -236,6 +277,21 @@ internal static class Description
             else problems.Add($"creations.dropSentences: \"{s}\" isn't a whole sentence (no space or paragraph break before or after it).");
         }
         return new Result(text, title, shortDescription, headerLines, wanted.Where(matched.Contains).ToList(), droppedSentences, problems);
+    }
+
+    static readonly Regex SentenceEnd = new(@"[.!?…:][""'”’)\]]*$");
+
+    /// <summary>Whether the one place <paramref name="s"/> is in <paramref name="text"/> is a whole sentence: it
+    /// starts the text, a line or the next sentence (after a . ! ? … or :), and it ends with its own . ! ? or …, or
+    /// at a line end or the text's end.</summary>
+    static bool WholeSentence(string text, string s)
+    {
+        var at = text.IndexOf(s, StringComparison.Ordinal);
+        var end = at + s.Length;
+        var before = text[..at].TrimEnd(' ');
+        var starts = before.Length == 0 || before.EndsWith('\n') || (before.Length < at && SentenceEnd.IsMatch(before));
+        var ends = end == text.Length || text[end] == '\n' || (text[end] == ' ' && SentenceEnd.IsMatch(s));
+        return starts && ends;
     }
 
     static int CountOf(string text, string s)
