@@ -18,6 +18,8 @@
   // "assets": { "source": "Assets" },
   // More plugins from the builder, each shipped in its own zip ({name}-<Part>-{version}.zip):
   // "parts": [ { "plugin": "MyMod-Patch.esm" } ],
+  // The Creations Description box text, made with:  sf-mod-build description
+  // "creations": { "features": "FEATURES.md", "drop": ["Credits"], "dropSentences": [] },
   "zip": {
     "name": "{name}-{version}.zip",
     "files": {

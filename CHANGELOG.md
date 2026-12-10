@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.8.0 (unreleased)
+
+### What's new
+
+- **Console voice with `"xbox": true`.** The voice step makes the Xbox and PlayStation 5 copies of every voice `.wem` (WEM Opus) with your own Wwise, for the Creation Kit's `XboxCreation` and `PS5Creation` platforms, in one run. They go to `voice.out\data-xbox` and `data-ps`. `pack` puts them in `Main_xbox` and `Main_ps` (uncompressed) and also makes `Textures_ps`, so the set matches a hand-made Creations set. A `.wem` with no WAV (a `voice.reuse` copy, or one in `assets.source` under `Sound\Voice\`) is decoded first with your own vgmstream (`--vgmstream`, else PATH; `doctor` lists it). `pack` refuses a console archive that would hold a PC `.wem`. With `"xbox": true`, a sound-effect `.wem` outside `Sound\Voice\` and a voice `.wem` with no voice section are Errors (they were a WARNING).
+- `compile --check-only --out <folder>` proves every script compiles without touching the stage or dist.
+- `repack <zip> --set <name>=<file> --out <new zip>` replaces text entries (`.md`, `.txt`) of a zip that passed its tests and proves every other entry unchanged.
+- `description [sfmod.json] [--features] [--out]` writes the Creation Kit's plain-text Description from the FEATURES Markdown, with the new `creations` section (`features`, `drop`, `dropSentences`) in `sfmod.json`, and fails over 10,000 characters.
+- `validate` quotes each argument on its `runs:` and `check:` lines as the build does, and shows the Main archives of a voice mod before the voice step has run.
+
+### Fixes
+
+- The loader refuses, and names, invisible characters (fillers, variation selectors, unassigned code points) in `builder` and `steps` commands, and `validate` and the logs escape them; a soft hyphen is no longer called a control character.
+- `zip` runs git with `-c core.fsmonitor= -c protocol.allow=never`, so a partial clone can't make it fetch from a remote.
+- `pack` checks `voice.out` before it stages voice files (it packed through a junction inside `voice.out\data` before) and refuses a file link on the voice cache.
+- A `zip.files` name that Windows can't unpack is a PROBLEM. `voice.wwiseProject`'s folder is kept when the voice step empties `voice.out`.
+- Each refusal of dist, stage, creations-out or `voice.out` gives the fix that fits its cause.
+- The README's trust paragraph is split in three; a test warning (xUnit2029) is gone.
+
+### Example
+
+A made-up mod `ConsoleTalk` with `"xbox": true` and `"voice": { "source": "Voice" }`:
+
+```
+> sf-mod-build build
+...
+RESULT: OK
+> sf-mod-build compile --check-only --out .check
+RESULT: OK, 1 script(s) compile (check only: the .pex files are in C:\Mods\ConsoleTalk\.check; the stage and dist weren't touched)
+> sf-mod-build repack ConsoleTalk-0.1.0.zip --set README-ConsoleTalk.md=README.md --out ConsoleTalk-0.1.0-r2.zip
+RESULT: OK, 1 text entry replaced, 3 entries byte-identical (C:\Mods\ConsoleTalk\ConsoleTalk-0.1.0-r2.zip)
+```
+
+`creations-out` now holds `ConsoleTalk - Main_xbox.ba2` and `ConsoleTalk - Main_ps.ba2` with the Opus voice files, and the PC `Main` still holds the PC ones.
+
 ## 0.7.2 (2026-12-04)
 
 ### What's new

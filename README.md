@@ -155,7 +155,7 @@ and press Enter. A Command Prompt window opens in that folder, ready for the com
 
 Pick one way to install the tool:
 
-- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.7.2.nupkg` from the
+- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.8.0.nupkg` from the
   [release](https://github.com/taosecurity/sf-mod-build/releases) into a folder of its own, open a Command Prompt
   in that folder, and run:
 
@@ -164,14 +164,14 @@ Pick one way to install the tool:
   ```
 
   Update later with `dotnet tool update --global sf-mod-build --add-source <that folder>`.
-- **As a program**: download `sf-mod-build-0.7.2-win-x64.zip` from the release and check it against
-  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.7.2-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
+- **As a program**: download `sf-mod-build-0.8.0-win-x64.zip` from the release and check it against
+  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.8.0-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
   `sha256sum -c SHA256SUMS` in the download folder checks every file, from 0.2.1 on). Right-click the zip,
   choose **Extract All...**, and put that folder on PATH (or call `sf-mod-build.exe` by its full path).
 - **From source**: `dotnet build src\SfModBuild -c Release`; the program is
   `src\SfModBuild\bin\Release\net9.0\sf-mod-build.exe`.
 
-Then install the starter template. Unzip `sf-mod-build-template-0.7.2.zip` from the release into a folder of its
+Then install the starter template. Unzip `sf-mod-build-template-0.8.0.zip` from the release into a folder of its
 own, for example `C:\Tools\sfmod-template`, and give that folder to `dotnet new install`:
 
 ```
@@ -216,7 +216,7 @@ You get these files:
 - `sfmod.json`, the project file.
 - A `Builder` project that makes a small light master with one quest. It uses the nuget packages
   `Taosecurity.Starfield.BuildKit` 0.6.3 and `Mutagen.Bethesda.Starfield` 0.54.4, both pinned exactly: 0.6.3 is the
-  BuildKit version sf-mod-build 0.7.2 was tested with. BuildKit 0.6.0 and later have quest helpers you can use for
+  BuildKit version sf-mod-build 0.8.0 was tested with. BuildKit 0.6.0 and later have quest helpers you can use for
   the quests you add (the starter's own quest doesn't use them).
 - A commented-out `"assets"` line in `sfmod.json`, for when you add meshes, textures or sounds (see
   [Loose files](#loose-files-meshes-textures-and-sounds)).
@@ -236,14 +236,16 @@ when it isn't found by itself. Every command has `--help`.
 |---|---|
 | `sf-mod-build doctor [--game <folder>] [--checker <exe>] [--my-games <folder>]` | Finds the game, the Creation Kit's tools, .NET and the checker, and says how to get anything missing. Then it checks your setup (see [Setup checks](#setup-checks-in-doctor)). |
 | `sf-mod-build validate [<sfmod.json>]` | Checks the project file and prints what a build would use. Each problem names the field and the fix. |
-| `sf-mod-build compile [<sfmod.json>] [--game <folder>]` | Compiles the scripts into `<stage>\Scripts` (stage is emptied first), and each part's scripts into `<stage>\parts\<part>\Scripts` (see [More plugins](#more-plugins-parts)). Never `-release`: asking for it is refused with the reason. |
+| `sf-mod-build compile [<sfmod.json>] [--game <folder>] [--check-only --out <folder>]` | Compiles the scripts into `<stage>\Scripts` (stage is emptied first), and each part's scripts into `<stage>\parts\<part>\Scripts` (see [More plugins](#more-plugins-parts)). Never `-release`: asking for it is refused with the reason. With `--check-only --out <folder>` it only proves that every script compiles, and writes the `.pex` files into `<folder>` instead (see [Check that the scripts compile](#check-that-the-scripts-compile-compile---check-only)). |
 | `sf-mod-build plugin [<sfmod.json>] [--game <folder>]` | Deletes what earlier builds made in dist (see [What dist may hold](#what-dist-may-hold)) and makes the plugin there with the builder: it runs `dotnet run -c Release --project <builder> -- <args>` (`builder.project`), runs your own command (`builder.command` followed by `builder.args`), or copies a ready plugin (`builder.prebuilt`). See [Other kinds of builder](#other-kinds-of-builder). It stops (exit 1) when a plugin listed in `parts` isn't in dist. Then it runs your `steps.afterPlugin` commands (see [Your own steps](#your-own-steps)). |
-| `sf-mod-build voice [<sfmod.json>] [--game <folder>] [--checker <exe>] [--wwise <folder>] [--masters-dir <folder>]...` | Makes the `.wem` voice files and `.ffxanim` lip files of the plugin's new lines from your WAVs, into `<voice.out>\data` (see [New voice lines](#new-voice-lines-wav-to-wem-and-lip-files)). It needs sf-mod-check 0.21.0 or later, your own Wwise 2021.1 and the Creation Kit. With no voice section it does nothing. |
-| `sf-mod-build pack [<sfmod.json>] [--game <folder>]` | Packs the compiled scripts and the general loose files into `<plugin> - Main.ba2` and the textures into `<plugin> - Textures.ba2`, in dist; with `"xbox": true` it also fills creations-out with dist's files plus `<plugin> - Main_xbox.ba2` and `<plugin> - Textures_xbox.ba2`, plus `<plugin> - Main_ps.ba2` (a copy of the PC Main for PlayStation 5; there is no `_ps` Textures archive), first deleting only what earlier builds made there (see [What creations-out may hold](#what-creations-out-may-hold)). It also packs each part's scripts into `<part> - Main.ba2` and makes each archive in the `archives` list (see [More archives](#more-archives-voices-and-ready-archives)). Then it runs your `steps.afterPack` commands. |
+| `sf-mod-build voice [<sfmod.json>] [--game <folder>] [--checker <exe>] [--wwise <folder>] [--vgmstream <folder>] [--masters-dir <folder>]...` | Makes the `.wem` voice files and `.ffxanim` lip files of the plugin's new lines from your WAVs, into `<voice.out>\data` (see [New voice lines](#new-voice-lines-wav-to-wem-and-lip-files)). It needs sf-mod-check 0.21.0 or later, your own Wwise 2021.1 and the Creation Kit. With `"xbox": true` it also makes the Xbox and PlayStation 5 copies (see [Console voice](#console-voice-with-xbox-true)). With no voice section it does nothing. |
+| `sf-mod-build pack [<sfmod.json>] [--game <folder>]` | Packs the compiled scripts and the general loose files into `<plugin> - Main.ba2` and the textures into `<plugin> - Textures.ba2`, in dist; with `"xbox": true` it also fills creations-out with dist's files plus `<plugin> - Main_xbox.ba2` and `<plugin> - Textures_xbox.ba2`, plus `<plugin> - Main_ps.ba2` and `<plugin> - Textures_ps.ba2` for PlayStation 5 (with voice in Main, Main_xbox and Main_ps hold the console voice files, see [Console voice](#console-voice-with-xbox-true); otherwise they are copies of the PC archives), first deleting only what earlier builds made there (see [What creations-out may hold](#what-creations-out-may-hold)). It also packs each part's scripts into `<part> - Main.ba2` and makes each archive in the `archives` list (see [More archives](#more-archives-voices-and-ready-archives)). Then it runs your `steps.afterPack` commands. |
 | `sf-mod-build zip [<sfmod.json>] [--source-date <time>]` | Writes the zip: dist's files plus `zip.files`, sorted, with timestamps from the mod's last git commit (`--source-date` or `SOURCE_DATE_EPOCH` overrides), so the same inputs give the same bytes. It also writes `<zip>.files.sha256` beside the zip (see [Reproducible builds](#reproducible-builds)). Never `.psc`. A `.ba2` in dist that the build doesn't make and `zip.archives` doesn't list stops it (exit 2, naming the file); so does an archive from `archives` or `zip.archives`, or a plugin or archive of `parts`, that isn't in dist, and a plugin in dist that is neither `plugin` nor a part (unless `zip.split` is `false`). `zip.files` takes no archives. A mod with `parts` gets one zip per plugin (see [More plugins](#more-plugins-parts)). |
 | `sf-mod-build verify <zip> --against <zip, folder or Data folder>` | Compares every file in a zip with the file of the same name in another zip, a folder or the game's Data folder, by SHA-256. One line per file (`ok`, `DIFFERS` or `MISSING`). Exit 0 when all match, 1 when one differs or is missing, 2 when it can't check. The `zip.files` entries (such as the README and LICENSE every mod from the starter template has) are never in dist, so `--against dist` shows them as `MISSING`: compare with an unzipped copy of the zip or the Data folder instead. |
 | `sf-mod-build check [<sfmod.json>] [--game <folder>] [--checker <exe>] [--masters-dir <folder>]... [--require-check]` | Runs `<checker> release <zip> --data <game>\Data` on each zip, and reports the worst result. A part's zip also gets `--masters-dir <dist>`, because its master (the main plugin) is in the main zip. Each `--masters-dir` (it can be given more than once) is passed to the checker, for a master plugin that isn't in the Data folder, such as another mod's folder in your mod manager; a folder that isn't there stops it with exit 2. No checker is a WARNING, or a failure with `--require-check`. |
-| `sf-mod-build build [<sfmod.json>] [--game <folder>] [--checker <exe>] [--masters-dir <folder>]... [--wwise <folder>] [--require-check]` | compile, plugin, voice (only with a voice section), pack, zip and check in order; stops at the first step that fails. |
+| `sf-mod-build build [<sfmod.json>] [--game <folder>] [--checker <exe>] [--masters-dir <folder>]... [--wwise <folder>] [--vgmstream <folder>] [--require-check]` | compile, plugin, voice (only with a voice section), pack, zip and check in order; stops at the first step that fails. |
+| `sf-mod-build repack <zip> --set <name in zip>=<file>... --out <new zip>` | Writes a copy of a zip that passed its tests with only its text entries (`.md` and `.txt`) replaced, and proves the rest unchanged (see [Change a zip's text without a rebuild](#change-a-zips-text-without-a-rebuild-repack)). |
+| `sf-mod-build description [<sfmod.json>] [--features <file>] [--out <file>]` | Turns the mod's FEATURES Markdown into the plain text of the Creation Kit's Description box and counts it against the box's 10,000 characters (see [The Creations description](#the-creations-description-description)). |
 | `sf-mod-build --version` | The version. |
 
 Options for every command: `--verbose` (troubleshooting log on stderr), `--log <file>` (the same log with times, in
@@ -339,6 +341,11 @@ allowed.
     "checker": "path/to/sf-mod-check.exe",     // default: sf-mod-check or sfmodcheck on PATH
     "required": false,                         // true: a missing checker fails the build
     "args": []                                 // extra options for the checker's release command
+  },
+  "creations": {                               // for the description command (optional)
+    "features": "FEATURES-MyMod.md",           // the FEATURES Markdown (default FEATURES-{name}.md, else FEATURES.md)
+    "drop": ["Credits"],                       // ## or ### headings left out, with everything under them
+    "dropSentences": ["See the Nexus page."]   // sentences left out (each must be in the text exactly once)
   }
 }
 ```
@@ -458,7 +465,7 @@ hold an Xbox copy of every PC texture: `validate` and `pack` refuse a folder wit
 PC textures), and a folder that lacks a PC texture, because the console never reads the PC archive and that texture
 would be missing on Xbox. An Xbox texture with no PC copy is only a warning.
 
-A PC `.wem` plays silent on Xbox and PlayStation 5, so `validate` warns about sounds when `xbox` is on.
+A PC `.wem` plays silent on Xbox and PlayStation 5. With `"xbox": true`, a `.wem` under `Sound\Voice\` in `assets.source` is turned into console copies by the voice step (see [Console voice](#console-voice-with-xbox-true)), and a sound effect `.wem` anywhere else is an Error, because `pack` can't make a console copy of it.
 
 `validate` shows what each archive will get (folder names shortened):
 
@@ -702,6 +709,49 @@ with `sf-mod-build voice`. Here is what it does:
 - A line whose WAV, text and face set haven't changed since the last run is skipped, so a rerun with nothing new
   doesn't need Wwise.
 
+### Console voice with "xbox": true
+
+A PC `.wem` plays silent on Xbox and PlayStation 5. With `"xbox": true` and a `voice` section, the voice step also
+makes the console copies, as WEM Opus files, with your own Wwise for the Creation Kit's `XboxCreation` and
+`PS5Creation` platforms (one Wwise run makes both). They go to `<voice.out>\data-xbox` and `<voice.out>\data-ps`, and
+`pack` puts them in `<plugin> - Main_xbox.ba2` and `<plugin> - Main_ps.ba2`, uncompressed, in creations-out, with the
+same file names as the PC Main. `pack` also makes `<plugin> - Textures_ps.ba2` (a copy of the PC Textures), so the
+set has the six archives a Creations upload takes. The copies cover every voice `.wem` the PC Main gets: each line with
+a WAV, each `voice.reuse` copy and each `.wem` under `Sound\Voice\` in `assets.source`. The last two have no WAV, so
+they are decoded first with [vgmstream](https://github.com/vgmstream/vgmstream), which you install yourself
+(sf-mod-build never ships it): `--vgmstream <folder or vgmstream-cli.exe>`, else `vgmstream-cli` on PATH. It is looked
+for only when a file needs decoding, and `doctor` lists it as a note. `pack` refuses a console archive that would hold
+a PC `.wem` (a missing copy, or one that isn't Opus), and `validate` says so.
+
+With `"xbox": true`, a voice section needs no `source` and no `reuse` when `assets.source` already holds voice `.wem`
+files. A `.wem` outside `Sound\Voice\` in `assets.source` is an Error (it was a WARNING before 0.8.0), and so is a voice
+`.wem` with no `voice` section: add `"voice": {}` so the voice step makes its console copies. With `"xbox"` off,
+nothing changes: no console step runs and vgmstream isn't needed.
+
+Example: a made-up mod `ConsoleTalk.esm` with one WAV for a made-up voice type:
+
+```jsonc
+{
+  "plugin": "ConsoleTalk.esm", "version": "0.1.0",
+  "builder": { "project": "Builder", "args": ["{data}", "{dist}"] },
+  "xbox": true,
+  "voice": { "source": "Voice" }      // Voice\npcmconsolevoice\00000800_1.wav
+}
+```
+
+```
+> sf-mod-build voice
+...
+console  1 voice file(s) for Xbox and PlayStation: 1 to make, 0 unchanged
+wwise    converting 1 WAV(s) for XboxCreation and PS5Creation with C:\Audiokinetic\Wwise2021.1.14.8108\Authoring\x64\Release\bin\WwiseConsole.exe
+RESULT: OK, 1 voice line(s) in ... (1 made, 0 unchanged; 1 with a lip file); 1 console copies each in ...
+> sf-mod-build validate
+...
+    xbox:     yes, "ConsoleTalk - Main_xbox.ba2", "ConsoleTalk - Main_ps.ba2" ... in C:\Mods\ConsoleTalk\creations-out; console voice: yes (1 file(s) in C:\Mods\ConsoleTalk\.build\voice\data-xbox)
+```
+
+Nobody has tested the console files on a console yet: the layout and the file formats match a hand-made Creations set.
+
 ### Lines another plugin owns: reuse and replace (0.7.0)
 
 Two more routes give voice files to lines whose recording your WAVs don't cover. English voices only: archives of other
@@ -758,13 +808,80 @@ voice section needs them.
 
 Limits of this version:
 
-- PC only: the voice section can't be used with `"xbox": true` (`validate` reports it as a PROBLEM), because a PC
-  `.wem` plays silent on Xbox and PlayStation 5.
+- With `"xbox": true` the voice section also makes the console copies (see [Console voice](#console-voice-with-xbox-true));
+  the `archives` list and parts with scripts are still refused with `"xbox": true`.
 - Only the main plugin's lines are made, not those of `parts`.
 - A quote in a line's text reaches LipGenerator as an apostrophe. The lip timing doesn't depend on it.
 - LipGenerator reads the line's text as the plugin has it, which is the subtitle. When the subtitle has digits and the
   voice says words ("18,000 credits", spoken as "eighteen thousand credits"), the lip file is made from the digits
   and comes out different from one made from the spoken words. For the closest lip match, write such lines in words.
+
+## Check scripts, change a zip's text, write the Creations description
+
+### Check that the scripts compile: `compile --check-only`
+
+`sf-mod-build compile --check-only --out <folder>` runs the Creation Kit's compiler on every script of the mod (and of
+its parts) with the same command line as a build, never with `-release`, and writes the `.pex` files into
+`<folder>\Scripts` (and `<folder>\parts\<part>\Scripts`) instead of the stage. The stage and dist are never touched,
+so it is safe to run beside a build. `<folder>` is never emptied: only each `.pex` about to be made is deleted
+first, so an old file can't pass for a new one. It may be inside the mod (`.check`, say), but not the stage, dist,
+creations-out, `voice.out`, a script source folder, the builder's folder or a game folder, and not the mod folder
+itself or a drive root. `--check-only` and `--out` go together: one without the other is refused (exit 2). It stops at
+the first script that fails, as a build does (exit 1, with the compiler's own message). Example, a made-up mod
+`CheckMe` with one script:
+
+```
+> sf-mod-build compile --check-only --out .check
+compiled CHK\CheckMeScript.psc
+RESULT: OK, 1 script(s) compile (check only: the .pex files are in C:\Mods\CheckMe\.check; the stage and dist weren't touched)
+```
+
+### Change a zip's text without a rebuild: `repack`
+
+After a zip has passed its tests, a typo in the README means a rebuild and a new test. `repack` writes a copy of the zip
+with only text entries replaced:
+
+```
+> sf-mod-build repack CheckMe-0.1.0.zip --set README-CheckMe.md=README.md --out CheckMe-0.1.0-r2.zip
+replaced README-CheckMe.md
+RESULT: OK, 1 text entry replaced, 3 entries byte-identical (C:\Mods\CheckMe\CheckMe-0.1.0-r2.zip)
+```
+
+Only an entry the zip already has can be replaced (the name is matched without regard to letter case and keeps the
+zip's spelling), and only a `.md` or `.txt` one, with a file that has no NUL byte and decodes as UTF-8; a plugin, an
+archive or any other entry is refused (exit 2). A replaced entry keeps the old entry's time, so the same zip and the
+same text give the same bytes. The new zip is read back and every entry is compared by SHA-256 with the input's
+(the unpacked bytes), and `<new zip>.files.sha256` is written as `zip` writes it. If the proof fails, nothing is left
+at `--out` (exit 1). `--out` must end in `.zip` and may not be the input, a folder or a link. An input zip with an
+unsafe name (empty, a backslash, a leading `/`, a colon, a control character or a `..` part), a link, or two names that
+differ only in letter case is refused. `verify` of the new zip against the old one lists the replaced entries as
+`DIFFERS` and every other file as `ok`, by design.
+
+### The Creations description: `description`
+
+The Creation Kit's Description box takes plain text of at most 10,000 characters. `sf-mod-build description` writes it
+from the mod's FEATURES Markdown: headings become ALL CAPS lines, bullets start with `- `, a link becomes `text
+(address)`, the Markdown marks go, and HTML comments, rules and table separator rows go; code blocks stay as they are.
+The `# ` title, the `Key: value` lines under it and `## Short description` are page fields: they are listed, not put in
+the text. `## Full description` (or `## Description`) gives its text with no heading. The `creations` section of
+`sfmod.json` names the file (`features`; else `FEATURES-<name>.md`, else `FEATURES.md` beside `sfmod.json`; or give
+`--features`), the `##` or `###` headings to leave out with everything under them (`drop`, whole heading, letter case
+aside) and sentences to leave out (`dropSentences`; each must be a whole sentence that is in the text exactly once). A
+drop that matches nothing is exit 2, listed, so a changed FEATURES file can't quietly keep the text in. The count is
+the CRLF text without its closing line break, with a line break counted as two and a character above U+FFFF as one.
+Over 10,000 is `RESULT: TOO LONG` with exit 1 and nothing written. Written text is UTF-8 without a BOM, with CRLF line
+ends; without `--out` it goes to stdout and the page fields to stderr. Example, a made-up mod:
+
+```
+> sf-mod-build description --out creations-description.txt
+from: C:\Mods\CheckMe\FEATURES-CheckMe.md
+title: Check Me
+version: 0.1.0
+short description (46 characters): A made-up mod that checks its own scripts.
+not in the description: Category: Utilities
+left out: Building from source
+wrote C:\Mods\CheckMe\creations-description.txt (752 characters of 10,000, a line break counted as two; CRLF line ends)
+```
 
 ## Known limits
 
@@ -782,6 +899,13 @@ Limits of this version:
 - Without git, a zip's entry times come from the newest file going in, so rebuilding dist changes the zip's bytes. Give `--source-date` or `SOURCE_DATE_EPOCH` for the same bytes without git.
 - `--log` refuses a colon in the file name on Linux and macOS too, where it would be a plain file.
 - `voice.reuse` skips another language's voice archives by the game's naming (`<plugin> - Voices_de.ba2`, `Voices_fr_ps`); an archive that puts the language code elsewhere in its name is read as English.
+- `compile --check-only` stops at the first script that fails and takes no lock of its own, so a build and a check at the same time are the caller's to keep apart.
+- `repack` recompresses the entries it copies (stored stays stored, the rest is deflated as `zip` does); a zip made by `zip` on the same .NET gets the same bytes, but one made by another tool may not. The proof is on the unpacked bytes.
+- `description`: a line indented four spaces (code) and a list line continued lazily are read as paragraph text; a blank line inside a list starts a new block. The Creation Kit's own counter has the last word on the length.
+- The loader refuses every invisible format character in `builder` and `steps` commands, so a zero-width joiner or a soft hyphen there (even a harmless one) stops the build; `validate` escapes a backslash in a name as it is, so a real carriage return and the text `\r` print alike.
+- A hard link under `voice.out\data` is not seen (a symbolic link or junction is refused).
+- A voice section whose step makes no files still blocks your own `Main` archive suffix, and a reuse-only section that sets `wwiseProject` or `faces` gets no note that they are unused.
+- A `builder.prebuilt` build checks dist against the game installs found, not against `--game`.
 - If a `voice` run fails after `voice.reuse` copied a recording over a line that used to have a WAV, putting that WAV back can leave the copy in place. Delete `.build\voice` after a failed run that changed which lines have WAVs.
 
 ## Setup checks in doctor
@@ -839,7 +963,12 @@ A real run with a StarfieldCustom.ini that turns on only `bEnableLogging` (folde
 - **The game folder is never written**: sf-mod-build refuses a dist or
   creations-out folder inside the game's folder (every Starfield install it finds, not only the one it builds
   against). `pack` also refuses a dist folder (or, with `"xbox": true`, a creations-out folder) that is a link or junction. The voice step refuses a link or junction on `voice.out`, on its data folder or anywhere inside it, and a `voice.out` inside the game's folder (`RESULT: CANNOT MAKE VOICE`, exit 2). `pack` never packs an assets folder
-  that is in the folder of the game it builds against.
+  that is in the folder of the game it builds against. Since 0.8.0 `pack` also refuses a link anywhere inside
+  `voice.out\data` (and a file link on the voice cache), so a link can't carry a file from outside into an archive.
+- **What `validate` prints is what runs** (0.8.0): the `runs:` and `check:` lines and the checker and step lines show
+  each argument quoted as the build quotes it (so `"two words"` is one argument), and the loader refuses, and names,
+  invisible characters (fillers, variation selectors, unassigned code points) in `builder` and `steps` commands. A
+  `zip.files` name that Windows can't unpack (`< > : " | ? *`, a control character, a space at either end) is a PROBLEM.
 
 ## Linux
 

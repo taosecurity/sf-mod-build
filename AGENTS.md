@@ -1,6 +1,6 @@
 # AGENTS.md: sf-mod-build for AI assistants
 
-Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.7.2. The README has the
+Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.8.0. The README has the
 background; this file has what to run.
 
 ## 1. What it is for
@@ -27,7 +27,7 @@ background; this file has what to run.
    Versions before it was renamed were called sfmodcheck (`sfmodcheck.exe`), and sf-mod-build finds either name.
    Put it on PATH or pass it with `--checker`.
 5. The starter project's builder pins `Taosecurity.Starfield.BuildKit` `[0.6.3]` and `Mutagen.Bethesda.Starfield`
-   `[0.54.4]` from nuget.org (the first build downloads them). sf-mod-build 0.7.2 was tested with BuildKit 0.6.3;
+   `[0.54.4]` from nuget.org (the first build downloads them). sf-mod-build 0.8.0 was tested with BuildKit 0.6.3;
    don't change the pin unless the person asks.
 
 ## 3. Install
@@ -108,7 +108,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   list, `{ "suffix": "Voices", "source": "Voices", "compression": "none" }` (a folder laid out like Data, packed
   uncompressed so the `.wem` files play) or `{ "suffix": "Textures", "file": "Original/MyMod - Textures.ba2" }`
   (copied as it is). pack makes `<Plugin> - <suffix>.ba2` in dist and zip ships it. Not with `"xbox": true`.
-- New voice lines from WAVs (PC only): add `"voice": { "source": "Voice" }` with the WAVs in
+- New voice lines from WAVs (console copies with `"xbox": true`, see the next-but-one item): add `"voice": { "source": "Voice" }` with the WAVs in
   `Voice\<voice type>\<FILENAME>.wav` (or point `source` at Starfield Voice Cloner's output folder), then
   `sf-mod-build build`. The voice step runs `sf-mod-check voice-lines` (0.21.0 or later), the person's own Wwise 2021.1
   (`--wwise <folder>`, else `WWISEROOT`, else `<drive>:\Audiokinetic\Wwise2021.1.*`) and the Creation Kit's LipGenerator and
@@ -117,7 +117,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   Wwise for the person or accept its license for them: they install it with the Audiokinetic Launcher in their own
   window and register the mod as a project there. LipGenerator reads each line's text as the plugin has it (the
   subtitle), so a subtitle with digits where the voice says words gets a looser lip match; suggest words.
-- Voice files for lines another plugin owns (0.7.0, PC only, English voices only). **Reuse**: a new line of the mod
+- Voice files for lines another plugin owns (0.7.0, PC and English voices only; no console copy of a reused line comes from a console archive). **Reuse**: a new line of the mod
   that should sound like an existing recording (same voice type and number) gets `"reuse": [{ "from":
   "Starfield.esm" }]` in the `voice` section; lines with no WAV take that plugin's `.wem` (and its `.ffxanim`, with a
   WARNING when it has none), found in the entry's optional `sources` (folders or `.ba2` files), then `--masters-dir`,
@@ -138,6 +138,29 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 - One step at a time: `sf-mod-build compile`, `sf-mod-build plugin`, `sf-mod-build pack`, `sf-mod-build zip`,
   `sf-mod-build check` (each needs the steps before it to have run).
 - Troubleshoot: add `--verbose`, or `--log sf-mod-build-log.txt`, to any command.
+- Console voice (0.8.0): with `"xbox": true` and a `voice` section, `sf-mod-build build` (or `voice`) also makes the
+  Xbox and PS5 copies of every voice `.wem` (WEM Opus, with the person's own Wwise, one run for both) in
+  `<voice.out>\data-xbox` and `data-ps`, and pack puts them in `Main_xbox` and `Main_ps` (and a `Textures_ps` copy).
+  A `.wem` with no WAV (from `voice.reuse`, or in `assets.source` under `Sound\Voice\`) is decoded first with the
+  person's own vgmstream (`--vgmstream <folder or exe>`, else `vgmstream-cli` on PATH; `doctor` lists it; never install
+  it for them). A sound-effect `.wem` outside `Sound\Voice\` with `"xbox"` is an Error now. Example: made-up mod with
+  `"xbox": true, "voice": { "source": "Voice" }`, then `sf-mod-build voice` and `sf-mod-build validate`: validate's `xbox:`
+  line names the console archives and "console voice: yes (N file(s) in ...data-xbox)".
+- Check that scripts compile without touching stage or dist: `sf-mod-build compile --check-only --out .check` (both
+  options together or exit 2; `--out` is never emptied and may not be stage, dist, creations-out, `voice.out`, a script
+  source, the builder or game folder; it stops at the first failing script; it takes no lock, so it can run beside a
+  build). Example: exit 0 prints `RESULT: OK, 1 script(s) compile (check only: ...)`; a broken script is exit 1 with the compiler's message.
+- Change the text in a zip that already passed its tests: `sf-mod-build repack <zip> --set <name in zip>=<file> --out
+  <new zip>`. Only `.md` and `.txt` entries the zip already has, with UTF-8 text files; anything else is exit 2. The new
+  zip is read back and each entry is compared by SHA-256, and `<new zip>.files.sha256` is written. `verify` of the new zip
+  against the old one lists the replaced entries as DIFFERS by design. Example: `sf-mod-build repack MyMod-0.1.0.zip --set
+  README-MyMod.md=README.md --out MyMod-0.1.0-r2.zip` prints `RESULT: OK, 1 text entry replaced, 3 entries byte-identical`.
+- Write the Creations description: `sf-mod-build description [--features FEATURES.md] [--out file]` makes the plain text for
+  the Creation Kit's Description box from the FEATURES Markdown (headings in capitals, `- ` bullets, links as `text
+  (address)`), with the `creations` section's `drop` headings and `dropSentences` left out. Over 10,000 characters (a
+  line break counts as two) it prints `RESULT: TOO LONG`, exits 1 and writes nothing: cut text, don't ignore it. A drop that
+  matches nothing is exit 2. Example: `sf-mod-build description --out creations-description.txt` prints the page fields (title,
+  version, short description) and `wrote ... (752 characters of 10,000, ...)`.
 - Help: `sf-mod-build --help`, `sf-mod-build <command> --help`, `sf-mod-build --version`.
 
 ## 6. Inputs
@@ -186,6 +209,10 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   `builder.prebuilt`, a part with scripts with `"xbox": true`, and (with `zip.split` on) two zips with one name
   and a `zip.archives` name that starts with no plugin's name.
 - Optional `zip.split` (default `true`): with `parts`, one zip per plugin; `false` keeps one zip for all of them.
+- Optional `creations` (for `description`): `{ "features", "drop", "dropSentences" }`. `features` is the FEATURES Markdown
+  (default `FEATURES-<name>.md`, else `FEATURES.md`); `drop` lists `##` or `###` headings to leave out with their
+  content (whole heading, letter case aside); `dropSentences` lists whole sentences to leave out, each present exactly
+  once. A drop that matches nothing is exit 2.
 - Optional `voice`: `{ "source", "faces", "out", "wwiseProject", "conversion", "reuse", "replace" }`. `source` (required unless the section only reuses) is the WAV
   folder (only read; refused when it is, holds or is inside dist, stage, `creationsOut`, `voice.out`, `assets.source`,
   `assets.xboxTextures` or an `archives` source, and it must
@@ -193,7 +220,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   type's sex from voice-lines; unknown sex gets no lip files and a WARNING); `out` (default `.build/voice`) must be
   inside the mod's folder and apart from dist, stage, creations-out and every packed folder; `wwiseProject` is the
   person's own `.wproj` (default: a copy of the Creation Kit's `Tools\wwise\Starfield` in `<out>\wwise`);
-  `conversion` defaults to `"Voice Conversion"`. Refused with `"xbox": true`.
+  `conversion` defaults to `"Voice Conversion"`. With `"xbox": true` it also makes the console copies (see section 5).
 - The game folder (found by itself, or `--game`).
 - For `doctor`'s setup checks only: `StarfieldCustom.ini` in `Documents\My Games\Starfield` (or `--my-games`),
   `CreationKitCustom.ini` in the game folder, and `Data\Scripts\Source` (read, never written).
@@ -219,8 +246,9 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   `<Part>` is the part plugin's name without the extension. zip stops with exit 2 when one is missing.
 - With an `archives` list: `<dist>\<Plugin> - <suffix>.ba2` for each entry (packed from its `source`, or copied from
   its `file`). zip ships them, and stops with exit 2, naming the archive, when one isn't in dist.
-- With `"xbox": true`: `creations-out\` with dist's files plus `<Plugin> - Main_xbox.ba2` (and
-  `<Plugin> - Textures_xbox.ba2` when there are textures).
+- With `"xbox": true`: `creations-out\` with dist's files plus `<Plugin> - Main_xbox.ba2` and `<Plugin> - Main_ps.ba2` (with
+  voice, these hold the console voice files; without, they are copies of the PC Main) and, when there are textures,
+  `<Plugin> - Textures_xbox.ba2` and `<Plugin> - Textures_ps.ba2`.
 - The zip, `<name>-<version>.zip` by default, in the sfmod.json folder (or `zip.folder`); its sha256 is printed.
   With `parts` (and `zip.split` not `false`) there is one zip per plugin: the main zip holds the main plugin, its
   archives and every other file (README, LICENSE, the other top-level files in dist); each part's zip,
@@ -270,6 +298,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   when `zip.folder` is creations-out, and the `zip.folder` when it is inside either folder always stay. Anything else
   there (a user's file or folder, a backup plugin such as `MyMod-backup.esm`) stops the step with exit 2, naming
   each entry, before anything is deleted. Ask the person to move it out; don't delete it for them.
+- A link inside `voice.out\data` or on the voice cache is refused (never removed); `validate` quotes arguments on its `runs:` and
+  `check:` lines as the build does, and the loader refuses invisible characters in `builder` and `steps` commands.
 - Never uploads anything, never changes the game's files, never edits the person's load order or mod manager.
 - Never packs an assets folder that is in the game's folder or holds it, the mod's own folder, dist, stage,
   creations-out, the builder or a script source folder; validate refuses those.
@@ -277,7 +307,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 - Doesn't convert art: `.tif`, `.fbx` and `.wav` in `assets.source` are packed as they are (with a warning). Textures must already be
   `.dds` and sounds `.wem`; the Creation Kit's own tools make those. The one exception is new voice lines: the
   voice step converts the WAVs in `voice.source` with the person's own Wwise (never shipped or installed by
-  sf-mod-build). A PC `.wem` is silent on Xbox and PlayStation 5.
+  sf-mod-build). A PC `.wem` is silent on Xbox and PlayStation 5, so with `"xbox": true` the voice step makes console copies (section 5).
 - Ships no game files; uses the Creation Kit's own tools from the person's game folder.
 - `compile` and `pack` need Windows (the Creation Kit's tools are Windows programs). A `pack` with only ready
   archives to copy (`archives` entries with `file`, and no scripts or loose files) needs neither Archive2 nor the game.
@@ -290,6 +320,9 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   0.3.0); they can't be used with `"xbox": true`. Otherwise put their files in the assets folder, so pack builds
   them into the mod's own archives, or use the `archives` list (since 0.4.0) for a folder pack should pack as its
   own archive or a ready archive to copy; that can't be used with `"xbox": true` either.
+- Known limits (0.8.0): `repack` recompresses copied entries (another tool's zip may get other compressed bytes); `description` reads
+  4-space code and lazy list lines as paragraphs; hard links under `voice.out\data` aren't seen; `compile --check-only` stops at the
+  first failing script.
 - With `"xbox": true`, pack fills creations-out before `steps.afterPack` runs, so a file an afterPack command
   adds to dist or changes there reaches the zip but not creations-out. A command whose output must ship on both
   goes in `steps.afterPlugin`. A file an afterPack command writes into creations-out itself stops the next pack
