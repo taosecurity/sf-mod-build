@@ -1,5 +1,28 @@
 # sf-mod-build: audits
 
+## Release review of 0.8.0 (2026-12-10)
+
+- Two reviews ran on the changes from v0.7.2 to the release: a code review at high effort and a security review, both on Opus. They ran after a bug hunt that did a full voice build of a made-up mod with the real Wwise and LipGenerator, for both the PC and the consoles.
+- The code review took five rounds (1, 1, 2, 1 and 0 blocking).
+  - Round 1 found one blocking problem. When no PC line was made, the console voice step emptied `voice.out\work\console` without first emptying `work`. A link or junction on `work` could therefore lead that delete outside the mod's folder. The voice step now refuses a link on `voice.out\work`.
+  - Round 2 found one. In `description`, a link written as "text at address" kept a period or comma right after the address, so clicking it opened a broken address.
+  - Round 3 found two, both in `description`. Without `--out`, the text went to the console in its code page, so dashes, curly quotes and accented letters came out wrong; it is now UTF-8. A `dropSentences` entry that was only part of a sentence cut the sentence in two and still exited 0; it must now be a whole sentence.
+  - Round 4 found one. A whole list item couldn't be left out, and leaving out a list's first item joined the list to the paragraph above. A whole line now goes with its indent and one line break.
+  - Round 5 (v0.7.2..a107af6) found nothing blocking.
+- The security review took one round (v0.7.2..a107af6) and found nothing. It checked these and found each safe:
+  - `repack` copies entries stream to stream, never unpacking anything to disk, and refuses unsafe entry names and links.
+  - Every console voice path is built from the checked voice-line list or the mod's own assets.
+  - Every folder the voice step and pack delete or read is checked for links.
+  - Process arguments are quoted, and the Wwise source list is XML-escaped.
+  - The git call runs with `core.fsmonitor` empty and `protocol.allow=never`.
+- What 0.8.0 adds:
+  - Console voice with `"xbox": true` (WEM Opus copies for Xbox and PlayStation 5, packed into `Main_xbox` and `Main_ps`, plus `Textures_ps`).
+  - `compile --check-only --out`.
+  - `repack` for the text files of a passed zip.
+  - `description` for the Creations Description box.
+  - Ride-along fixes for hidden characters, the git call and output folders.
+- The reviews also noted small items that wait for a later release, kept as Known limits. Examples: `compile --check-only --out` may point into a packed source folder, and a lone `pack` doesn't check that the console copies match the current PC `.wem`. None of them was judged to break normal use or security.
+
 ## Release review of 0.7.2 (2026-12-04)
 
 - Two reviews ran on the changes from v0.7.1 to the release: a code review at high effort and a security review, both on Opus, after a bug hunt on the new build. The bug hunt found nothing blocking. A full voice run needs Wwise and couldn't be done, so only the voice step's new refusal was checked there.
