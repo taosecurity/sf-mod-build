@@ -1,5 +1,12 @@
 # sf-mod-build: audits
 
+## Release review of 0.8.1 (2026-12-10)
+
+- Two reviews ran on the changes from v0.8.0 (origin/main 3a7d2d5) to the release: a code review at high effort and a security review, both on Opus.
+- The code review took four rounds. Round 1 found that the whole release job held the permission to ask GitHub for a nuget.org token (`id-token: write`), so every build step could have used it. The nuget push is now its own job, the only one with that permission. It also found that the API key was written into the script text, so it now goes through an environment variable. Round 3 found that the new job still ran an action pinned only by tag next to the token, and that step was removed. Round 4 found nothing blocking: two notes remain (on Linux, two folders that differ only in letter case, and a warning that names a folder in fixed letter case).
+- The security review took four rounds and found nothing at high confidence each time. Its optional hardening note (the key through `env`) was done.
+- Each finding was a flaw in the release job's new nuget push, which only runs once nuget.org Trusted Publishing is set up. The tool's own code had no blocking finding.
+
 ## Release review of 0.8.0 (2026-12-10)
 
 - Two reviews ran on the changes from v0.7.2 to the release: a code review at high effort and a security review, both on Opus. They ran after a bug hunt that did a full voice build of a made-up mod with the real Wwise and LipGenerator, for both the PC and the consoles.
