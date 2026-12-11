@@ -4,7 +4,7 @@
 
 ### What's new
 
-- **The release job can push the tool package to nuget.org.** After the GitHub release is made, the job logs in to nuget.org with Trusted Publishing and pushes the same `sf-mod-build.<version>.nupkg` that the release holds. It runs only when the repository has a `NUGET_USER` variable, so a repository without it still releases as before.
+- **The release job can push the tool package to nuget.org.** After the GitHub release is made, a separate job (the only one allowed to get a Trusted Publishing token) logs in to nuget.org and pushes the same `sf-mod-build.<version>.nupkg` that the release holds. It runs only when the repository has a `NUGET_USER` variable, so a repository without it still releases as before.
 
 ### Fixes
 

@@ -5,8 +5,8 @@
 #   sf-mod-build-template-<version>.zip          the dotnet new sfmod template (dotnet new install <unzipped folder>)
 #   SHA256SUMS                                   sha256 of the three files above
 #   <file>.sha256                                one per file above: "<sha256>  <file>" and an LF
-# After the GitHub release, the package goes to nuget.org through Trusted Publishing, when the NUGET_USER repository
-# variable is set (without it those steps are skipped).
+# After the GitHub release, a separate job pushes the release's package to nuget.org through Trusted Publishing, when
+# the NUGET_USER repository variable is set (without it that job is skipped).
 name: release
 
 on:
@@ -37,8 +37,7 @@ jobs:
     needs: test
     runs-on: windows-latest
     permissions:
-      contents: write   # the GitHub release
-      id-token: write   # nuget.org Trusted Publishing
+      contents: write
     defaults:
       run:
         shell: pwsh
@@ -125,19 +124,6 @@ jobs:
               gh release upload $tag $sums
               if ($LASTEXITCODE -ne 0) { throw "gh release upload (checksums) failed" }
             }
-            else {
-              # every file is already published: push the published package to nuget.org, not this run's rebuild,
-              # so nuget.org and GitHub hold the same bytes
-              Remove-Item -Recurse -Force published -ErrorAction SilentlyContinue
-              New-Item -ItemType Directory published | Out-Null
-              gh release download $tag -D published -p '*.nupkg' -p '*.nupkg.sha256'
-              if ($LASTEXITCODE -ne 0) { throw "gh release download failed" }
-              $pub = Get-ChildItem published -Filter *.nupkg
-              $want = (Get-Content (Join-Path published ($pub.Name + '.sha256'))).Split(' ')[0]
-              if ((Get-FileHash $pub.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $want) { throw "the published package doesn't match its .sha256" }
-              Remove-Item out/*.nupkg
-              Copy-Item $pub.FullName out/
-            }
             gh release edit $tag --title $title --notes-file release-notes.md --draft=false
             if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
           } elseif ($out -match 'release not found') {
@@ -146,16 +132,34 @@ jobs:
           } else {
             throw "gh release view failed: $out"
           }
-      # nuget.org Trusted Publishing needs a one-time setup on nuget.org and the NUGET_USER repository variable
-      # (the nuget.org user name). Without the variable these two steps are skipped, and the release stands.
+
+  nuget:
+    # Its own job, so only this job can ask GitHub for the token that nuget.org's Trusted Publishing trades for a push key.
+    # It needs a one-time setup on nuget.org and the NUGET_USER repository variable (the nuget.org user name); without
+    # the variable the job is skipped and the release stands. It pushes the package the GitHub release holds, not a
+    # rebuild, so nuget.org and GitHub hold the same bytes, and a rerun after a failed push finishes the job.
+    if: startsWith(github.ref, 'refs/tags/v') && vars.NUGET_USER != ''
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # nuget.org Trusted Publishing
+    steps:
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "9.0.x"
+      - name: Download the published package and check it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -D published -p '*.nupkg' -p '*.nupkg.sha256'
+          (cd published && sha256sum -c ./*.sha256)
       - name: Log in to nuget.org (Trusted Publishing)
-        if: vars.NUGET_USER != ''
         id: nuget
         uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841   # v1, pinned to a commit (2026-11-16 security review)
         with:
           user: ${{ vars.NUGET_USER }}
       - name: Push to nuget.org
-        if: vars.NUGET_USER != ''
         env:
           NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
-        run: dotnet nuget push "out/*.nupkg" --api-key "$env:NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+        run: dotnet nuget push "published/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
