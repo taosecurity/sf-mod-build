@@ -145,9 +145,7 @@ jobs:
       contents: read
       id-token: write   # nuget.org Trusted Publishing
     steps:
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: "9.0.x"
+      # no setup-dotnet here: the runner's own .NET SDK pushes the package, and no unpinned action runs beside the token
       - name: Download the published package and check it
         env:
           GH_TOKEN: ${{ github.token }}
