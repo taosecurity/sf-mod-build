@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.8.1 (2026-12-10)
+
+### What's new
+
+- **The release job can push the tool package to nuget.org.** After the GitHub release is made, the job logs in to nuget.org with Trusted Publishing and pushes the same `sf-mod-build.<version>.nupkg` that the release holds. It runs only when the repository has a `NUGET_USER` variable, so a repository without it still releases as before.
+
+### Fixes
+
+- `voice` finds a Voice Cloner output folder (`Sound\Voice\<plugin>`, `Voice\<plugin>` or `<plugin>`) in other letter case on Linux and macOS, as it already did for a replaced master's folder.
+- Tests: the test helper `TempDir` now clears read-only marks, retries for about 5 seconds and fails the test when a `sfmb-test-*` folder still can't be deleted (it used to ignore the error and leave empty folders in Temp).
+
+### Example
+
+Console voice set made with 0.8.1 and checked with sf-mod-check 0.31.1 for Creations (the `creations-audio` WARNING that sf-mod-check 0.30.0 gave on the Opus console archives is gone):
+
+    sf-mod-check release creations-out --profile creations
+    sf-mod-check 0.31.1 release (creations profile): creations-out (5 files, 1 plugin, 3 archives)
+    NOTE     [creations-xbox] creations-out: PlayStation archive present: ConsoleTalk - Main_ps.ba2.
+    NOTE     [creations-xbox] creations-out: Xbox archive present: ConsoleTalk - Main_xbox.ba2.
+    RESULT: OK (0 problems, 0 to review, 0 warnings)
+
 ## 0.8.0 (2026-12-10)
 
 ### What's new

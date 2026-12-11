@@ -414,6 +414,15 @@ public partial class VoiceTests
     }
 
     [Fact]
+    public void VoiceClonersFolderInOtherLetterCaseIsFound()
+    {
+        using var t = new TempDir();
+        var deep = t.Dir(Path.Combine("output", "sound", "voice", "mymod.esm"));
+        // on Linux the folders are matched ignoring letter case; Windows already does
+        Assert.Equal(deep, Voice.WavRoot(Path.Combine(t.Path, "output"), "MyMod.esm"), ignoreCase: true);
+    }
+
+    [Fact]
     public void VoiceClonersWholeOutputFolderWorksAsTheSource()
     {
         using var t = new TempDir();

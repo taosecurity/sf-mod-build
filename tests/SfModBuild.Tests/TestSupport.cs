@@ -93,7 +93,32 @@ internal sealed class TempDir : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(Path, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        // Clear read-only marks (without following links), then delete, retrying for about 5 seconds because a
+        // program that just exited can hold a file for a moment. A folder that still stays fails the test.
+        Exception? last = null;
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            try
+            {
+                if (!Directory.Exists(Path)) return;
+                ClearReadOnly(Path);
+                Directory.Delete(Path, recursive: true);
+                return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { last = e; }
+            Thread.Sleep(100);
+        }
+        throw new IOException($"TempDir could not delete {Path}: {last?.Message}", last);
+    }
+
+    private static void ClearReadOnly(string dir)
+    {
+        foreach (var entry in new DirectoryInfo(dir).EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0 }))
+        {
+            if (entry.Attributes.HasFlag(FileAttributes.ReadOnly) && !entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                entry.Attributes &= ~FileAttributes.ReadOnly;
+            if (entry is DirectoryInfo sub && !entry.Attributes.HasFlag(FileAttributes.ReparsePoint)) ClearReadOnly(sub.FullName);
+        }
     }
 }
 

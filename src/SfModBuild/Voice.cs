@@ -854,8 +854,8 @@ internal static class Voice
     /// whole output folder is given, else source itself.</summary>
     public static string WavRoot(string source, string plugin)
     {
-        foreach (var candidate in new[] { Path.Combine(source, "Sound", "Voice", plugin), Path.Combine(source, "Voice", plugin), Path.Combine(source, plugin) })
-            if (Directory.Exists(candidate)) return candidate;
+        foreach (var parts in new[] { new[] { "Sound", "Voice", plugin }, new[] { "Voice", plugin }, new[] { plugin } })
+            if (FindCi(source, parts, folder: true) is { } found) return found;
         return source;
     }
 

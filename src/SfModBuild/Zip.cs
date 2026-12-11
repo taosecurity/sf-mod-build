@@ -262,7 +262,7 @@ internal static class Zip
         if (entries == null) return null;
         var main = new Job(Path.GetFullPath(project.ZipPath), entries);
         if (!Splits(project) && project.ZipSplit == false) return new List<Job> { main };
-        // a plugin in dist that the project doesn't name would ship silently, so it stops the zip (with or without parts)
+        // unless zip.split is false (documented), a plugin in dist that the project doesn't name would ship silently, so it stops the zip
         var named = new[] { project.Plugin }.Concat(project.Parts.Select(x => x.Plugin)).ToList();
         foreach (var (source, inZip) in entries)
             if (IsDistFile(project, source) && IsPluginFile(inZip) && !named.Contains(inZip, StringComparer.OrdinalIgnoreCase))

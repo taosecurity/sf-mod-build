@@ -5,6 +5,8 @@
 #   sf-mod-build-template-<version>.zip          the dotnet new sfmod template (dotnet new install <unzipped folder>)
 #   SHA256SUMS                                   sha256 of the three files above
 #   <file>.sha256                                one per file above: "<sha256>  <file>" and an LF
+# After the GitHub release, the package goes to nuget.org through Trusted Publishing, when the NUGET_USER repository
+# variable is set (without it those steps are skipped).
 name: release
 
 on:
@@ -35,7 +37,8 @@ jobs:
     needs: test
     runs-on: windows-latest
     permissions:
-      contents: write
+      contents: write   # the GitHub release
+      id-token: write   # nuget.org Trusted Publishing
     defaults:
       run:
         shell: pwsh
@@ -122,6 +125,19 @@ jobs:
               gh release upload $tag $sums
               if ($LASTEXITCODE -ne 0) { throw "gh release upload (checksums) failed" }
             }
+            else {
+              # every file is already published: push the published package to nuget.org, not this run's rebuild,
+              # so nuget.org and GitHub hold the same bytes
+              Remove-Item -Recurse -Force published -ErrorAction SilentlyContinue
+              New-Item -ItemType Directory published | Out-Null
+              gh release download $tag -D published -p '*.nupkg' -p '*.nupkg.sha256'
+              if ($LASTEXITCODE -ne 0) { throw "gh release download failed" }
+              $pub = Get-ChildItem published -Filter *.nupkg
+              $want = (Get-Content (Join-Path published ($pub.Name + '.sha256'))).Split(' ')[0]
+              if ((Get-FileHash $pub.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $want) { throw "the published package doesn't match its .sha256" }
+              Remove-Item out/*.nupkg
+              Copy-Item $pub.FullName out/
+            }
             gh release edit $tag --title $title --notes-file release-notes.md --draft=false
             if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
           } elseif ($out -match 'release not found') {
@@ -130,3 +146,14 @@ jobs:
           } else {
             throw "gh release view failed: $out"
           }
+      # nuget.org Trusted Publishing needs a one-time setup on nuget.org and the NUGET_USER repository variable
+      # (the nuget.org user name). Without the variable these two steps are skipped, and the release stands.
+      - name: Log in to nuget.org (Trusted Publishing)
+        if: vars.NUGET_USER != ''
+        id: nuget
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841   # v1, pinned to a commit (2026-11-16 security review)
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Push to nuget.org
+        if: vars.NUGET_USER != ''
+        run: dotnet nuget push "out/*.nupkg" --api-key "${{ steps.nuget.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
