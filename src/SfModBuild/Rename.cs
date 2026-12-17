@@ -41,7 +41,7 @@ internal static class Rename
         "  named OLD isn't moved: change the ones that point into the script folder by hand\n" +
         "  a text file that holds old names but is UTF-16 or isn't UTF-8 stops it with a PROBLEM: save it as UTF-8\n" +
         "  kept: every name the project's bej-exceptions.txt lists (or --exceptions <file>; \"Name*\" is a prefix) and each --keep,\n" +
-        "  in any letter case; a bej-exceptions.txt in a subfolder stops it with a PROBLEM: rename that folder on its own\n" +
+        "  in any letter case; a subfolder with its own bej-exceptions.txt is left alone with a WARNING: rename it on its own\n" +
         "  the prefix alone (a name put together in code, \"MyMod_\" + x) is renamed too and listed with its line: check\n" +
         "  each one by hand\n" +
         "  without --write nothing is written: it lists what would change. Markdown (.md) and built files (.esm, .esp, .esl,\n" +
@@ -218,6 +218,15 @@ internal static class Rename
     internal static Plan MakePlan(string root, string? from, string? to, string? nsOld, string? nsNew, IReadOnlyList<string> keep, string? exceptionsPath)
     {
         var plan = new Plan(root, new(), new(), new(), new(), new(), new(), new(StringComparer.Ordinal), new(StringComparer.Ordinal), new(), new());
+        // a subfolder with its own bej-exceptions.txt is a sub-project (an add-on) with other inherited names: its own run
+        // renames it with its own list, so this run leaves it alone
+        var subProjects = new List<string>();
+        var folders = Folders(root, exceptionsPath, subProjects).ToList();
+        foreach (var sub in subProjects)
+        {
+            var relSub = Common.OneLine(Path.GetRelativePath(root, sub));
+            plan.Warnings.Add($"{relSub} has its own {ExceptionsFile}, so this run leaves it alone; run rename in {relSub} on its own");
+        }
         var strict = new UTF8Encoding(false, true);
         var nameRx = from == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(from) + "[A-Za-z0-9_]*", RegexOptions.CultureInvariant);
         var caseRx = from == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(from) + "[A-Za-z0-9_]*", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
@@ -234,19 +243,12 @@ internal static class Rename
         // a plugin's name (MyMod_Patch of MyMod_Patch.esm) isn't a record name: players' load orders name the file, and
         // its archives ("MyMod_Patch - Main.ba2") and a builder's ModKey use it too, so it stays wherever it stands
         var plugins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in Files(root))
+        foreach (var file in Files(root, folders))
         {
             var rel = Path.GetRelativePath(root, file);
             var ext = Path.GetExtension(file);
             if (string.Equals(Path.GetFullPath(file), exceptionsPath, StringComparison.OrdinalIgnoreCase)) continue;
-            if (Path.GetFileName(file).Equals(ExceptionsFile, StringComparison.OrdinalIgnoreCase))
-            {
-                // a sub-project's own list (an add-on folder) applies to its files, which this run would rename with another list
-                var dir = Path.GetDirectoryName(Path.GetFullPath(file))!;
-                if (!string.Equals(dir, Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase))
-                    plan.Problems.Add($"{Common.OneLine(rel)} lists another project's inherited names, which this run doesn't use; run rename in {Common.OneLine(Path.GetRelativePath(root, dir))} on its own (or give that list with --exceptions)");
-                continue;
-            }
+            if (Path.GetFileName(file).Equals(ExceptionsFile, StringComparison.OrdinalIgnoreCase)) continue;
             // this run's own --log file (open for writing, and it names the new names)
             if (Log.FilePath is { } logPath && string.Equals(Path.GetFullPath(file), logPath, StringComparison.OrdinalIgnoreCase)) continue;
             long size;
@@ -313,6 +315,9 @@ internal static class Rename
         {
             int names = 0, refs = 0, lockKept = 0;
             var result = text;
+            var isProject = string.Equals(Path.GetFullPath(path), projectFile, StringComparison.OrdinalIgnoreCase);
+            // sfmod.json's "namespaces" lists, whose whole-string entries the namespace step renames
+            var nsLists = isProject && nsOld != null ? NamespacesList.Matches(text) : null;
             if (nameRx != null)
             {
                 result = nameRx.Replace(result, m =>
@@ -320,8 +325,9 @@ internal static class Rename
                     var name = m.Value;
                     if (AlreadyNew(name)) return name;
                     // --from the namespace word itself (--from MyMod --namespace MyMod=...): its namespace places
-                    // (MyMod:Script, MyMod/ in a path) are --namespace's
+                    // (MyMod:Script, MyMod/ in a path, "MyMod" in sfmod.json's namespaces lists) are --namespace's
                     if (name == nsOld && nsRx!.Match(text, m.Index) is { Success: true } ns && ns.Index == m.Index) return name;
+                    if (name == nsOld && nsLists != null && nsLists.Any(l => m.Index >= l.Index && m.Index < l.Index + l.Length)) return name;
                     var kept = Kept(name, keep);
                     var end = m.Index + m.Length;
                     var line = 1 + text.AsSpan(0, m.Index).Count('\n');
@@ -357,7 +363,6 @@ internal static class Rename
                 // OLD:Script names a script and is renamed everywhere. A path (OLD/, OLD\, OLD at the end of one) is
                 // renamed only in sfmod.json: anywhere else it may point into an asset folder named OLD that doesn't
                 // move, or go on into another name ("dist/OLD - Main.ba2"), so each one is listed and left
-                var isProject = string.Equals(Path.GetFullPath(path), projectFile, StringComparison.OrdinalIgnoreCase);
                 var before = result;
                 result = nsRx.Replace(before, m =>
                 {
@@ -411,8 +416,8 @@ internal static class Rename
             // any other file or folder named with a renamed name (a builder's .csproj, an asset folder) would keep its
             // name while the files that name it change, so it stops the rename (built files are made again)
             // (a script folder --namespace moves is left out: --from MyMod with --namespace MyMod=...)
-            var onDisk = Folders(root).Where(d => !IsNamespaceFolder(d, nsOld)).Select(d => (d, Path.GetFileName(d)))
-                .Concat(Files(root).Where(f => !BuiltExtensions.Contains(Path.GetExtension(f)) && !Path.GetExtension(f).Equals(".psc", StringComparison.OrdinalIgnoreCase))
+            var onDisk = folders.Where(d => !IsNamespaceFolder(d, nsOld)).Select(d => (d, Path.GetFileName(d)))
+                .Concat(Files(root, folders).Where(f => !BuiltExtensions.Contains(Path.GetExtension(f)) && !Path.GetExtension(f).Equals(".psc", StringComparison.OrdinalIgnoreCase))
                     .Select(f => (f, Path.GetFileNameWithoutExtension(f))));
             // each name the rename finds in the file name counts (MyMod_Lines of MyMod_Lines.dialogue.tsv), in any case
             var nameInFileRx = new Regex(nameRx!.ToString(), nameRx.Options | RegexOptions.IgnoreCase);
@@ -426,7 +431,7 @@ internal static class Rename
 
         if (nsOld != null)
         {
-            foreach (var dir in Folders(root).Where(d => IsNamespaceFolder(d, nsOld)).OrderByDescending(d => d.Length))
+            foreach (var dir in folders.Where(d => IsNamespaceFolder(d, nsOld)).OrderByDescending(d => d.Length))
             {
                 var dest = Path.Combine(Path.GetDirectoryName(dir)!, nsNew!);
                 var relA = Path.GetRelativePath(root, dir);
@@ -477,8 +482,9 @@ internal static class Rename
     static readonly EnumerationOptions Shallow = new() { RecurseSubdirectories = false, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
 
     /// <summary>Every folder under root (root left out) that the rename looks in: no linked folders, none starting with
-    /// "." and none named bin, obj, node_modules or dist.</summary>
-    static IEnumerable<string> Folders(string root)
+    /// "." and none named bin, obj, node_modules or dist. A folder with its own bej-exceptions.txt (other than the list
+    /// this run uses) is a sub-project: it and everything in it is left out and added to subProjects.</summary>
+    static IEnumerable<string> Folders(string root, string? ownList, List<string> subProjects)
     {
         var stack = new Stack<string>();
         stack.Push(root);
@@ -489,14 +495,20 @@ internal static class Rename
             {
                 var name = Path.GetFileName(sub);
                 if (name.StartsWith('.') || SkippedFolders.Contains(name)) continue;
+                if (Directory.EnumerateFiles(sub, "*", Shallow).Any(f => Path.GetFileName(f).Equals(ExceptionsFile, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(Path.GetFullPath(f), ownList, StringComparison.OrdinalIgnoreCase)))
+                {
+                    subProjects.Add(sub);
+                    continue;
+                }
                 yield return sub;
                 stack.Push(sub);
             }
         }
     }
 
-    static IEnumerable<string> Files(string root) =>
-        new[] { root }.Concat(Folders(root))
+    static IEnumerable<string> Files(string root, IEnumerable<string> folders) =>
+        new[] { root }.Concat(folders)
             .SelectMany(d => Directory.EnumerateFiles(d, "*", Shallow))
             .OrderBy(f => f, StringComparer.Ordinal);
 }

@@ -716,24 +716,46 @@ public class RenameTests
         Assert.Contains("matches every name that starts with MyMod_", all);
     }
 
+    /// <summary>Code review round 12 (0.9.0, revises round 11's PROBLEM, which no later run could get past): a subfolder
+    /// with its own bej-exceptions.txt is a sub-project renamed on its own run, so a run in the folder above leaves it
+    /// alone with a WARNING and renames the rest with its own list.</summary>
     [Fact]
-    public void ASubProjectsOwnListStopsTheRename()
+    public void ASubProjectWithItsOwnListIsLeftForItsOwnRun()
     {
         using var t = new TempDir();
-        t.File("Core/Builder/Program.cs", "var own = \"MyMod_Own\";\n");
-        t.File("Addon/Builder/Program.cs", "var q = \"MyMod_Inherited\";\n");
+        t.File("bej-exceptions.txt", "MyMod_RootInherited\n");
+        t.File("Builder/Program.cs", "var a = \"MyMod_RootInherited\";\nvar b = \"MyMod_Own\";\n");
+        t.File("Addon/Builder/Program.cs", "var c = \"MyMod_Inherited\";\nvar d = \"MyMod_AddonOwn\";\n");
         t.File("Addon/bej-exceptions.txt", "MyMod_Inherited\n");
-        Assert.Equal(1, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
-        Assert.Contains("PROBLEM  Addon" + Path.DirectorySeparatorChar + "bej-exceptions.txt", o);
-        Assert.Contains("run rename in", o);
-        Assert.Equal("var q = \"MyMod_Inherited\";\n", Read(t.Path, "Addon/Builder/Program.cs"));
-        Assert.Equal("var own = \"MyMod_Own\";\n", Read(t.Path, "Core/Builder/Program.cs"));
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Contains("WARNING  Addon has its own bej-exceptions.txt", o);
+        Assert.Contains("run rename in Addon on its own", o);
+        Assert.Equal("var a = \"MyMod_RootInherited\";\nvar b = \"BejMM_Own\";\n", Read(t.Path, "Builder/Program.cs"));
+        Assert.Equal("var c = \"MyMod_Inherited\";\nvar d = \"MyMod_AddonOwn\";\n", Read(t.Path, "Addon/Builder/Program.cs"));
         // run in the sub-project, its own list keeps the inherited name
         Assert.Equal(0, RunApp(out var a, "rename", Path.Combine(t.Path, "Addon"), "--from", "MyMod_", "--to", "BejMM_", "--write"));
-        Assert.Equal("var q = \"MyMod_Inherited\";\n", Read(t.Path, "Addon/Builder/Program.cs"));
-        // the list given with --exceptions is the one that counts
+        Assert.Equal("var c = \"MyMod_Inherited\";\nvar d = \"BejMM_AddonOwn\";\n", Read(t.Path, "Addon/Builder/Program.cs"));
+        // the list given with --exceptions is the one that counts, and its folder is renamed with it
+        File.WriteAllText(Path.Combine(t.Path, "Builder", "Program.cs"), "var b = \"MyMod_Own2\";\n");
         Assert.Equal(0, RunApp(out var e, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--exceptions", Path.Combine(t.Path, "Addon", "bej-exceptions.txt"), "--write"));
-        Assert.Equal("var own = \"BejMM_Own\";\n", Read(t.Path, "Core/Builder/Program.cs"));
+        Assert.DoesNotContain("WARNING  Addon has its own", e);
+        Assert.Equal("var b = \"BejMM_Own2\";\n", Read(t.Path, "Builder/Program.cs"));
+    }
+
+    /// <summary>Code review round 12 (0.9.0): with --from the namespace word and a --to that isn't the new namespace
+    /// (--from MyMod --to BejMyMod --namespace MyMod=BejMM), sfmod.json's "namespaces" entry follows the namespace, so it
+    /// names the folder the scripts move to.</summary>
+    [Fact]
+    public void ANamespacesEntryFollowsTheNamespaceWhenFromIsTheSameWord()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\nQuest Property MyModQuest Auto Const\n");
+        t.File("sfmod.json", "{ \"plugin\": \"BejMMMain.esm\", \"scripts\": { \"source\": \"Scripts/Source\", \"namespaces\": [\"MyMod\"] } }\n");
+        t.File("Builder/Program.cs", "var q = Quests.New(mod, \"MyModQuest\");\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod", "--to", "BejMyMod", "--namespace", "MyMod=BejMM", "--write"));
+        Assert.Equal("{ \"plugin\": \"BejMMMain.esm\", \"scripts\": { \"source\": \"Scripts/Source\", \"namespaces\": [\"BejMM\"] } }\n", Read(t.Path, "sfmod.json"));
+        Assert.Equal("ScriptName BejMM:MainScript Extends Quest\nQuest Property BejMyModQuest Auto Const\n", Read(t.Path, "Scripts/Source/BejMM/MainScript.psc"));
+        Assert.Equal("var q = Quests.New(mod, \"BejMyModQuest\");\n", Read(t.Path, "Builder/Program.cs"));
     }
 
     [Fact]
