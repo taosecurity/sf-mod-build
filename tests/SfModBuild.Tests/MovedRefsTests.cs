@@ -168,6 +168,24 @@ public class MovedRefsTests
         }
     }
 
+    /// <summary>validate shows what a build would use, so its check line says whether moved references are compared.</summary>
+    [Theory]
+    [InlineData("true", "moved references compared (a zip named with spike is a spike)")]
+    [InlineData("\"spike\"", "moved references compared (as a spike)")]
+    [InlineData("\"release\"", "moved references compared (as a release)")]
+    [InlineData("false", null)]
+    public void ValidateNamesTheMovedReferenceCompare(string value, string? expected)
+    {
+        var (t, sfmod, _, _) = Setup(Json("0.1.0", movedRefs: value), "MyMod-0.1.0.zip");
+        using (t)
+        {
+            Assert.Equal(ExitCodes.Ok, RunApp(new FakeHostEnv(), out var output, "validate", sfmod));
+            var line = output.Split('\n').Single(l => l.StartsWith("check:", StringComparison.Ordinal));
+            if (expected == null) Assert.DoesNotContain("moved", line);
+            else Assert.Contains(expected, line);
+        }
+    }
+
     [Theory]
     [InlineData("MyMod-spike-0.1.0.zip", "MyMod", true, "MyMod-0.1.0.zip")]
     [InlineData("MyMod_Spike_0.1.0.zip", "MyMod", true, "MyMod_0.1.0.zip")]

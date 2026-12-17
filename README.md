@@ -910,7 +910,8 @@ RESULT: OK
 `sf-mod-build rename` changes the prefix of the mod's own record names (EditorIDs such as `DEMO_Quest`) in its source:
 the builder's code, `.psc` scripts (property names that match), `ids.lock.json` keys (the FormIDs stay), lists, build
 scripts and `sfmod.json`. `--namespace OLD=NEW` renames the Papyrus script namespace too (`OLD:Script`, `OLD/Script`,
-`OLD\Script`, and folders named `OLD` that hold `.psc` or `.pex` files). Names the project's `bej-exceptions.txt` lists
+`OLD\Script`, folders named `OLD` that hold `.psc` or `.pex` files, and `"OLD"` as a whole string, as in `sfmod.json`'s
+`namespaces` lists or a builder's `Path.Combine(scripts, "OLD", ...)`; each one in code is listed with its line). Names the project's `bej-exceptions.txt` lists
 (or the file given with `--exceptions`; `Name*` is a prefix) and each `--keep` are left as they are. Markdown and
 built files (`.esm`, `.esp`, `.esl`, `.pex`) are never changed: edit the docs by hand, then compile and build again.
 The prefix alone, where code puts a name together (`"DEMO_" + id`), is renamed too and listed with its line, so you
@@ -926,11 +927,12 @@ rename: C:\Mods\BejDemo
   kept: 1 entries from bej-exceptions.txt, 0 from --keep
   dry run: nothing is written (add --write to change the files)
 changed  Builder\Program.cs: 2 names
-changed  Scripts\Source\User\DEMO\Hello.psc: 1 name, 1 namespace reference
-folder   Scripts\Source\User\DEMO -> Scripts\Source\User\BejDEMO
+changed  Scripts\Source\DEMO\Hello.psc: 1 name, 1 namespace reference
+changed  sfmod.json: 1 namespace reference
+folder   Scripts\Source\DEMO -> Scripts\Source\BejDEMO
 in code  Builder\Program.cs:1: DEMO_ alone, a name made in code; renamed to BejDEMO_. Check that this is right for every name it makes
 docs     README.md: 1 mention not changed (Markdown; edit by hand where it names a current record)
-RESULT: OK, dry run: would rename 2 distinct names (3 places), 1 kept, 1 namespace references and 1 folders in 2 files. Run again with --write to change them
+RESULT: OK, dry run: would rename 2 distinct names (3 places), 1 kept, 2 namespace references and 1 folders in 3 files. Run again with --write to change them
 ```
 
 ### Moved references: `check.movedRefs`
@@ -942,7 +944,8 @@ changes), `true`, `"spike"` or `"release"`. With `true`, a zip whose name (apart
 `spike` is a spike, and any other zip is a release; `"spike"` or `"release"` says it outright. The older build is
 the zip's own folder's zip with the same name and a lower version: a spike takes the newest of its own and its release
 twin, a release only releases. A move in a spike is a WARNING with a line for the test notes; in a release it fails the
-check. No older build is a WARNING, not a failure (a first release has none). Example, a made-up mod `BejMovedDemo`
+check. No older build is a WARNING, not a failure (a first release has none). `validate`'s `check:` line ends with
+`moved references compared (...)` when the key is on. Example, a made-up mod `BejMovedDemo`
 with the key set to `true`, checking `BejMovedDemo-spike-0.1.1.zip` next to `BejMovedDemo-0.1.0.zip`:
 
 ```

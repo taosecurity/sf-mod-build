@@ -108,6 +108,30 @@ public class RenameTests
         Assert.Equal("\"MyMod_Quest\"", Read(root, "Builder/bin/Debug/Generated.cs"));
     }
 
+    /// <summary>The starter project names its script namespace folder as a whole string: `"namespaces": ["MYM"]` in
+    /// sfmod.json (and a part's), and `Path.Combine(scriptDir, "MYM", ...)` in its builder. The rename moves that
+    /// folder, so both must follow or validate finds no folder and the builder finds no script; the builder's is listed.</summary>
+    [Fact]
+    public void TheNamespaceFolderNamedAsAWholeStringFollowsTheFolder()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
+        t.File("sfmod.json",
+            "{ \"plugin\": \"MyMod.esm\", \"scripts\": { \"source\": \"Scripts/Source\", \"namespaces\": [\"MyMod\"] },\n" +
+            "  \"parts\": [ { \"plugin\": \"MyMod-Extra.esm\", \"scripts\": { \"namespaces\": [ \"MyModX\", \"MyMod\" ] } } ] }\n");
+        t.File("Builder/Program.cs", "var mod = \"MyMod.esm\";\nvar file = Path.Combine(scriptDir, \"MyMod\", \"MainScript.psc\");\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
+        var project = Read(t.Path, "sfmod.json");
+        Assert.Contains("\"namespaces\": [\"BejMM\"]", project);
+        Assert.Contains("[ \"MyModX\", \"BejMM\" ]", project);
+        Assert.Contains("\"plugin\": \"MyMod.esm\"", project);
+        Assert.Equal("var mod = \"MyMod.esm\";\nvar file = Path.Combine(scriptDir, \"BejMM\", \"MainScript.psc\");\n", Read(t.Path, "Builder/Program.cs"));
+        Assert.True(File.Exists(Path.Combine(t.Path, "Scripts", "Source", "BejMM", "MainScript.psc")));
+        Assert.Contains("changed  sfmod.json: 2 namespace references", o);
+        Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":2: \"MyMod\" alone, a namespace folder named in code; renamed to \"BejMM\"", o);
+        Assert.DoesNotContain("in code  sfmod.json", o);
+    }
+
     [Fact]
     public void WriteKeepsTheByteOrderMarkAndLineEnds()
     {

@@ -166,7 +166,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   the list, and add `--write` only when they agree. It keeps every name `bej-exceptions.txt` lists, never changes
   Markdown or built files (`.esm`, `.esp`, `.esl`, `.pex`), and lists each `in code` line (the prefix alone, a name
   built in code) to check by hand. Then compile and build again. Example: on a made-up mod `BejDemo` it prints
-  `changed Builder\Program.cs: 2 names`, `folder Scripts\Source\User\DEMO -> ...\BejDEMO` and
+  `changed Builder\Program.cs: 2 names`, `changed sfmod.json: 1 namespace reference` (its `namespaces` list),
+  `folder Scripts\Source\DEMO -> Scripts\Source\BejDEMO` and
   `RESULT: OK, dry run: would rename 2 distinct names ...`. Exit 0 ok, 1 a problem (nothing written), 2 couldn't run.
 - Catch moved persistent references: set `"check": { "movedRefs": true }` in `sfmod.json` (or `"spike"` or `"release"`).
   `check` and `build` then compare each zip with the older build of it in the zip's folder. A zip with `spike` in its

@@ -141,7 +141,14 @@ internal static class Validate
         }
         // check.checker is a program a build runs and check.args go to it, so this line is escaped like the runs: lines
         o.WriteLine(Common.OneLine($"check:    {p.Checker ?? "sf-mod-check or sfmodcheck from PATH"}{(p.CheckRequired ? ", required" : ", a missing checker is a WARNING")}"
-            + (p.CheckArgs.Count > 0 ? $", extra options {Plugin.Join(p.CheckArgs, p.Checker)}" : "")));
+            + (p.CheckArgs.Count > 0 ? $", extra options {Plugin.Join(p.CheckArgs, p.Checker)}" : "")
+            + p.CheckMovedRefs switch
+            {
+                MovedRefsMode.Auto => ", moved references compared (a zip named with spike is a spike)",
+                MovedRefsMode.Spike => ", moved references compared (as a spike)",
+                MovedRefsMode.Release => ", moved references compared (as a release)",
+                _ => "",
+            }));
     }
 
     /// <summary>The .wem files the voice step made for Xbox so far (0 when the folder isn't there or can't be read).</summary>

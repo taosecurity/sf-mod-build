@@ -24,9 +24,12 @@ internal static class Rename
         "  renames the mod's own record names (EditorIDs that start with --from) to start with --to in the project's source\n" +
         "  files: the builder's code, .psc scripts (property names that match EditorIDs), ids.lock.json keys (FormIDs stay),\n" +
         "  lists, build scripts and sfmod.json. --namespace renames the Papyrus script namespace too (OLD:Script,\n" +
-        "  OLD/Script and OLD\\Script, and folders named OLD that hold .psc or .pex files)\n" +
+        "  OLD/Script and OLD\\Script, folders named OLD that hold .psc or .pex files, and \"OLD\" as a whole string, as in\n" +
+        "  sfmod.json's namespaces lists or a builder's Path.Combine(scripts, \"OLD\", ...); each one in code is listed\n" +
+        "  with its line)\n" +
         "  kept: every name the project's bej-exceptions.txt lists (or --exceptions <file>; \"Name*\" is a prefix) and each --keep\n" +
-        "  the prefix alone (a name put together in code, \"MyMod_\" + x) is listed with its line: check each one by hand\n" +
+        "  the prefix alone (a name put together in code, \"MyMod_\" + x) is renamed too and listed with its line: check\n" +
+        "  each one by hand\n" +
         "  without --write nothing is written: it lists what would change. Markdown (.md) and built files (.esm, .esp, .esl,\n" +
         "  .pex) are never changed: edit the docs by hand, then compile and build again\n" +
         "  skipped folders: ones starting with \".\", bin, obj, node_modules and dist\n" +
@@ -191,6 +194,8 @@ internal static class Rename
         var nameRx = from == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(from) + "[A-Za-z0-9_]*", RegexOptions.CultureInvariant);
         var caseRx = from == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(from) + "[A-Za-z0-9_]*", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
         var nsRx = nsOld == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(nsOld) + @"(?=[:/\\])", RegexOptions.CultureInvariant);
+        var nsListRx = nsOld == null ? null : new Regex("(?<=\")" + Regex.Escape(nsOld) + "(?=\")", RegexOptions.CultureInvariant);
+        var projectFile = Path.GetFullPath(Path.Combine(root, "sfmod.json"));
         // a new prefix that starts with the old one (MyMod_ to MyMod_Bej_) must not rename its own results again
         bool AlreadyNew(string name) => to != null && to.StartsWith(from!, StringComparison.Ordinal) && name.StartsWith(to, StringComparison.Ordinal);
 
@@ -272,6 +277,20 @@ internal static class Rename
             if (nsRx != null)
             {
                 result = nsRx.Replace(result, _ => { refs++; return nsNew!; });
+                // the namespace as a whole string names its folder: sfmod.json's "namespaces": ["OLD"] (the plugin's
+                // and each part's), and a builder's Path.Combine(scripts, "OLD", ...); outside sfmod.json each is listed
+                var isProject = string.Equals(Path.GetFullPath(path), projectFile, StringComparison.OrdinalIgnoreCase);
+                var input = result;
+                result = nsListRx!.Replace(input, m =>
+                {
+                    refs++;
+                    if (!isProject)
+                    {
+                        var line = 1 + input.AsSpan(0, m.Index).Count('\n');
+                        plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: \"{nsOld}\" alone, a namespace folder named in code; renamed to \"{nsNew}\". Check that it names the script folder");
+                    }
+                    return nsNew!;
+                });
             }
             if (names == 0 && refs == 0) continue;
             var isLock = Path.GetFileName(path).Equals("ids.lock.json", StringComparison.OrdinalIgnoreCase);
