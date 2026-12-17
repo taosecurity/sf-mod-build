@@ -41,7 +41,7 @@ internal static class Rename
         "  named OLD isn't moved: change the ones that point into the script folder by hand\n" +
         "  a text file that holds old names but is UTF-16 or isn't UTF-8 stops it with a PROBLEM: save it as UTF-8\n" +
         "  kept: every name the project's bej-exceptions.txt lists (or --exceptions <file>; \"Name*\" is a prefix) and each --keep,\n" +
-        "  in any letter case\n" +
+        "  in any letter case; a bej-exceptions.txt in a subfolder stops it with a PROBLEM: rename that folder on its own\n" +
         "  the prefix alone (a name put together in code, \"MyMod_\" + x) is renamed too and listed with its line: check\n" +
         "  each one by hand\n" +
         "  without --write nothing is written: it lists what would change. Markdown (.md) and built files (.esm, .esp, .esl,\n" +
@@ -238,8 +238,15 @@ internal static class Rename
         {
             var rel = Path.GetRelativePath(root, file);
             var ext = Path.GetExtension(file);
-            if (Path.GetFileName(file).Equals(ExceptionsFile, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(Path.GetFullPath(file), exceptionsPath, StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.Equals(Path.GetFullPath(file), exceptionsPath, StringComparison.OrdinalIgnoreCase)) continue;
+            if (Path.GetFileName(file).Equals(ExceptionsFile, StringComparison.OrdinalIgnoreCase))
+            {
+                // a sub-project's own list (an add-on folder) applies to its files, which this run would rename with another list
+                var dir = Path.GetDirectoryName(Path.GetFullPath(file))!;
+                if (!string.Equals(dir, Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase))
+                    plan.Problems.Add($"{Common.OneLine(rel)} lists another project's inherited names, which this run doesn't use; run rename in {Common.OneLine(Path.GetRelativePath(root, dir))} on its own (or give that list with --exceptions)");
+                continue;
+            }
             // this run's own --log file (open for writing, and it names the new names)
             if (Log.FilePath is { } logPath && string.Equals(Path.GetFullPath(file), logPath, StringComparison.OrdinalIgnoreCase)) continue;
             long size;

@@ -931,7 +931,9 @@ space (`"dist/OLD Builds"`) may go on into another name, so it is listed and lef
 
 Names the project's `bej-exceptions.txt` lists
 (or the file given with `--exceptions`; `Name*` is a prefix) and each `--keep` are left as they are, in any letter case (a script's `DEMO_QUEST` for a listed `DEMO_Quest`), and a
-`bej-exceptions.txt` itself is never changed. Markdown and
+`bej-exceptions.txt` itself is never changed. A `bej-exceptions.txt` in a subfolder (an add-on with its own
+project folder) stops the rename with a PROBLEM, since its names would be renamed: run rename in that folder on its
+own. Markdown and
 built files (`.esm`, `.esp`, `.esl`, `.pex`) are never changed: edit the docs by hand, then compile and build again.
 A text file that holds old names but is UTF-16 (Windows PowerShell 5's `>` writes them) or isn't UTF-8 (an older
 editor's Windows-1252) can't be changed, so it stops the rename with a PROBLEM (nothing written): save it as UTF-8 and

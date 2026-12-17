@@ -717,6 +717,26 @@ public class RenameTests
     }
 
     [Fact]
+    public void ASubProjectsOwnListStopsTheRename()
+    {
+        using var t = new TempDir();
+        t.File("Core/Builder/Program.cs", "var own = \"MyMod_Own\";\n");
+        t.File("Addon/Builder/Program.cs", "var q = \"MyMod_Inherited\";\n");
+        t.File("Addon/bej-exceptions.txt", "MyMod_Inherited\n");
+        Assert.Equal(1, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Contains("PROBLEM  Addon" + Path.DirectorySeparatorChar + "bej-exceptions.txt", o);
+        Assert.Contains("run rename in", o);
+        Assert.Equal("var q = \"MyMod_Inherited\";\n", Read(t.Path, "Addon/Builder/Program.cs"));
+        Assert.Equal("var own = \"MyMod_Own\";\n", Read(t.Path, "Core/Builder/Program.cs"));
+        // run in the sub-project, its own list keeps the inherited name
+        Assert.Equal(0, RunApp(out var a, "rename", Path.Combine(t.Path, "Addon"), "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Equal("var q = \"MyMod_Inherited\";\n", Read(t.Path, "Addon/Builder/Program.cs"));
+        // the list given with --exceptions is the one that counts
+        Assert.Equal(0, RunApp(out var e, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--exceptions", Path.Combine(t.Path, "Addon", "bej-exceptions.txt"), "--write"));
+        Assert.Equal("var own = \"BejMM_Own\";\n", Read(t.Path, "Core/Builder/Program.cs"));
+    }
+
+    [Fact]
     public void AMissingFolderIsRefused()
     {
         using var t = new TempDir();
