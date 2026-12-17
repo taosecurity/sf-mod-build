@@ -168,9 +168,10 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   files (`.esm`, `.esp`, `.esl`, `.pex`), renames a `.psc` file named with the prefix along with its script, stops
   with a PROBLEM (nothing written) when another file or folder is named with a name it would change, or a new name
   already exists in any letter case, and lists each `in code` line (the prefix alone, a name built in code; a name in
-  a path; with `--namespace`, each `OLD\` path or path ending in `OLD`, which may be an asset folder that doesn't
-  move (one before a space is listed and left, and every one outside the scripts and `sfmod.json` is listed and left
-  when the project has a folder named `OLD` that holds no scripts), and each `"OLD"` whole string, renamed only in `Path.Combine`, `Path.Join` or `os.path.join`) to check by hand. Then compile and build again. If a write fails partway, restore the project from git first. Example: on a made-up mod `BejDemo` it prints
+  a path; with `--namespace`, each `OLD/` or `OLD\` path, path ending in `OLD` and `"OLD"` whole string outside
+  `sfmod.json`, such as a `.ppj` Folder or a builder's `Path.Combine(scripts, "OLD", ...)`, which are listed and left,
+  since an asset folder named `OLD` doesn't move) to check by hand: change the ones that point into the script folder
+  (`OLD:Script` names, the script folders and `sfmod.json` follow on their own). Then compile and build again. If a write fails partway, restore the project from git first. Example: on a made-up mod `BejDemo` it prints
   `changed Builder\Program.cs: 2 names`, `changed sfmod.json: 1 namespace reference` (its `namespaces` list),
   `folder Scripts\Source\DEMO -> Scripts\Source\BejDEMO` and
   `RESULT: OK, dry run: would rename 2 distinct names ...`. Exit 0 ok, 1 a problem (nothing written), 2 couldn't run.
@@ -348,7 +349,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   under `voice.out\data` aren't seen; `compile --check-only` stops at the first failing script. (0.9.0: `description`
   reads 4-space code as code and lazy list lines as part of their item, and without `--out` its PROBLEM and RESULT
   lines go to stderr, so stdout holds the description only. `rename` skips a text file over 16 MB or one it can't
-  read, which keeps any old names in it.)
+  read, which keeps any old names in it; `--namespace` doesn't move a compiled-scripts folder with `.pex` files only in
+  sub-namespace folders (delete it and compile again); a case-only prefix change stops at each script file on Windows.)
 - With `"xbox": true`, pack fills creations-out before `steps.afterPack` runs, so a file an afterPack command
   adds to dist or changes there reaches the zip but not creations-out. A command whose output must ship on both
   goes in `steps.afterPlugin`. A file an afterPack command writes into creations-out itself stops the next pack

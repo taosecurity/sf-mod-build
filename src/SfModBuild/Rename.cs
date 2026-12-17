@@ -2,8 +2,9 @@
 //   [--keep <name or prefix*>]... [--write]: renames a mod's own record names (an EditorID prefix such as MyMod_ to
 // BejMM_) and, with --namespace, its Papyrus script namespace, in the project's source files: the builder's code, the
 // .psc scripts (property names that match EditorIDs; a script named with the prefix gets its file renamed), ids.lock.json
-// keys (so every FormID stays where it was), lists, scripts, project files (.csproj, .ppj) and sfmod.json (there only
-// its namespaces lists for the whole-string namespace; elsewhere only inside a path call). A plugin's name stays
+// keys (so every FormID stays where it was), lists, scripts, project files (.csproj, .ppj) and sfmod.json. The namespace
+// moves as OLD:Script everywhere and as a path or whole string only in sfmod.json; every other namespace path and
+// whole string is listed with its line for a hand edit (an asset folder named OLD doesn't move). A plugin's name stays
 // wherever it stands, with a WARNING. Only scripts move, so another file or folder named with a renamed name, or a new
 // name that already exists in any case, is a PROBLEM. A name is a whole
 // word made of letters, digits and _ that starts with the old prefix; the
@@ -33,13 +34,11 @@ internal static class Rename
         "  with a WARNING. Only scripts move: another file or folder named with a name it would change is a PROBLEM\n" +
         "  (rename it by hand first, or --keep it), and a name in a path is listed with its line. A new name that already\n" +
         "  exists, in any letter case, is a PROBLEM. --namespace renames the Papyrus\n" +
-        "  script namespace too (OLD:Script; OLD/ and OLD\\ in paths, and OLD at the end of one, which is listed and left\n" +
-        "  when a space follows it; the script folders named\n" +
-        "  OLD in any letter case, sub-namespace folders included; and \"OLD\" as a whole string in sfmod.json's namespaces lists and in a\n" +
-        "  path call: Path.Combine(scripts, \"OLD\", ...), Path.Join or os.path.join); each path and whole string outside\n" +
-        "  the scripts and sfmod.json is listed with its line, since an asset folder named OLD isn't moved (when the\n" +
-        "  project has a folder named OLD that holds no scripts, those are listed and left as they are), and \"OLD\"\n" +
-        "  anywhere else (it may be a name players see) is listed and left as it is\n" +
+        "  script namespace too: OLD:Script everywhere, the script folders named OLD in any letter case (sub-namespace\n" +
+        "  folders included), and in sfmod.json OLD/ and OLD\\ in paths, OLD at the end of one and \"OLD\" in its namespaces\n" +
+        "  lists. Every other OLD/, OLD\\, path ending in OLD and \"OLD\" as a whole string (a .ppj's Folder, a builder's\n" +
+        "  Path.Combine(scripts, \"OLD\", ...), a path in a script) is listed with its line and left, since an asset folder\n" +
+        "  named OLD isn't moved: change the ones that point into the script folder by hand\n" +
         "  a text file that holds old names but is UTF-16 or isn't UTF-8 stops it with a PROBLEM: save it as UTF-8\n" +
         "  kept: every name the project's bej-exceptions.txt lists (or --exceptions <file>; \"Name*\" is a prefix) and each --keep\n" +
         "  the prefix alone (a name put together in code, \"MyMod_\" + x) is renamed too and listed with its line: check\n" +
@@ -221,13 +220,7 @@ internal static class Rename
             RegexOptions.CultureInvariant);
         var nsCaseRx = nsOld == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(nsOld) + @"(?=:[A-Za-z_]|[/\\])", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
         var nsListRx = nsOld == null ? null : new Regex("(?<=\")" + Regex.Escape(nsOld) + "(?=\")", RegexOptions.CultureInvariant);
-        // outside sfmod.json, "OLD" as a whole string names the folder only in a path call; elsewhere it may be a name players see
-        var pathCall = new Regex(@"\b(?:Path\.(?:Combine|Join)|os\.path\.join)\s*\(", RegexOptions.CultureInvariant);
         var projectFile = Path.GetFullPath(Path.Combine(root, "sfmod.json"));
-        // a folder named OLD that holds no scripts (an asset folder, Materials\OLD) doesn't move, so with one in the
-        // project a path outside the scripts and sfmod.json may point into it: those paths are listed and left
-        var stays = nsOld == null ? null : Folders(root).FirstOrDefault(d => Path.GetFileName(d).Equals(nsOld, StringComparison.OrdinalIgnoreCase) && !HoldsScripts(d, nsOld));
-        var staysWhy = stays == null ? null : $"{Common.OneLine(Path.GetRelativePath(root, stays))} is a folder named {nsOld} that holds no scripts and doesn't move, so it may point there. If it names the script folder, change it to {nsNew} by hand";
         // a new prefix that starts with the old one (MyMod_ to MyMod_Bej_) must not rename its own results again
         bool AlreadyNew(string name) => to != null && to.StartsWith(from!, StringComparison.Ordinal) && name.StartsWith(to, StringComparison.Ordinal);
 
@@ -344,65 +337,36 @@ internal static class Rename
             }
             if (nsRx != null)
             {
-                // OLD:Script names a script; OLD/ and OLD\ outside a script may be an asset folder (Materials\OLD\x.mat)
-                // the rename doesn't move, so each of those is listed with its line
-                var isScript = Path.GetExtension(path).Equals(".psc", StringComparison.OrdinalIgnoreCase);
+                // OLD:Script names a script and is renamed everywhere. A path (OLD/, OLD\, OLD at the end of one) is
+                // renamed only in sfmod.json: anywhere else it may point into an asset folder named OLD that doesn't
+                // move, or go on into another name ("dist/OLD - Main.ba2"), so each one is listed and left
                 var isProject = string.Equals(Path.GetFullPath(path), projectFile, StringComparison.OrdinalIgnoreCase);
                 var before = result;
                 result = nsRx.Replace(before, m =>
                 {
                     var end = m.Index + m.Length;
                     var next = end < before.Length ? before[end] : '\n';
-                    var line = 1 + before.AsSpan(0, m.Index).Count('\n');
-                    // a path that goes on after a space may name something else ("dist/OLD - Main.ba2"), so it stays
-                    if (next is ' ' or '\t')
-                    {
-                        plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: {nsOld} in a path before a space, so it wasn't renamed. If it names the script folder, change it to {nsNew} by hand");
-                        return m.Value;
-                    }
                     var sep = next is ':' or '/' or '\\' ? next.ToString() : "";
-                    if (!isScript && !isProject && sep != ":" && staysWhy != null)
+                    if (sep != ":" && (!isProject || next is ' ' or '\t'))
                     {
-                        plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: {nsOld}{(sep.Length > 0 ? sep + " in a path" : " at the end of a path")}, not renamed: {staysWhy}");
+                        var line = 1 + before.AsSpan(0, m.Index).Count('\n');
+                        plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: {nsOld}{(sep.Length > 0 ? sep + " in a path" : " at the end of a path")}, not renamed (only the script folders move). If it points into one, change it to {nsNew}{sep} by hand");
                         return m.Value;
                     }
                     refs++;
-                    if (!isScript && sep != ":")
-                    {
-                        plan.MadeInCode.Add(sep.Length > 0
-                            ? $"{Common.OneLine(rel)}:{line}: {nsOld}{sep} in a path, renamed to {nsNew}{sep}. Only script folders move, so check that it points into one (an asset folder keeps its name)"
-                            : $"{Common.OneLine(rel)}:{line}: {nsOld} at the end of a path, renamed to {nsNew}. Only script folders move, so check that it names one (an asset folder keeps its name)");
-                    }
                     return nsNew!;
                 });
                 foreach (Match m in nsCaseRx!.Matches(text))
                     if (m.Value != nsOld)
                         plan.Warnings.Add($"{Common.OneLine(rel)}: {m.Value}{text[m.Index + m.Length]} is the namespace {nsOld} in another case, so it wasn't renamed (Papyrus and Windows paths ignore case: change it to {nsNew} by hand)");
-                // the namespace as a whole string names its folder: sfmod.json's "namespaces": ["OLD"] (the plugin's
-                // and each part's; nothing else there, so a "name" that is the same word stays), and a builder's
-                // Path.Combine(scripts, "OLD", ...), which is listed; elsewhere it may be a name players see, so it
-                // is listed and left
-                var input = result;
-                result = isProject
-                    ? NamespacesList.Replace(input, list => nsListRx!.Replace(list.Value, _ => { refs++; return nsNew!; }))
-                    : nsListRx!.Replace(input, m =>
-                    {
-                        var start = input.LastIndexOf('\n', Math.Max(0, m.Index - 1)) + 1;
-                        var line = 1 + input.AsSpan(0, m.Index).Count('\n');
-                        if (!pathCall.IsMatch(input.AsSpan(start, m.Index - start).ToString()))
-                        {
-                            plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: \"{nsOld}\" alone, not in a path call, so it wasn't renamed. If it names the script folder, change it to \"{nsNew}\" by hand");
-                            return m.Value;
-                        }
-                        if (staysWhy != null)
-                        {
-                            plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: \"{nsOld}\" in a path call, not renamed: {staysWhy}");
-                            return m.Value;
-                        }
-                        refs++;
-                        plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: \"{nsOld}\" alone, a namespace folder named in code; renamed to \"{nsNew}\". Check that it names the script folder");
-                        return nsNew!;
-                    });
+                // the namespace as a whole string is renamed only in sfmod.json's "namespaces" lists (the plugin's and
+                // each part's; nothing else there, so a "name" that is the same word stays); anywhere else it may be a
+                // name players see or a folder that doesn't move, so each one is listed and left
+                if (isProject)
+                    result = NamespacesList.Replace(result, list => nsListRx!.Replace(list.Value, _ => { refs++; return nsNew!; }));
+                else
+                    foreach (Match m in nsListRx!.Matches(result))
+                        plan.MadeInCode.Add($"{Common.OneLine(rel)}:{1 + result.AsSpan(0, m.Index).Count('\n')}: \"{nsOld}\" as a whole string, not renamed. If it names the script folder (Path.Combine(scripts, \"{nsOld}\", ...)), change it to \"{nsNew}\" by hand");
             }
             if (names == 0 && refs == 0) continue;
             var isLock = Path.GetFileName(path).Equals("ids.lock.json", StringComparison.OrdinalIgnoreCase);

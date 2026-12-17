@@ -109,10 +109,10 @@ public class RenameTests
     }
 
     /// <summary>The starter project names its script namespace folder as a whole string: `"namespaces": ["MYM"]` in
-    /// sfmod.json (and a part's), and `Path.Combine(scriptDir, "MYM", ...)` in its builder. The rename moves that
-    /// folder, so both must follow or validate finds no folder and the builder finds no script; the builder's is listed.</summary>
+    /// sfmod.json (and a part's), and `Path.Combine(scriptDir, "MYM", ...)` in its builder. sfmod.json's lists follow
+    /// the folder; since code review round 8 (0.9.0) the builder's is listed with its line for a hand edit.</summary>
     [Fact]
-    public void TheNamespaceFolderNamedAsAWholeStringFollowsTheFolder()
+    public void TheNamespaceAsAWholeStringFollowsInSfmodJsonAndIsListedElsewhere()
     {
         using var t = new TempDir();
         t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
@@ -125,10 +125,10 @@ public class RenameTests
         Assert.Contains("\"namespaces\": [\"BejMM\"]", project);
         Assert.Contains("[ \"MyModX\", \"BejMM\" ]", project);
         Assert.Contains("\"plugin\": \"MyMod.esm\"", project);
-        Assert.Equal("var mod = \"MyMod.esm\";\nvar file = Path.Combine(scriptDir, \"BejMM\", \"MainScript.psc\");\n", Read(t.Path, "Builder/Program.cs"));
+        Assert.Equal("var mod = \"MyMod.esm\";\nvar file = Path.Combine(scriptDir, \"MyMod\", \"MainScript.psc\");\n", Read(t.Path, "Builder/Program.cs"));
         Assert.True(File.Exists(Path.Combine(t.Path, "Scripts", "Source", "BejMM", "MainScript.psc")));
         Assert.Contains("changed  sfmod.json: 2 namespace references", o);
-        Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":2: \"MyMod\" alone, a namespace folder named in code; renamed to \"BejMM\"", o);
+        Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":2: \"MyMod\" as a whole string, not renamed. If it names the script folder (Path.Combine(scripts, \"MyMod\", ...)), change it to \"BejMM\" by hand", o);
         Assert.DoesNotContain("in code  sfmod.json", o);
     }
 
@@ -154,9 +154,23 @@ public class RenameTests
         t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
         t.File("Builder/Program.cs", "var s = \"MyMod:MainScript\";\nvar mat = \"Materials\\\\MyMod\\\\Hull.mat\";\n");
         Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM"));
-        Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":2: MyMod\\ in a path, renamed to BejMM\\", o);
+        Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":2: MyMod\\ in a path, not renamed (only the script folders move). If it points into one, change it to BejMM\\ by hand", o);
         Assert.DoesNotContain("Program.cs:1:", o);
         Assert.DoesNotContain("in code  " + Path.Combine("Scripts", "Source", "MyMod", "MainScript.psc"), o);
+    }
+
+    /// <summary>Code review round 8 (0.9.0): a path in a script ("Interface\\MyMod\\Menu") may point into an asset
+    /// folder named like the namespace, which doesn't move, so it is listed and left like one anywhere else; the
+    /// script's own name follows.</summary>
+    [Fact]
+    public void ANamespacePathInAScriptIsListedAndLeft()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\nString Property Menu = \"Interface\\\\MyMod\\\\Menu\" Auto Const\n");
+        t.File("Assets/Interface/MyMod/Menu.swf", "x");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
+        Assert.Equal("ScriptName BejMM:MainScript Extends Quest\nString Property Menu = \"Interface\\\\MyMod\\\\Menu\" Auto Const\n", Read(t.Path, "Scripts/Source/BejMM/MainScript.psc"));
+        Assert.Contains("in code  " + Path.Combine("Scripts", "Source", "MyMod", "MainScript.psc") + ":2: MyMod\\ in a path, not renamed (only the script folders move). If it points into one, change it to BejMM\\ by hand", o);
     }
 
     /// <summary>Code review round 1 (0.9.0): a namespace with sub-namespaces (OLD:Quests:Foo in OLD\Quests\Foo.psc)
@@ -282,24 +296,30 @@ public class RenameTests
         Assert.Contains("PROBLEM  MyMod_Main would become BejMM_Main, a name the project already has", o);
     }
 
-    /// <summary>Code review round 2 (0.9.0): a path that ends in the namespace folder (a .ppj's Folder, a builder's
-    /// "Scripts/Source/OLD") follows the folder; a plugin or archive named like the namespace doesn't.</summary>
+    /// <summary>Code review round 2 (0.9.0), narrowed in round 8: a path that ends in the namespace folder outside
+    /// sfmod.json (a .ppj's Folder, a builder's "Scripts/Source/OLD") is listed with its line and left; a plugin
+    /// named like the namespace isn't listed.</summary>
     [Fact]
-    public void APathThatEndsInTheNamespaceFolderFollowsIt()
+    public void APathThatEndsInTheNamespaceFolderIsListedAndLeft()
     {
         using var t = new TempDir();
         t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
-        t.File("MyMod.ppj", "<PapyrusProject><Folders><Folder>Scripts\\Source\\MyMod</Folder></Folders></PapyrusProject>\n");
-        t.File("Builder/Program.cs", "var src = \"Scripts/Source/MyMod\";\nvar esm = \"dist/MyMod.esm\";\nvar ba2 = \"dist/MyMod - Main.ba2\";\n");
+        const string ppj = "<PapyrusProject><Folders><Folder>Scripts\\Source\\MyMod</Folder></Folders></PapyrusProject>\n";
+        const string program = "var src = \"Scripts/Source/MyMod\";\nvar esm = \"dist/MyMod.esm\";\nvar ba2 = \"dist/MyMod - Main.ba2\";\n";
+        t.File("MyMod.ppj", ppj);
+        t.File("Builder/Program.cs", program);
         Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
-        Assert.Contains("<Folder>Scripts\\Source\\BejMM</Folder>", Read(t.Path, "MyMod.ppj"));
-        Assert.Equal("var src = \"Scripts/Source/BejMM\";\nvar esm = \"dist/MyMod.esm\";\nvar ba2 = \"dist/MyMod - Main.ba2\";\n", Read(t.Path, "Builder/Program.cs"));
-        Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":1: MyMod at the end of a path, renamed to BejMM", o);
+        Assert.Equal(ppj, Read(t.Path, "MyMod.ppj"));
+        Assert.Equal(program, Read(t.Path, "Builder/Program.cs"));
+        Assert.Contains("in code  MyMod.ppj:1: MyMod at the end of a path, not renamed (only the script folders move). If it points into one, change it to BejMM by hand", o);
+        Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":1: MyMod at the end of a path, not renamed", o);
+        Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":3: MyMod at the end of a path, not renamed", o);
+        Assert.DoesNotContain("Program.cs:2:", o);
     }
 
-    /// <summary>Code review round 5 (0.9.0): a folder named like the namespace that holds no scripts (an asset folder,
-    /// Materials\OLD) doesn't move, so with one in the project a path outside the scripts and sfmod.json may point into
-    /// it: each such path and path-call string is listed and left. OLD:Script, sfmod.json and the script folder follow.</summary>
+    /// <summary>Code review round 5 (0.9.0), the same since round 8 with or without an asset folder named like the
+    /// namespace: a path and a path-call string outside sfmod.json are listed and left; OLD:Script, sfmod.json and the
+    /// script folder follow, and the asset folder stays.</summary>
     [Fact]
     public void WithAnAssetFolderNamedLikeTheNamespacePathsOutsideTheScriptsAreLeft()
     {
@@ -314,11 +334,11 @@ public class RenameTests
         Assert.True(File.Exists(Path.Combine(t.Path, "Scripts", "Source", "BejMM", "MainScript.psc")));
         Assert.True(File.Exists(Path.Combine(t.Path, "Assets", "Materials", "MyMod", "Rock.mat")));
         Assert.Contains("\"namespaces\": [\"BejMM\"], \"files\": [\"BejMM/MainScript\"]", Read(t.Path, "sfmod.json"));
-        var asset = Path.Combine("Assets", "Materials", "MyMod");
         var program = Path.Combine("Builder", "Program.cs");
-        Assert.Contains($"in code  {program}:2: MyMod\\ in a path, not renamed: {asset} is a folder named MyMod that holds no scripts", o);
-        Assert.Contains($"in code  {program}:3: \"MyMod\" in a path call, not renamed: {asset} is a folder named MyMod that holds no scripts", o);
-        Assert.Contains($"in code  {program}:4: MyMod at the end of a path, not renamed: {asset}", o);
+        Assert.Contains($"in code  {program}:2: MyMod\\ in a path, not renamed (only the script folders move)", o);
+        Assert.Contains($"in code  {program}:3: \"MyMod\" as a whole string, not renamed", o);
+        Assert.Contains($"in code  {program}:4: MyMod at the end of a path, not renamed", o);
+        Assert.DoesNotContain("in code  sfmod.json", o);
     }
 
     /// <summary>Code review round 6 (0.9.0): Papyrus and Windows ignore case, so a script folder spelled in another
@@ -365,32 +385,37 @@ public class RenameTests
         Assert.Equal("var q = Quests.New(mod, \"BejMM_Quest\");\nvar s = \"BejMM_Scripts:MainScript\";\n", Read(t.Path, "Builder/Program.cs"));
     }
 
-    /// <summary>Code review round 2 (0.9.0): outside sfmod.json the namespace as a whole string is renamed only in a
-    /// path call (Path.Combine, Path.Join, os.path.join); a name players see that is the same word is listed, not changed.</summary>
+    /// <summary>Code review round 2 (0.9.0), narrowed in round 8: outside sfmod.json the namespace as a whole string
+    /// (a name players see, or a path call) is listed with its line and left.</summary>
     [Fact]
-    public void TheNamespaceAsAWholeStringOutsideAPathCallIsListedNotRenamed()
+    public void TheNamespaceAsAWholeStringOutsideSfmodJsonIsListedNotRenamed()
     {
         using var t = new TempDir();
         t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
         t.File("Builder/Program.cs", "quest.Name = \"MyMod\";\nvar f = Path.Join(dir, \"MyMod\");\n");
         t.File("build.py", "src = os.path.join(root, \"MyMod\")\n");
         Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
-        Assert.Equal("quest.Name = \"MyMod\";\nvar f = Path.Join(dir, \"BejMM\");\n", Read(t.Path, "Builder/Program.cs"));
-        Assert.Equal("src = os.path.join(root, \"BejMM\")\n", Read(t.Path, "build.py"));
-        Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":1: \"MyMod\" alone, not in a path call, so it wasn't renamed", o);
+        Assert.Equal("quest.Name = \"MyMod\";\nvar f = Path.Join(dir, \"MyMod\");\n", Read(t.Path, "Builder/Program.cs"));
+        Assert.Equal("src = os.path.join(root, \"MyMod\")\n", Read(t.Path, "build.py"));
+        Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":1: \"MyMod\" as a whole string, not renamed", o);
+        Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":2: \"MyMod\" as a whole string, not renamed", o);
+        Assert.Contains("in code  build.py:1: \"MyMod\" as a whole string, not renamed", o);
     }
 
     /// <summary>Code review round 1 (0.9.0): Papyrus project files and the builder's project file are read too.</summary>
     [Fact]
-    public void PapyrusAndBuilderProjectFilesAreRenamed()
+    public void PapyrusAndBuilderProjectFilesAreRead()
     {
         using var t = new TempDir();
         t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
-        t.File("MyMod.ppj", "<PapyrusProject><Folders><Folder>Scripts\\Source\\MyMod\\</Folder></Folders></PapyrusProject>\n");
-        t.File("Builder/Builder.csproj", "<Project><ItemGroup><None Include=\"..\\Scripts\\Source\\MyMod\\*.psc\" /></ItemGroup></Project>\n");
-        Assert.Equal(0, RunApp(out _, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
-        Assert.Contains("Scripts\\Source\\BejMM\\", Read(t.Path, "MyMod.ppj"));
-        Assert.Contains("Scripts\\Source\\BejMM\\*.psc", Read(t.Path, "Builder/Builder.csproj"));
+        t.File("MyMod.ppj", "<PapyrusProject><Folders><Folder>Scripts\\Source\\MyMod\\</Folder></Folders><Scripts><Script>MyMod:MainScript</Script><Script>MyMod_Helper</Script></Scripts></PapyrusProject>\n");
+        t.File("Builder/Builder.csproj", "<Project><ItemGroup><None Include=\"..\\Scripts\\Source\\MyMod\\*.psc\" /></ItemGroup><PropertyGroup><Q>MyMod_Quest</Q></PropertyGroup></Project>\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--namespace", "MyMod=BejMM", "--write"));
+        // since code review round 8 the namespace paths there are listed and left; names and OLD:Script follow
+        Assert.Equal("<PapyrusProject><Folders><Folder>Scripts\\Source\\MyMod\\</Folder></Folders><Scripts><Script>BejMM:MainScript</Script><Script>BejMM_Helper</Script></Scripts></PapyrusProject>\n", Read(t.Path, "MyMod.ppj"));
+        Assert.Equal("<Project><ItemGroup><None Include=\"..\\Scripts\\Source\\MyMod\\*.psc\" /></ItemGroup><PropertyGroup><Q>BejMM_Quest</Q></PropertyGroup></Project>\n", Read(t.Path, "Builder/Builder.csproj"));
+        Assert.Contains("in code  MyMod.ppj:1: MyMod\\ in a path, not renamed", o);
+        Assert.Contains("in code  " + Path.Combine("Builder", "Builder.csproj") + ":1: MyMod\\ in a path, not renamed", o);
     }
 
     /// <summary>Code review round 1 (0.9.0): a UTF-16 file (Windows PowerShell 5's `>` writes one) that holds old
@@ -570,19 +595,26 @@ public class RenameTests
         Assert.Equal("MyMod: a better outpost\n", Read(t.Path, "lines.txt"));
     }
 
-    /// <summary>Code review round 3 (0.9.0): a path that ends in the namespace folder before a ; , or ) follows the
-    /// folder; one before a space may go on into another name ("dist/MyMod - Main.ba2"), so it is listed and left.</summary>
+    /// <summary>Code review round 3 (0.9.0), narrowed in round 8: in sfmod.json a namespace path follows the folder,
+    /// but one that ends before a space may go on into another name ("dist/MyMod Builds"), so it is listed and left;
+    /// outside sfmod.json every one is listed and left (a .ppj's Import, a .bat's robocopy).</summary>
     [Fact]
-    public void ANamespacePathBeforeASemicolonFollowsAndBeforeASpaceIsListed()
+    public void ANamespacePathInSfmodJsonFollowsUnlessASpaceComesAfterIt()
     {
         using var t = new TempDir();
         t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
-        t.File("MyMod.ppj", "<Imports><Import>Scripts\\Source\\MyMod;Scripts\\Source\\Base</Import></Imports>\n");
-        t.File("build.bat", "robocopy Scripts\\Source\\MyMod Data\\Scripts\\Source\\MyMod /E\n");
+        t.File("sfmod.json", "{ \"plugin\": \"Demo.esm\", \"scripts\": { \"source\": \"Scripts/Source\", \"files\": [\"MyMod/MainScript\"] }, \"zip\": { \"folder\": \"dist/MyMod Builds\" } }\n");
+        const string ppj = "<Imports><Import>Scripts\\Source\\MyMod;Scripts\\Source\\Base</Import></Imports>\n";
+        const string bat = "robocopy Scripts\\Source\\MyMod Data\\Scripts\\Source\\MyMod /E\n";
+        t.File("MyMod.ppj", ppj);
+        t.File("build.bat", bat);
         Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
-        Assert.Equal("<Imports><Import>Scripts\\Source\\BejMM;Scripts\\Source\\Base</Import></Imports>\n", Read(t.Path, "MyMod.ppj"));
-        Assert.Equal("robocopy Scripts\\Source\\MyMod Data\\Scripts\\Source\\MyMod /E\n", Read(t.Path, "build.bat"));
-        Assert.Contains("in code  build.bat:1: MyMod in a path before a space, so it wasn't renamed. If it names the script folder, change it to BejMM by hand", o);
+        Assert.Equal("{ \"plugin\": \"Demo.esm\", \"scripts\": { \"source\": \"Scripts/Source\", \"files\": [\"BejMM/MainScript\"] }, \"zip\": { \"folder\": \"dist/MyMod Builds\" } }\n", Read(t.Path, "sfmod.json"));
+        Assert.Contains("in code  sfmod.json:1: MyMod at the end of a path, not renamed", o);
+        Assert.Equal(ppj, Read(t.Path, "MyMod.ppj"));
+        Assert.Equal(bat, Read(t.Path, "build.bat"));
+        Assert.Contains("in code  MyMod.ppj:1: MyMod at the end of a path, not renamed", o);
+        Assert.Contains("in code  build.bat:1: MyMod at the end of a path, not renamed (only the script folders move). If it points into one, change it to BejMM by hand", o);
     }
 
     /// <summary>Code review round 3 (0.9.0): the project's own bej-exceptions.txt is never renamed, even when

@@ -919,18 +919,15 @@ folder `DEMO_Gun`) stops it with a PROBLEM, so rename it by hand first or keep t
 path (`Textures\DEMO_Hull.dds`, which may be outside the project) is renamed and listed as an `in code` line. A new
 name that already exists, in any letter case (EditorIDs and Papyrus ignore case), is a PROBLEM too.
 
-`--namespace OLD=NEW` renames the Papyrus script namespace too: `OLD:Script`, `OLD/` and `OLD\` in paths, `OLD` at the
-end of a path (`<Folder>Scripts\Source\OLD</Folder>`; one before a space, as in a `.bat` file's
-`robocopy Scripts\Source\OLD Data\...`, may go on into another name, so it is listed and left; `OLD: text`, a colon and a
-space, is text and stays), the script folders named `OLD` in any letter case (a folder that
-holds only sub-namespaces, such as `OLD\Quests\Start.psc`, included), and `"OLD"` as a whole string in
-`sfmod.json`'s `namespaces` lists (nothing else in `sfmod.json`) and in a path call such as a builder's
-`Path.Combine(scripts, "OLD", ...)` (`Path.Join` and Python's `os.path.join` too). Each path and whole string outside
-the scripts and `sfmod.json` is listed as an `in code` line with its line number, since an asset folder named `OLD`
-(`Materials\OLD\Hull.mat`) isn't moved. When the project has a folder named `OLD` that holds no scripts (such as
-`Assets\Materials\OLD`), those paths and path-call strings may point into it, so each is listed and left as it is:
-change the ones that name the script folder by hand. A whole string `"OLD"` anywhere else (it may be a name players
-see) is listed and left as it is.
+`--namespace OLD=NEW` renames the Papyrus script namespace too: `OLD:Script` in every file (`OLD: text`, a colon and
+a space, is text and stays), the script folders named `OLD` in any letter case (a folder that holds only
+sub-namespaces, such as `OLD\Quests\Start.psc`, included), and in `sfmod.json` the paths into them (`"OLD/Start"`) and
+`"OLD"` in its `namespaces` lists (nothing else there). Every other `OLD/` or `OLD\` in a path, path ending in `OLD`
+and `"OLD"` as a whole string (a `.ppj` file's `<Folder>Scripts\Source\OLD</Folder>`, a builder's
+`Path.Combine(scripts, "OLD", ...)`, a path in a script) is listed as an `in code` line with its line number and left
+as it is, since an asset folder named `OLD` (`Materials\OLD\Hull.mat`) isn't moved and only you know which ones point
+into the script folder: change those by hand before you build. A path in `sfmod.json` that ends in `OLD` before a
+space (`"dist/OLD Builds"`) may go on into another name, so it is listed and left too.
 
 Names the project's `bej-exceptions.txt` lists
 (or the file given with `--exceptions`; `Name*` is a prefix) and each `--keep` are left as they are, and a
@@ -1007,7 +1004,8 @@ RESULT: OK, BejMovedDemo-spike-0.1.1.zip passed the release check
 - The loader refuses every invisible format character in `builder` and `steps` commands, so a zero-width joiner or a soft hyphen there (even a harmless one) stops the build; `validate` escapes a backslash in a name as it is, so a real carriage return and the text `\r` print alike.
 - A hard link under `voice.out\data` is not seen (a symbolic link or junction is refused).
 - `check.movedRefs: true` tells a spike by the word `spike` in the zip's name after the mod's own name, so a zip named after a plugin whose name starts with that word (`Spike-Traps-1.0.0.zip` from `{plugin}`) reads as a spike. Set `"spike"` or `"release"` for such a mod.
-- `rename` skips a text file over 16 MB (it says so in the log only) and one it can't read (a WARNING), so a file like that which holds old names keeps them.
+- `rename` skips a text file over 16 MB (it says so in the log only) and one it can't read (a WARNING, such as a `.tsv` open in Excel), so a file like that which holds old names keeps them: close it and run again.
+- `rename --namespace` moves a compiled-scripts folder only when it holds `.pex` files itself; one with `.pex` files only in sub-namespace folders (`Scripts\OLD\Quests\Foo.pex`) stays, so delete it and compile again. A prefix change that only changes letter case (`mymod_` to `MyMod_`) stops at each script file on Windows ("already there"); rename those files by hand.
 - A voice section whose step makes no files still blocks your own `Main` archive suffix, and a reuse-only section that sets `wwiseProject` or `faces` gets no note that they are unused.
 - A `builder.prebuilt` build checks dist against the game installs found, not against `--game`.
 - If a `voice` run fails after `voice.reuse` copied a recording over a line that used to have a WAV, putting that WAV back can leave the copy in place. Delete `.build\voice` after a failed run that changed which lines have WAVs.
