@@ -164,7 +164,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 - Rename a mod's record-name prefix: `sf-mod-build rename [folder] --from DEMO_ --to BejDEMO_ [--namespace DEMO=BejDEMO]
   [--exceptions file] [--keep Name]... [--write]`. Without `--write` it only lists what would change: show the person
   the list, and add `--write` only when they agree. It keeps every name `bej-exceptions.txt` lists and every plugin's
-  name, in its archive's name and a ModKey too (a WARNING), never changes Markdown, UTF-16 text (a WARNING) or built
+  name, in its archive's name and a ModKey too (a WARNING), never changes Markdown, UTF-16 or non-UTF-8 text (one holding old names is a PROBLEM) or built
   files (`.esm`, `.esp`, `.esl`, `.pex`), renames a `.psc` file named with the prefix along with its script, stops
   with a PROBLEM (nothing written) when another file or folder is named with a name it would change, or a new name
   already exists in any letter case, and lists each `in code` line (the prefix alone, a name built in code; a name in

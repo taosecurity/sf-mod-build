@@ -293,15 +293,60 @@ public class RenameTests
     }
 
     /// <summary>Code review round 1 (0.9.0): a UTF-16 file (Windows PowerShell 5's `>` writes one) that holds old
-    /// names isn't changed, so it gets a WARNING instead of a log line only.</summary>
+    /// names isn't changed, so it stops the rename (a PROBLEM since round 4; a WARNING in round 1).</summary>
     [Fact]
-    public void AUtf16FileWithOldNamesIsAWarning()
+    public void AUtf16FileWithOldNamesStopsTheRename()
     {
         using var t = new TempDir();
         t.File("Builder/Program.cs", "var q = \"MyMod_Quest\";\n");
         File.WriteAllBytes(Path.Combine(t.Path, "records.txt"), Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("MyMod_Cave\r\n")).ToArray());
-        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_"));
-        Assert.Contains("WARNING  records.txt is UTF-16 text, so it wasn't changed", o);
+        Assert.Equal(1, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Contains("PROBLEM  records.txt is UTF-16 text", o);
+        Assert.Contains("var q = \"MyMod_Quest\";", Read(t.Path, "Builder/Program.cs"));
+    }
+
+    /// <summary>Code review round 4 (0.9.0): a script saved in Windows-1252 (an accented letter in a comment) that
+    /// holds old names can't be changed, so the rename stops before writing anything, instead of renaming every
+    /// reference to it and leaving the script itself under its old name.</summary>
+    [Fact]
+    public void ANonUtf8ScriptWithOldNamesStopsTheRename()
+    {
+        using var t = new TempDir();
+        var psc = Path.Combine(t.Path, "Scripts", "Source", "MyMod_Quest.psc");
+        Directory.CreateDirectory(Path.GetDirectoryName(psc)!);
+        File.WriteAllBytes(psc, Encoding.ASCII.GetBytes("; caf").Concat(new byte[] { 0xE9 }).Concat(Encoding.ASCII.GetBytes("\nScriptName MyMod_Quest Extends Quest\n")).ToArray());
+        t.File("Builder/Program.cs", "var q = \"MyMod_Quest\";\n");
+        Assert.Equal(1, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Contains("PROBLEM  Scripts" + Path.DirectorySeparatorChar + "Source" + Path.DirectorySeparatorChar + "MyMod_Quest.psc isn't UTF-8 text", o);
+        Assert.Contains("RESULT: NOT RENAMED", o);
+        Assert.Contains("var q = \"MyMod_Quest\";", Read(t.Path, "Builder/Program.cs"));
+        Assert.True(File.Exists(psc));
+    }
+
+    /// <summary>Code review round 4 (0.9.0): Papyrus ignores case, so one name spelled two ways (MyMod_QuestScript in
+    /// the script, MyMod_Questscript in the project file) is renamed in both, not stopped with a crash.</summary>
+    [Fact]
+    public void OneNameInTwoLetterCasesIsRenamedInBoth()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod_QuestScript.psc", "ScriptName MyMod_QuestScript Extends Quest\n");
+        t.File("MyMod.ppj", "<PapyrusProject><Scripts><Script>MyMod_Questscript</Script></Scripts></PapyrusProject>\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.DoesNotContain("CANNOT RUN", o);
+        Assert.True(File.Exists(Path.Combine(t.Path, "Scripts", "Source", "BejMM_QuestScript.psc")));
+        Assert.Contains("BejMM_Questscript", Read(t.Path, "MyMod.ppj"));
+    }
+
+    /// <summary>Code review round 4 (0.9.0): a namespace spelled in another letter case (ScriptName mymod:Helper; Papyrus
+    /// ignores case) isn't renamed, so a WARNING names it, as one does for a record name in another case.</summary>
+    [Fact]
+    public void ANamespaceInAnotherCaseIsAWarning()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
+        t.File("Scripts/Source/MyMod/Helper.psc", "ScriptName mymod:Helper Extends Quest\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM"));
+        Assert.Contains("WARNING  Scripts" + Path.DirectorySeparatorChar + "Source" + Path.DirectorySeparatorChar + "MyMod" + Path.DirectorySeparatorChar + "Helper.psc: mymod: is the namespace MyMod in another case", o);
     }
 
     /// <summary>Code review round 1 (0.9.0): when a write fails partway, running the same command again can't finish

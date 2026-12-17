@@ -933,8 +933,10 @@ Names the project's `bej-exceptions.txt` lists
 (or the file given with `--exceptions`; `Name*` is a prefix) and each `--keep` are left as they are, and a
 `bej-exceptions.txt` itself is never changed. Markdown and
 built files (`.esm`, `.esp`, `.esl`, `.pex`) are never changed: edit the docs by hand, then compile and build again.
-UTF-16 text files (Windows PowerShell 5's `>` writes them) aren't changed either; a WARNING names each one that holds
-old names. If a write fails partway, put the project back from git (or your copy) before you run it again.
+A text file that holds old names but is UTF-16 (Windows PowerShell 5's `>` writes them) or isn't UTF-8 (an older
+editor's Windows-1252) can't be changed, so it stops the rename with a PROBLEM (nothing written): save it as UTF-8 and
+run again. A namespace in another letter case (`mymod:Helper` for `MyMod`) isn't renamed; a WARNING names each one.
+If a write fails partway, put the project back from git (or your copy) before you run it again.
 The prefix alone, where code puts a name together (`"DEMO_" + id`), is renamed too and listed with its line, so you
 check each one. Without `--write` nothing is written. Folders starting with `.`, and `bin`, `obj`, `node_modules` and
 `dist`, are skipped. Exit codes: 0 renamed (or would rename, or nothing to rename), 1 a problem stopped it (nothing
@@ -998,6 +1000,7 @@ RESULT: OK, BejMovedDemo-spike-0.1.1.zip passed the release check
 - `description`: a line indented four spaces (code) and a list line continued lazily are read as paragraph text; a blank line inside a list starts a new block. The Creation Kit's own counter has the last word on the length.
 - The loader refuses every invisible format character in `builder` and `steps` commands, so a zero-width joiner or a soft hyphen there (even a harmless one) stops the build; `validate` escapes a backslash in a name as it is, so a real carriage return and the text `\r` print alike.
 - A hard link under `voice.out\data` is not seen (a symbolic link or junction is refused).
+- `check.movedRefs: true` tells a spike by the word `spike` in the zip's name after the mod's own name, so a zip named after a plugin whose name starts with that word (`Spike-Traps-1.0.0.zip` from `{plugin}`) reads as a spike. Set `"spike"` or `"release"` for such a mod.
 - A voice section whose step makes no files still blocks your own `Main` archive suffix, and a reuse-only section that sets `wwiseProject` or `faces` gets no note that they are unused.
 - A `builder.prebuilt` build checks dist against the game installs found, not against `--game`.
 - If a `voice` run fails after `voice.reuse` copied a recording over a line that used to have a WAV, putting that WAV back can leave the copy in place. Delete `.build\voice` after a failed run that changed which lines have WAVs.

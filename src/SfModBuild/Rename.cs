@@ -39,7 +39,7 @@ internal static class Rename
         "  path call: Path.Combine(scripts, \"OLD\", ...), Path.Join or os.path.join); each path and whole string outside\n" +
         "  the scripts and sfmod.json is listed with its line, since an asset folder named OLD isn't moved, and \"OLD\"\n" +
         "  anywhere else (it may be a name players see) is listed and left as it is\n" +
-        "  UTF-16 text files aren't changed: a WARNING names each one that holds old names\n" +
+        "  a text file that holds old names but is UTF-16 or isn't UTF-8 stops it with a PROBLEM: save it as UTF-8\n" +
         "  kept: every name the project's bej-exceptions.txt lists (or --exceptions <file>; \"Name*\" is a prefix) and each --keep\n" +
         "  the prefix alone (a name put together in code, \"MyMod_\" + x) is renamed too and listed with its line: check\n" +
         "  each one by hand\n" +
@@ -218,6 +218,7 @@ internal static class Rename
         // OLD:Script (not "OLD: text"), OLD/ and OLD\, or OLD at the end of a path (Scripts\Source\OLD</Folder>, ...OLD;)
         var nsRx = nsOld == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(nsOld) + @"(?=:[A-Za-z_]|[/\\])|(?<=[/\\])" + Regex.Escape(nsOld) + @"(?![A-Za-z0-9_.:\-])",
             RegexOptions.CultureInvariant);
+        var nsCaseRx = nsOld == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(nsOld) + @"(?=:[A-Za-z_]|[/\\])", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
         var nsListRx = nsOld == null ? null : new Regex("(?<=\")" + Regex.Escape(nsOld) + "(?=\")", RegexOptions.CultureInvariant);
         // outside sfmod.json, "OLD" as a whole string names the folder only in a path call; elsewhere it may be a name players see
         var pathCall = new Regex(@"\b(?:Path\.(?:Combine|Join)|os\.path\.join)\s*\(", RegexOptions.CultureInvariant);
@@ -252,12 +253,13 @@ internal static class Rename
             if (size > MaxTextBytes) { Log.Write($"rename: {rel} skipped (over 16 MB)"); continue; }
             var data = ReadBytes(file);
             if (data == null) { plan.Warnings.Add($"{Common.OneLine(rel)} couldn't be read; not changed"); continue; }
-            // UTF-16 text (Windows PowerShell 5's > and Out-File write it) isn't changed, but old names in it are named
+            // UTF-16 text (Windows PowerShell 5's > and Out-File write it) isn't changed, so one that holds old names
+            // stops the rename: the other files would name the new names while it still names the old ones
             if (data.Length >= 2 && ((data[0] == 0xFF && data[1] == 0xFE) || (data[0] == 0xFE && data[1] == 0xFF)))
             {
                 var wide = (data[0] == 0xFF ? Encoding.Unicode : Encoding.BigEndianUnicode).GetString(data, 2, data.Length - 2);
                 if ((from != null && wide.Contains(from, StringComparison.Ordinal)) || (nsOld != null && wide.Contains(nsOld, StringComparison.Ordinal)))
-                    plan.Warnings.Add($"{Common.OneLine(rel)} is UTF-16 text, so it wasn't changed; save it as UTF-8 and run again, or edit it by hand");
+                    plan.Problems.Add($"{Common.OneLine(rel)} is UTF-16 text that holds old names, which the rename can't change; save it as UTF-8 and run again");
                 continue;
             }
             if (data.AsSpan().IndexOf((byte)0) >= 0) { Log.Write($"rename: {rel} skipped (binary)"); continue; }
@@ -266,7 +268,7 @@ internal static class Rename
             catch (DecoderFallbackException)
             {
                 if ((from != null && data.AsSpan().IndexOf(Encoding.ASCII.GetBytes(from)) >= 0) || (nsOld != null && data.AsSpan().IndexOf(Encoding.ASCII.GetBytes(nsOld)) >= 0))
-                    plan.Warnings.Add($"{Common.OneLine(rel)} isn't UTF-8 text, so it wasn't changed; edit it by hand");
+                    plan.Problems.Add($"{Common.OneLine(rel)} isn't UTF-8 text and holds old names, which the rename can't change; save it as UTF-8 and run again");
                 continue;
             }
             if (isDoc)
@@ -359,6 +361,9 @@ internal static class Rename
                     }
                     return nsNew!;
                 });
+                foreach (Match m in nsCaseRx!.Matches(text))
+                    if (m.Value != nsOld)
+                        plan.Warnings.Add($"{Common.OneLine(rel)}: {m.Value}{text[m.Index + m.Length]} is the namespace {nsOld} in another case, so it wasn't renamed (Papyrus and Windows paths ignore case: change it to {nsNew} by hand)");
                 // the namespace as a whole string names its folder: sfmod.json's "namespaces": ["OLD"] (the plugin's
                 // and each part's; nothing else there, so a "name" that is the same word stays), and a builder's
                 // Path.Combine(scripts, "OLD", ...), which is listed; elsewhere it may be a name players see, so it
@@ -391,7 +396,9 @@ internal static class Rename
         if (from != null)
         {
             // Papyrus and file names ignore case, so MyMod_QuestScript is in mymod_questscript.psc too
-            var renamedNames = new Dictionary<string, string>(plan.Names, StringComparer.OrdinalIgnoreCase);
+            // (one name may be spelled in two cases, MyMod_QuestScript and MyMod_Questscript: the first one counts)
+            var renamedNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (old, renamed) in plan.Names) renamedNames.TryAdd(old, renamed);
             foreach (var (path, rel, _) in texts.Where(t => Path.GetExtension(t.Path).Equals(".psc", StringComparison.OrdinalIgnoreCase)))
             {
                 var name = Path.GetFileNameWithoutExtension(path);
