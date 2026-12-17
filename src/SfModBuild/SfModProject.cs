@@ -52,7 +52,14 @@
 //     "check": {
 //       "checker": "path/to/sf-mod-check.exe",     default: sf-mod-check or sfmodcheck on PATH
 //       "required": false,                         true: a missing checker fails the build
-//       "args": []                                 extra options for the checker's release command
+//       "args": [],                                extra options for the checker's release command
+//       "movedRefs": true                          compare each zip with an older build of it for moved persistent
+//                                                  references (default false): true decides by the zip's name (the word
+//                                                  spike in it makes a spike), or "spike" or "release". A spike is
+//                                                  compared with the newest older zip (spike or release) and a move is a
+//                                                  WARNING with a line for the test notes; a release with the newest older
+//                                                  release zip, and a move fails the check. Older zips are looked for in
+//                                                  zip.folder (same name, lower {version}); --moved-since in args wins
 //     },
 //     "voice": {                                   new voice lines from WAVs (leave out when unused); with xbox it also
 //                                                  makes the console copies of every voice .wem (WAV or decoded PC .wem)
@@ -109,6 +116,9 @@ internal sealed record ProjectProblem(string Field, string Problem, string Fix, 
     public string Format(string file) =>
         Common.OneLine($"{(IsWarning ? "WARNING" : "PROBLEM")}: {file}: {Field}: {Problem} Fix: {Fix}");
 }
+
+/// <summary>check.movedRefs: off, or on with the kind of build (Auto: the zip's name says).</summary>
+internal enum MovedRefsMode { Off, Auto, Spike, Release }
 
 /// <summary>A loaded sfmod.json with every path made absolute.</summary>
 internal sealed class SfModProject
@@ -233,6 +243,9 @@ internal sealed class SfModProject
     public string? Checker { get; init; }
     public bool CheckRequired { get; init; }
     public required IReadOnlyList<string> CheckArgs { get; init; }
+    /// <summary>check.movedRefs: whether check compares the zip with an older build for moved persistent references,
+    /// and as what kind of build.</summary>
+    public MovedRefsMode CheckMovedRefs { get; init; }
     /// <summary>creations.features: the Markdown file the description command reads (full path), or null for the default
     /// (FEATURES-{name}.md, else FEATURES.md, beside sfmod.json).</summary>
     public string? CreationsFeatures { get; init; }
@@ -311,7 +324,7 @@ internal sealed class SfModProject
     static readonly string[] ScriptsFields = { "source", "namespaces", "files", "optimize" };
     static readonly string[] BuilderFields = { "project", "command", "prebuilt", "args" };
     static readonly string[] ZipFields = { "name", "folder", "files", "archives", "split" };
-    static readonly string[] CheckFields = { "checker", "required", "args" };
+    static readonly string[] CheckFields = { "checker", "required", "args", "movedRefs" };
     public static readonly string[] BuilderPlaceholders = { "data", "dist", "scripts", "stage", "version" };
     public static readonly string[] ZipPlaceholders = { "name", "plugin", "version" };
     static readonly string[] PluginExtensions = { ".esm", ".esp", ".esl" };
@@ -494,7 +507,7 @@ internal sealed class SfModProject
                 if (zs.ValueKind is JsonValueKind.True or JsonValueKind.False) zipSplit = zs.GetBoolean();
                 else Error("zip.split", $"it is a {Kind(zs)}, not true or false.", "write true (one zip per plugin, the default) or false (every plugin in one zip).");
             }
-            var (checker, checkRequired, checkArgs) = Check(root);
+            var (checker, checkRequired, checkArgs, movedRefs) = Check(root);
             var (featuresFile, creationsDrop, creationsDropSentences) = Creations(root);
 
             if (plugin == null || name == null || version == null || builder == null || steps == null || dist == null
@@ -506,7 +519,7 @@ internal sealed class SfModProject
                 BuilderProject = builder.Project, BuilderCommand = builder.Command, BuilderPrebuilt = builder.Prebuilt,
                 BuilderArgs = builder.Args, AfterPlugin = steps.Value.AfterPlugin, AfterPack = steps.Value.AfterPack, Dist = dist, Stage = stage, Xbox = xbox,
                 CreationsOut = creationsOut, Parts = parts, Archives = extra, ZipName = zipName, ZipFolder = zipFolder, ZipFiles = zipFiles, ZipArchives = zipArchives,
-                Checker = checker, CheckRequired = checkRequired, CheckArgs = checkArgs, ZipSplit = zipSplit, Voice = voice,
+                Checker = checker, CheckRequired = checkRequired, CheckArgs = checkArgs, CheckMovedRefs = movedRefs, ZipSplit = zipSplit, Voice = voice,
                 CreationsFeatures = featuresFile, CreationsDrop = creationsDrop, CreationsDropSentences = creationsDropSentences,
             };
             foreach (var a in zipArchives)
@@ -1598,13 +1611,13 @@ internal sealed class SfModProject
             return (zipName, zipFolder, files, archives);
         }
 
-        (string?, bool, List<string>?) Check(JsonElement root)
+        (string?, bool, List<string>?, MovedRefsMode) Check(JsonElement root)
         {
-            if (!root.TryGetProperty("check", out var c) || c.ValueKind == JsonValueKind.Null) return (null, false, new List<string>());
+            if (!root.TryGetProperty("check", out var c) || c.ValueKind == JsonValueKind.Null) return (null, false, new List<string>(), MovedRefsMode.Off);
             if (c.ValueKind != JsonValueKind.Object)
             {
                 Error("check", $"it is a {Kind(c)}, not an object.", "write it like \"check\": { \"required\": true }, or leave it out.");
-                return (null, false, null);
+                return (null, false, null, MovedRefsMode.Off);
             }
             Fields(c, "check.", CheckFields);
             string? checker = null;
@@ -1617,7 +1630,27 @@ internal sealed class SfModProject
             }
             var required = Bool(c, "required", false, "check.required");
             var args = StringList(c, "args", "check.args", "[\"--strict\"]");
-            return (checker, required, args);
+            return (checker, required, args, MovedRefs(c));
+        }
+
+        /// <summary>check.movedRefs: false (default), true (the zip's name tells a spike from a release), "spike" or "release".</summary>
+        MovedRefsMode MovedRefs(JsonElement c)
+        {
+            if (!c.TryGetProperty("movedRefs", out var v) || v.ValueKind == JsonValueKind.Null) return MovedRefsMode.Off;
+            const string fix = "write true (a zip whose name has the word spike is a spike, any other a release), \"spike\", \"release\" or false.";
+            switch (v.ValueKind)
+            {
+                case JsonValueKind.True: return MovedRefsMode.Auto;
+                case JsonValueKind.False: return MovedRefsMode.Off;
+                case JsonValueKind.String when v.GetString() == "spike": return MovedRefsMode.Spike;
+                case JsonValueKind.String when v.GetString() == "release": return MovedRefsMode.Release;
+                case JsonValueKind.String:
+                    Error("check.movedRefs", $"\"{v.GetString()}\" isn't a value it takes.", fix);
+                    return MovedRefsMode.Off;
+                default:
+                    Error("check.movedRefs", $"it is a {Kind(v)}, not true, false, \"spike\" or \"release\".", fix);
+                    return MovedRefsMode.Off;
+            }
         }
 
         /// <summary>The creations section, read by the description command: the FEATURES file (null for the default),

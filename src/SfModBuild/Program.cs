@@ -11,6 +11,7 @@
 //   sf-mod-build description [sfmod.json] [--features <file>] [--out <file>] [--verbose] [--log <file>]
 //   sf-mod-build check [sfmod.json] [--game <folder>] [--checker <exe>] [--require-check] [--verbose] [--log <file>]
 //   sf-mod-build build [sfmod.json] [--game <folder>] [--checker <exe>] [--require-check] [--verbose] [--log <file>]
+//   sf-mod-build rename [folder] --from <old prefix> --to <new prefix> [--namespace <OLD>=<NEW>] [--exceptions <file>] [--keep <name>]... [--write]
 //   sf-mod-build --help | --version
 // Exit codes: 0 OK, 1 the build or the check failed, 2 bad input or setup (a wrong option, a missing tool).
 using SfModBuild;
@@ -60,6 +61,9 @@ namespace SfModBuild
             "              at most, CRLF\n" +
             "  check       run sf-mod-check (or sfmodcheck) release on the zip (on each zip, for a mod with parts)\n" +
             "  build       compile, plugin, voice (with a voice section), pack, zip and check in order\n" +
+            "  rename      rename the mod's own record names (an EditorID prefix) and script namespace in its source\n" +
+            "              files and ids.lock.json keys, keeping the names bej-exceptions.txt lists; a dry run\n" +
+            "              unless --write\n" +
             "options for every command:\n" +
             "  --verbose       troubleshooting log on stderr (lines start \"log: \")\n" +
             "  --log <file>    the same log, with times, written to a file\n" +
@@ -98,6 +102,7 @@ namespace SfModBuild
                     "repack" => RunCommand(args, Repack.Spec, Repack.Usage, p => Repack.Run(p, stdout), stdout),
                     "description" => RunCommand(args, Description.Spec, Description.Usage, p => Description.WithUtf8Console(stdout, w => Description.Run(p, w)), stdout),
                     "check" => RunCommand(args, Check.Spec, Check.Usage, p => Check.Run(p, env, stdout), stdout),
+                    "rename" => RunCommand(args, Rename.Spec, Rename.Usage, p => Rename.Run(p, stdout), stdout),
                     "build" => Compile.ReleaseAsked(args[1..], Build.Spec) is { } buildWhy
                         ? Refuse(buildWhy)
                         : RunCommand(args, Build.Spec, Build.Usage, p => Build.Run(p, env, stdout), stdout),

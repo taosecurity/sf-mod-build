@@ -584,6 +584,24 @@ public partial class CompileTests
         }
     }
 
+    // 0.9.0 (next step 3): the drive-root refusal's Fix said "outside those folders" though it named no folder
+    [Fact]
+    public void CheckOnlyAtADriveRootSaysWhatToGiveInstead()
+    {
+        var (t, sfmod, game, env) = Setup();
+        using (t)
+        {
+            env.ExecResult = FakeCompiler;
+            var root = Path.GetPathRoot(t.Path)!;
+            var code = RunApp(env, out var output, "compile", sfmod, "--game", game, "--check-only", "--out", root);
+            Assert.Equal(ExitCodes.BadInput, code);
+            Assert.Contains("is a drive root", output);
+            Assert.DoesNotContain("those folders", output);
+            Assert.Contains("a folder of its own inside a drive, not the drive itself", output);
+            Assert.Empty(env.Execs);
+        }
+    }
+
     [Fact]
     public void CheckOnlyGivesAnOldPexInOutNoCredit()
     {

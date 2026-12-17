@@ -236,7 +236,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   deleted: ask the person to move it out of dist. After an update from 0.3.0 or earlier the first build may name
   the builder's own extra files this way once; they can be deleted.
 - With a voice section: `<voice.out>\lines.tsv` (the voice-lines list), `<voice.out>\cache.json` (what was made from
-  which WAV and text), `<voice.out>\wwise\` (the project copy), `<voice.out>\work\` (emptied on each run that makes
+  which WAV and text), with `"xbox"` `<voice.out>\console-made.json` (the PC `.wem` each console copy was made
+  for; pack refuses a console copy made for another one), `<voice.out>\wwise\` (the project copy), `<voice.out>\work\` (emptied on each run that makes
   lines) and `<voice.out>\data\Sound\Voice\<Plugin>\<voice type>\<FILENAME>.wem` and `.ffxanim`, which pack puts in
   `<dist>\<Plugin> - Main.ba2` (uncompressed). The voice step deletes a file in `<voice.out>\data` when no current
   line with a WAV has it.
@@ -321,9 +322,10 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   0.3.0); they can't be used with `"xbox": true`. Otherwise put their files in the assets folder, so pack builds
   them into the mod's own archives, or use the `archives` list (since 0.4.0) for a folder pack should pack as its
   own archive or a ready archive to copy; that can't be used with `"xbox": true` either.
-- Known limits (0.8.0): `repack` recompresses copied entries (another tool's zip may get other compressed bytes); `description` reads
-  4-space code and lazy list lines as paragraphs; hard links under `voice.out\data` aren't seen; `compile --check-only` stops at the
-  first failing script.
+- Known limits (0.8.0): `repack` recompresses copied entries (another tool's zip may get other compressed bytes); hard links
+  under `voice.out\data` aren't seen; `compile --check-only` stops at the first failing script. (0.9.0: `description`
+  reads 4-space code as code and lazy list lines as part of their item, and without `--out` its PROBLEM and RESULT
+  lines go to stderr, so stdout holds the description only.)
 - With `"xbox": true`, pack fills creations-out before `steps.afterPack` runs, so a file an afterPack command
   adds to dist or changes there reaches the zip but not creations-out. A command whose output must ship on both
   goes in `steps.afterPlugin`. A file an afterPack command writes into creations-out itself stops the next pack

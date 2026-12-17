@@ -4,7 +4,7 @@ using Xunit;
 
 namespace SfModBuild.Tests;
 
-// 0.7.0 (PMTW6) small items: triage rows 1, 6, 7, 21 of sf-mod-build and the records-only closing note.
+// 0.7.0 small items: triage rows 1, 6, 7, 21 of sf-mod-build and the records-only closing note.
 public partial class ZipCheckBuildTests
 {
     // row 7: validate says what compile already refused
@@ -22,7 +22,7 @@ public partial class ZipCheckBuildTests
         }
     }
 
-    // bug hunt (step 9 of the relay): validate's xbox line names the _ps archive that pack writes
+    // 0.7.0 bug hunt: validate's xbox line names the _ps archive that pack writes
     [Fact]
     public void ValidateXboxLineNamesThePsArchive()
     {

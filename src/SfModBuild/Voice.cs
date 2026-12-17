@@ -161,8 +161,8 @@ internal static class Voice
                 fix = $"make sure this account can read every folder under {folder} and that no other program has it open, then run the step again";
                 return $"the voice.out folder {folder} couldn't be checked ({e.Message})";
             }
-        // the two files the step rewrites in place: a file link there would make it write over the file it points to
-        foreach (var file in new[] { Path.Combine(voice.Out, "cache.json"), Path.Combine(voice.Out, "wwise", "copied-from.txt") })
+        // the files the step rewrites in place: a file link there would make it write over the file it points to
+        foreach (var file in new[] { Path.Combine(voice.Out, "cache.json"), Path.Combine(voice.Out, ConsoleMadeFile), Path.Combine(voice.Out, "wwise", "copied-from.txt") })
             try
             {
                 if (new FileInfo(file).LinkTarget is { } target)
@@ -353,6 +353,7 @@ internal static class Voice
         // with the same number never share an entry; my own lines keep their 0.6.0 keys)
         var cachePath = Path.Combine(voice.Out, "cache.json");
         var cache = ReadCache(cachePath);
+        var wwiseChoice = new WwiseChoice(p.Get("--wwise"));
         var newCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var todo = new Dictionary<Group, List<(Line Line, string Wav, string Face)>>();
         foreach (var g in groups)
@@ -397,7 +398,7 @@ internal static class Voice
                 var dir = g.Owner == project.Plugin ? workDir : Path.Combine(workDir, "replace", g.Owner);
                 Directory.CreateDirectory(dir);
                 string GroupRel(Line l, string ext) => Rel(g.Owner, l, ext);
-                var code = Convert(project, voice, env, stdout, p.Get("--wwise"), tools, g.WavRoot!, todo[g], dir, GroupRel);
+                var code = Convert(project, voice, env, stdout, wwiseChoice, tools, g.WavRoot!, todo[g], dir, GroupRel);
                 if (code != ExitCodes.Ok) return code;
                 code = Lips(voice, env, stdout, tools, todo[g], dir, GroupRel);
                 if (code != ExitCodes.Ok) return code;
@@ -431,7 +432,13 @@ internal static class Voice
                         Log.Write($"voice: deleted {f} (no current line has it)");
                     }
             }
-            WriteCache(cachePath, newCache);
+            // with "xbox", the console entries of the last run stay until the console step writes its own, so a
+            // console step that fails doesn't make the next run convert every console file again
+            var written = new Dictionary<string, string>(newCache, StringComparer.OrdinalIgnoreCase);
+            if (project.Xbox)
+                foreach (var (k, v) in cache)
+                    if (k.StartsWith("console\\", StringComparison.OrdinalIgnoreCase)) written.TryAdd(k, v);
+            WriteCache(cachePath, written);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -444,11 +451,11 @@ internal static class Voice
         if (project.Xbox)
         {
             var files = new List<ConsoleFile>();
-            foreach (var w in work) files.Add(new ConsoleFile(Rel(w.Owner, w.Line, ".wem"), w.Wav, Decode: false));
-            foreach (var x in reused) files.Add(new ConsoleFile(Rel(project.Plugin, x.Line, ".wem"), x.Wem, Decode: true));
+            foreach (var w in work) files.Add(new ConsoleFile(Rel(w.Owner, w.Line, ".wem"), w.Wav, Decode: false, Path.Combine(voice.Data, Rel(w.Owner, w.Line, ".wem"))));
+            foreach (var x in reused) files.Add(new ConsoleFile(Rel(project.Plugin, x.Line, ".wem"), x.Wem, Decode: true, x.Wem));
             foreach (var f in project.Assets?.General ?? Array.Empty<SfModProject.AssetFile>())
-                if (IsVoiceWem(f.Relative)) files.Add(new ConsoleFile(f.Relative, f.Full, Decode: true));
-            var code = ConsoleCopies(voice, env, stdout, p, tools: Path.Combine(game.Folder, "Tools"), files, cache, newCache, cachePath);
+                if (IsVoiceWem(f.Relative)) files.Add(new ConsoleFile(f.Relative, f.Full, Decode: true, f.Full));
+            var code = ConsoleCopies(voice, env, stdout, p, wwiseChoice, tools: Path.Combine(game.Folder, "Tools"), files, cache, newCache, cachePath);
             if (code != ExitCodes.Ok) return code;
             consoleNote = $"; {files.Count} console cop{(files.Count == 1 ? "y" : "ies")} each in {voice.DataXbox} and {voice.DataPs}";
         }
@@ -470,9 +477,25 @@ internal static class Voice
         return ExitCodes.Ok;
     }
 
-    /// <summary>One file that gets console copies: its path in the archive (Sound\Voice\...), and what it is made
-    /// from: a WAV, or a PC .wem that vgmstream decodes first.</summary>
-    sealed record ConsoleFile(string Rel, string Source, bool Decode);
+    /// <summary>One file that gets console copies: its path in the archive (Sound\Voice\...), what it is made from (a
+    /// WAV, or a PC .wem that vgmstream decodes first) and the PC .wem the PC Main gets for it.</summary>
+    sealed record ConsoleFile(string Rel, string Source, bool Decode, string Pc);
+
+    /// <summary>voice.out\console-made.json: for each console voice file (Sound\Voice\... with backslashes), the
+    /// SHA-256 of the PC .wem its console copies were made or checked for, written when the console step succeeds.
+    /// pack compares it with the PC .wem it packs, so console copies made for an older PC .wem never ship.</summary>
+    public const string ConsoleMadeFile = "console-made.json";
+
+    /// <summary>The SHA-256 (hex) of a file.</summary>
+    public static string FileHash(string path)
+    {
+        using var s = File.OpenRead(path);
+        return System.Convert.ToHexString(SHA256.HashData(s));
+    }
+
+    /// <summary>The console-made record of the last console step that succeeded (empty when there is none or it
+    /// can't be read).</summary>
+    public static Dictionary<string, string> ReadConsoleMade(SfModProject.VoiceSection voice) => ReadCache(Path.Combine(voice.Out, ConsoleMadeFile));
 
     /// <summary>True when a path in an archive (either separator) is a .wem under Sound\Voice\.</summary>
     public static bool IsVoiceWem(string relative)
@@ -538,7 +561,7 @@ internal static class Voice
     /// <summary>Makes the Xbox and PlayStation copies (one Wwise run for both platforms) of the files that changed
     /// since the last run, checks each is WEM Opus, puts them in voice.out\data-xbox and data-ps, deletes the old
     /// files there, and writes the cache with the console entries added.</summary>
-    static int ConsoleCopies(SfModProject.VoiceSection voice, IHostEnv env, TextWriter stdout, ParsedArgs p, string tools, List<ConsoleFile> files,
+    static int ConsoleCopies(SfModProject.VoiceSection voice, IHostEnv env, TextWriter stdout, ParsedArgs p, WwiseChoice wwiseChoice, string tools, List<ConsoleFile> files,
         Dictionary<string, string> cache, Dictionary<string, string> newCache, string cachePath)
     {
         static string Under(string folder, string rel) => Path.Combine(folder, rel.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar));
@@ -615,7 +638,7 @@ internal static class Voice
                 }
             }
 
-            var tool = WwiseReady(voice, env, stdout, p.Get("--wwise"), tools);
+            var tool = WwiseReady(voice, env, stdout, wwiseChoice, tools);
             if (tool == null) return ExitCodes.BadInput;
             var (wwise, wproj) = tool.Value;
             // Data-style paths in Root and Destination, so one run covers my own lines and every replaced master's
@@ -687,10 +710,15 @@ internal static class Voice
                     }
             }
             WriteCache(cachePath, newCache);
+            // which PC .wem each console copy now stands for, so a lone pack can tell a stale console copy
+            var made = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in files)
+                made.TryAdd(f.Rel.Replace('/', '\\'), FileHash(f.Pc));
+            WriteCache(Path.Combine(voice.Out, ConsoleMadeFile), made);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({voice.DataXbox} or {voice.DataPs} can't be tidied: {e.Message}. Fix: close any program using files there and run again).");
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({voice.DataXbox} or {voice.DataPs} can't be tidied, or {ConsoleMadeFile} written: {e.Message}. Fix: close any program using files there and run again).");
             return ExitCodes.BadInput;
         }
         return ExitCodes.Ok;
@@ -1297,16 +1325,20 @@ internal static class Voice
     }
 
     /// <summary>WwiseConsole.exe and the Wwise project, or null (with the RESULT line) when either is missing.</summary>
-    static (string Wwise, string Project)? WwiseReady(SfModProject.VoiceSection voice, IHostEnv env, TextWriter stdout, string? wwiseOption, string tools)
+    static (string Wwise, string Project)? WwiseReady(SfModProject.VoiceSection voice, IHostEnv env, TextWriter stdout, WwiseChoice choice, string tools)
     {
-        var wwise = FindWwise(wwiseOption, env, out var error);
+        var wwise = FindWwise(choice.Option, env, out var error);
         if (wwise == null)
         {
             stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({error})");
             return null;
         }
-        if (WwiseVersion(wwise) is { } version && !(version.Major == 2021 && version.Minor == 1))
+        // once a run: the PC lines, each replaced master and the console copies each run Wwise
+        if (!choice.Warned && WwiseVersion(wwise) is { } version && !(version.Major == 2021 && version.Minor == 1))
+        {
+            choice.Warned = true;
             stdout.WriteLine($"WARNING  {wwise} is Wwise {version}, but the Creation Kit's project is made for Wwise 2021.1, so this one may refuse or change the project. Fix: install Wwise 2021.1 (such as 2021.1.14.8108) and give it with --wwise.");
+        }
         var wproj = WwiseProject(voice, tools, out error);
         if (wproj == null)
         {
@@ -1316,11 +1348,18 @@ internal static class Voice
         return (wwise, wproj);
     }
 
+    /// <summary>The --wwise option of a run, and whether its version WARNING has been printed (once a run).</summary>
+    sealed class WwiseChoice(string? option)
+    {
+        public string? Option { get; } = option;
+        public bool Warned { get; set; }
+    }
+
     /// <summary>Converts the WAVs to .wem with WwiseConsole convert-external-source, in one run.</summary>
-    static int Convert(SfModProject project, SfModProject.VoiceSection voice, IHostEnv env, TextWriter stdout, string? wwiseOption, string tools, string wavRoot,
+    static int Convert(SfModProject project, SfModProject.VoiceSection voice, IHostEnv env, TextWriter stdout, WwiseChoice wwiseChoice, string tools, string wavRoot,
         List<(Line Line, string Wav, string Face)> todo, string workDir, Func<Line, string, string> rel)
     {
-        if (WwiseReady(voice, env, stdout, wwiseOption, tools) is not { } tool) return ExitCodes.BadInput;
+        if (WwiseReady(voice, env, stdout, wwiseChoice, tools) is not { } tool) return ExitCodes.BadInput;
         var (wwise, wproj) = tool;
         var sources = Path.Combine(workDir, "convert.wsources");
         var output = Path.Combine(workDir, "wem");

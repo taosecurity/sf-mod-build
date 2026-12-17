@@ -318,4 +318,84 @@ public class DescriptionTests
         Assert.Contains("isn't a whole sentence", p);
         Assert.Contains("a whole list item", p);
     }
+
+    // 0.9.0 (next step 3, the 0.8.x nits): 4-space code was read as a paragraph, a lazy list line (a list item's text
+    // going on at the left edge) became a paragraph of its own, and a blank line between list items split the list
+    [Theory]
+    [InlineData("Intro.\n\n    coc MadeUpKitchen\n    player.additem f 1\n\nOutro.", "Intro.\n\ncoc MadeUpKitchen\nplayer.additem f 1\n\nOutro.")]
+    [InlineData("Intro.\n\n\tcoc MadeUpKitchen\n\n\tqqq\n\nOutro.", "Intro.\n\ncoc MadeUpKitchen\n\nqqq\n\nOutro.")]
+    [InlineData("Intro.\n\n      if (x)\n          go();\n\nOutro.", "Intro.\n\n  if (x)\n      go();\n\nOutro.")]
+    [InlineData("Intro text that\n    goes on.", "Intro text that goes on.")]
+    [InlineData("- One item that\ngoes on.\n- Two.", "- One item that goes on.\n- Two.")]
+    [InlineData("- Bread:\n  - white bread that\nis soft\n- Two.", "- Bread:\n   - white bread that is soft\n- Two.")]
+    [InlineData("- One.\n\n- Two.\n\nOutro.", "- One.\n- Two.\n\nOutro.")]
+    [InlineData("1. One.\n\n2. Two.", "1. One.\n2. Two.")]
+    [InlineData("- Bread:\n\n  - white\n\n  - rye\n\nOutro.", "- Bread:\n   - white\n   - rye\n\nOutro.")]
+    [InlineData("- One.\n\n  More about one.\n- Two.", "- One. More about one.\n- Two.")]
+    [InlineData("- One.\n- Two.\n\nOutro.", "- One.\n- Two.\n\nOutro.")]
+    [InlineData("- One.\n\n| a | b |\n|---|---|\n| 1 | 2 |", "- One.\n\n| a | b |\n| 1 | 2 |")]
+    public void IndentedCodeLazyListLinesAndLooseListsReadAsTheyShow(string markdown, string expected)
+    {
+        var r = Description.Make(markdown, Array.Empty<string>(), Array.Empty<string>());
+        Assert.Empty(r.Problems);
+        Assert.Equal(expected, r.Text);
+    }
+
+    // 0.9.0 (next step 3): naming a heading and a subheading under it in creations.drop reported the subheading as
+    // matching nothing (exit 2), though it was left out with its parent
+    [Fact]
+    public void ASubheadingUnderADroppedHeadingCountsAsMatched()
+    {
+        var r = Description.Make("## Keep\n\nk\n\n## Building\n\nb\n\n### From source\n\ns\n\n## After\n\na",
+            new[] { "Building", "from source" }, Array.Empty<string>());
+        Assert.Empty(r.Problems);
+        Assert.Equal("KEEP\n\nk\n\nAFTER\n\na", r.Text);
+        Assert.Equal(new[] { "Building", "from source" }, r.Dropped);
+    }
+
+    // 0.9.0 (next step 3): without --out the PROBLEM and RESULT lines went to stdout, so `description > file` on a
+    // failure filled the file with them; now stdout carries only the description and the rest goes to stderr
+    [Fact]
+    public void WithoutOutAFailureWritesNothingToStdout()
+    {
+        using var t = Mod(creations: """
+              "creations": { "drop": ["No Such Heading"] },
+            """);
+        var code = RunApp(out var output, "description", Path.Combine(t.Path, "sfmod.json"));
+        Assert.Equal(ExitCodes.BadInput, code);
+        Assert.Equal("", output);
+        using var t2 = Mod(features: "# Long\n\n## Full description\n\n" + new string('a', 10_001) + "\n");
+        code = RunApp(out output, "description", Path.Combine(t2.Path, "sfmod.json"));
+        Assert.Equal(ExitCodes.Failed, code);
+        Assert.Equal("", output);
+        using var t3 = Mod(features: null);
+        code = RunApp(out output, "description", Path.Combine(t3.Path, "sfmod.json"));
+        Assert.Equal(ExitCodes.BadInput, code);
+        Assert.Equal("", output);
+    }
+
+    [Fact]
+    public async Task WithoutOutTheProblemAndResultLinesAreOnStderr()
+    {
+        using var t = Mod(creations: """
+              "creations": { "drop": ["No Such Heading"] },
+            """);
+        var dll = typeof(App).Assembly.Location;
+        var dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } host ? host : "dotnet";
+        var start = new System.Diagnostics.ProcessStartInfo(dotnet)
+        {
+            CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+        };
+        foreach (var a in new[] { "exec", dll, "description", Path.Combine(t.Path, "sfmod.json") }) start.ArgumentList.Add(a);
+        using var run = System.Diagnostics.Process.Start(start)!;
+        var said = run.StandardOutput.ReadToEndAsync();
+        var errors = run.StandardError.ReadToEndAsync();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await run.WaitForExitAsync(limit.Token);
+        Assert.Equal(ExitCodes.BadInput, run.ExitCode);
+        Assert.Equal("", await said);
+        var err = await errors;
+        Assert.Contains("PROBLEM: creations.drop: no heading reads \"No Such Heading\"", err);
+        Assert.Contains("RESULT: CANNOT DESCRIBE", err);
+    }
 }

@@ -2,19 +2,19 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <!-- Runs on a newer .NET too (for example a machine with only the .NET 10 SDK). -->
+    <!-- Lets the builder start on a machine whose only .NET runtime is a later major version. -->
     <RollForward>Major</RollForward>
     <!-- Lock transitive dependency versions so every restore gets the same packages. Commit packages.lock.json. -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Exact pins: BuildKit 0.6.3 is tested with Mutagen.Bethesda.Starfield 0.54.4. -->
-    <PackageReference Include="Taosecurity.Starfield.BuildKit" Version="[0.6.3]" />
-    <PackageReference Include="Mutagen.Bethesda.Starfield" Version="[0.54.4]" />
+    <!-- Exact pins: BuildKit 0.8.1 is built and tested with Mutagen.Bethesda.Starfield 0.55.0. -->
+    <PackageReference Include="Taosecurity.Starfield.BuildKit" Version="[0.8.1]" />
+    <PackageReference Include="Mutagen.Bethesda.Starfield" Version="[0.55.0]" />
   </ItemGroup>
 
 </Project>

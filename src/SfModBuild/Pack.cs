@@ -567,6 +567,7 @@ internal static class Pack
         xbox = ps = null;
         var voice = project.Voice;
         var swap = new Dictionary<string, (string Xbox, string Ps)>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string>? made = null;
         try
         {
             var files = Directory.GetFiles(main, "*", SearchOption.AllDirectories).Order(StringComparer.OrdinalIgnoreCase).ToList();
@@ -584,6 +585,14 @@ internal static class Pack
                     if (Voice.WemFormat(copy) is var tag && tag != Voice.OpusTag)
                         return $"{copy}, the {platform} copy of {rel}, isn't WEM Opus (its format tag is {(tag is { } x ? $"0x{x:X4}" : "missing: not a RIFF file")}; consoles need 0x{Voice.OpusTag:X4}), so it would play silent on {platform}. Fix: run sf-mod-build voice to make it again, and never copy a PC .wem into {voice.DataXbox} or {voice.DataPs}";
                 }
+                // the copies must stand for this PC .wem: the voice step records the PC .wem each was made or checked
+                // for, so a PC .wem changed since (a new recording in assets.source, or a voice run whose console
+                // step failed) never ships beside an older console recording
+                made ??= Voice.ReadConsoleMade(voice);
+                if (!made.TryGetValue(rel.Replace('/', '\\'), out var stood))
+                    return $"{rel} in \"{project.Ba2Name}\" has console copies in {voice.DataXbox} and {voice.DataPs}, but {Path.Combine(voice.Out, Voice.ConsoleMadeFile)} doesn't name it, so they may be older than the PC .wem. Fix: run sf-mod-build voice, then pack again";
+                if (!string.Equals(stood, Voice.FileHash(w), StringComparison.OrdinalIgnoreCase))
+                    return $"the console copies of {rel} in {voice.DataXbox} and {voice.DataPs} were made for another PC .wem than the one \"{project.Ba2Name}\" gets (it changed after the voice step made them, or the voice step's console part didn't finish), so Xbox and PlayStation would play an older recording. Fix: run sf-mod-build voice, then pack again";
                 swap[rel] = pair;
             }
             xbox = Path.Combine(pack, "main-xbox");

@@ -7,7 +7,7 @@ points into it, so the starter plugin has no masters until you use something fro
 
 ## Build
 
-You need the .NET 9 SDK, Starfield on Steam with the Creation Kit installed (for its Papyrus compiler and
+You need the .NET 10 SDK, Starfield on Steam with the Creation Kit installed (for its Papyrus compiler and
 Archive2), and sf-mod-build. Then, in this folder:
 
 ```

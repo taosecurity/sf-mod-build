@@ -1,0 +1,218 @@
+using System.Text;
+using Xunit;
+
+namespace SfModBuild.Tests;
+
+/// <summary>0.9.0: sf-mod-build rename renames a made-up mod's EditorID prefix (MyMod_ to BejMM_), its script
+/// namespace and its ids.lock.json keys, keeps the names bej-exceptions.txt and --keep list, and writes only with --write.</summary>
+public class RenameTests
+{
+    static int RunApp(out string output, params string[] args)
+    {
+        var sw = new StringWriter();
+        var code = App.Run(args, new FakeHostEnv(), sw);
+        output = sw.ToString();
+        return code;
+    }
+
+    const string BuilderCs =
+        "var q = Quests.New(mod, \"MyMod_Quest\");\n" +
+        "Obj(\"MyMod_Option_Debug\", opt.FormKey);\n" +
+        "var work = Environment.GetEnvironmentVariable(\"MyMod_WORK\");\n" +
+        "var other = \"OtherAuthor_Thing\";\n" +
+        "copy.EditorID = \"MyMod_\" + r.EditorID;\n" +
+        "var script = \"MyMod:MainScript\";\n" +
+        "var inherited = \"MyMod_FromGalleria\";\n" +
+        "var done = \"BejMM_Older\";\n";
+
+    /// <summary>A made-up mod's project folder: builder, lock file, script, project file, exceptions, notes, a built
+    /// plugin, a list with a byte order mark and CRLF line ends, and a bin folder the rename must leave alone.</summary>
+    static string MakeMod(TempDir t)
+    {
+        t.File("Builder/Program.cs", BuilderCs);
+        t.File("ids.lock.json", "{\n  \"MyMod_Quest\": \"800\",\n  \"MyMod_Option_Debug\": \"801\",\n  \"MyMod_FromGalleria\": \"802\"\n}\n");
+        t.File("Scripts/Source/MyMod/MainScript.psc",
+            "ScriptName MyMod:MainScript Extends Quest\nGameplayOption Property MyMod_Option_Debug Auto Const Mandatory\n");
+        t.File("sfmod.json", "{ \"plugin\": \"MyMod.esm\", \"scripts\": { \"source\": \"Scripts/Source\", \"files\": [\"MyMod/MainScript\"] } }\n");
+        t.File("bej-exceptions.txt", "# inherited from another author\nMyMod_FromGalleria\n");
+        t.File("NOTES.md", "0.1.0 added MyMod_Quest.\n");
+        File.WriteAllBytes(Path.Combine(t.Path, "MyMod.esm"), Encoding.ASCII.GetBytes("TES4\0\0\0\0EDID MyMod_Quest\0"));
+        File.WriteAllBytes(Path.Combine(t.Path, "lists.tsv"), new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes("name\tworld\r\nMyMod_Cave\tCaveWorld\r\n")).ToArray());
+        t.File("Builder/bin/Debug/Generated.cs", "\"MyMod_Quest\"");
+        return t.Path;
+    }
+
+    static Dictionary<string, byte[]> Snapshot(string root) =>
+        Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .ToDictionary(f => Path.GetRelativePath(root, f), File.ReadAllBytes);
+
+    static string Read(string root, string rel) => File.ReadAllText(Path.Combine(root, rel));
+
+    [Fact]
+    public void DryRunListsTheChangesAndWritesNothing()
+    {
+        using var t = new TempDir();
+        var root = MakeMod(t);
+        var before = Snapshot(root);
+        var code = RunApp(out var o, "rename", root, "--from", "MyMod_", "--to", "BejMM_", "--namespace", "MyMod=BejMM", "--keep", "MyMod_WORK");
+        Assert.Equal(0, code);
+        Assert.Contains("dry run", o);
+        Assert.Contains("changed  ids.lock.json", o);
+        Assert.Contains("folder   " + Path.Combine("Scripts", "Source", "MyMod"), o);
+        Assert.Contains("RESULT: OK, dry run: would rename", o);
+        var after = Snapshot(root);
+        Assert.Equal(before.Keys.OrderBy(k => k), after.Keys.OrderBy(k => k));
+        foreach (var (k, v) in before) Assert.Equal(v, after[k]);
+    }
+
+    [Fact]
+    public void WriteRenamesNamesLockKeysAndNamespaceAndKeepsTheExceptions()
+    {
+        using var t = new TempDir();
+        var root = MakeMod(t);
+        var notes = File.ReadAllBytes(Path.Combine(root, "NOTES.md"));
+        var esm = File.ReadAllBytes(Path.Combine(root, "MyMod.esm"));
+        var code = RunApp(out var o, "rename", root, "--from", "MyMod_", "--to", "BejMM_", "--namespace", "MyMod=BejMM", "--keep", "MyMod_WORK", "--write");
+        Assert.Equal(0, code);
+        Assert.Contains("RESULT: OK, renamed", o);
+
+        var cs = Read(root, "Builder/Program.cs");
+        Assert.Contains("\"BejMM_Quest\"", cs);
+        Assert.Contains("\"BejMM_Option_Debug\"", cs);
+        Assert.Contains("\"MyMod_WORK\"", cs);              // --keep
+        Assert.Contains("\"MyMod_FromGalleria\"", cs);      // bej-exceptions.txt
+        Assert.Contains("\"OtherAuthor_Thing\"", cs);
+        Assert.Contains("\"BejMM_\" + r.EditorID", cs);     // a name made in code
+        Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":5: MyMod_ alone, a name made in code; renamed to BejMM_", o);
+        Assert.Contains("\"BejMM:MainScript\"", cs);        // namespace
+        Assert.Contains("\"BejMM_Older\"", cs);
+        Assert.DoesNotContain("BejBejMM", cs);
+
+        var lockText = Read(root, "ids.lock.json");
+        Assert.Contains("\"BejMM_Quest\": \"800\"", lockText);
+        Assert.Contains("\"BejMM_Option_Debug\": \"801\"", lockText);
+        Assert.Contains("\"MyMod_FromGalleria\": \"802\"", lockText);
+        Assert.Contains("lock keys: 2 renamed, 1 kept", o);
+
+        Assert.False(Directory.Exists(Path.Combine(root, "Scripts", "Source", "MyMod")));
+        var psc = Read(root, "Scripts/Source/BejMM/MainScript.psc");
+        Assert.Contains("ScriptName BejMM:MainScript", psc);
+        Assert.Contains("Property BejMM_Option_Debug", psc);
+        Assert.Contains("\"BejMM/MainScript\"", Read(root, "sfmod.json"));
+
+        Assert.Equal("MyMod_FromGalleria", Read(root, "bej-exceptions.txt").Split('\n')[1]);
+        Assert.Equal(notes, File.ReadAllBytes(Path.Combine(root, "NOTES.md")));
+        Assert.Contains("docs     NOTES.md: 1 mention", o);
+        Assert.Equal(esm, File.ReadAllBytes(Path.Combine(root, "MyMod.esm")));
+        Assert.Contains("built    MyMod.esm still holds MyMod_ names", o);
+        Assert.Equal("\"MyMod_Quest\"", Read(root, "Builder/bin/Debug/Generated.cs"));
+    }
+
+    [Fact]
+    public void WriteKeepsTheByteOrderMarkAndLineEnds()
+    {
+        using var t = new TempDir();
+        var root = MakeMod(t);
+        Assert.Equal(0, RunApp(out _, "rename", root, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        var bytes = File.ReadAllBytes(Path.Combine(root, "lists.tsv"));
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
+        Assert.Equal("name\tworld\r\nBejMM_Cave\tCaveWorld\r\n", Encoding.UTF8.GetString(bytes[3..]));
+    }
+
+    [Fact]
+    public void ASecondRunFindsNothingToRename()
+    {
+        using var t = new TempDir();
+        var root = MakeMod(t);
+        Assert.Equal(0, RunApp(out _, "rename", root, "--from", "MyMod_", "--to", "BejMM_", "--keep", "MyMod_WORK", "--write"));
+        var before = Snapshot(root);
+        Assert.Equal(0, RunApp(out var o, "rename", root, "--from", "MyMod_", "--to", "BejMM_", "--keep", "MyMod_WORK", "--write"));
+        Assert.Contains("RESULT: OK, nothing to rename", o);
+        foreach (var (k, v) in before) Assert.Equal(v, File.ReadAllBytes(Path.Combine(root, k)));
+    }
+
+    [Fact]
+    public void ANewPrefixThatStartsWithTheOldOneIsNotAppliedTwice()
+    {
+        using var t = new TempDir();
+        t.File("Builder/Program.cs", "\"MyMod_Quest\"");
+        Assert.Equal(0, RunApp(out _, "rename", t.Path, "--from", "MyMod_", "--to", "MyMod_Bej_", "--write"));
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "MyMod_Bej_", "--write"));
+        Assert.Equal("\"MyMod_Bej_Quest\"", Read(t.Path, "Builder/Program.cs"));
+        Assert.Contains("nothing to rename", o);
+    }
+
+    [Fact]
+    public void ANewNameThatAlreadyExistsStopsTheRenameBeforeAnyWrite()
+    {
+        using var t = new TempDir();
+        var root = MakeMod(t);
+        t.File("Builder/Extra.cs", "var x = \"BejMM_Quest\";");
+        var before = Snapshot(root);
+        var code = RunApp(out var o, "rename", root, "--from", "MyMod_", "--to", "BejMM_", "--write");
+        Assert.Equal(1, code);
+        Assert.Contains("PROBLEM  MyMod_Quest would become BejMM_Quest, a name the project already has", o);
+        Assert.Contains("RESULT: NOT RENAMED", o);
+        foreach (var (k, v) in before) Assert.Equal(v, File.ReadAllBytes(Path.Combine(root, k)));
+    }
+
+    [Fact]
+    public void ThePrefixAloneThatIsListedToKeepIsKeptAndNamed()
+    {
+        using var t = new TempDir();
+        t.File("Builder/Copies.cs", "// copies of another author's records\n\ncopy.EditorID = \"MyMod_\" + r.EditorID;\nvar own = \"MyMod_Quest\";\n");
+        t.File("bej-exceptions.txt", "MyMod_\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Contains("in code  " + Path.Combine("Builder", "Copies.cs") + ":3: MyMod_ alone, a name made in code; kept (listed to keep)", o);
+        Assert.Equal("// copies of another author's records\n\ncopy.EditorID = \"MyMod_\" + r.EditorID;\nvar own = \"BejMM_Quest\";\n", Read(t.Path, "Builder/Copies.cs"));
+    }
+
+    [Fact]
+    public void ANameInAnotherCaseIsAWarningAndStaysAsItIs()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod/Other.psc", "ScriptName MyMod:Other\nmymod_option_debug.GetValue()\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Contains("WARNING  " + Path.Combine("Scripts", "Source", "MyMod", "Other.psc") + ": mymod_option_debug starts with MyMod_ in another case", o);
+        Assert.Contains("mymod_option_debug", Read(t.Path, "Scripts/Source/MyMod/Other.psc"));
+    }
+
+    [Theory]
+    [InlineData("--from|MyMod_")]                                  // no --to
+    [InlineData("--to|BejMM_")]                                    // no --from
+    [InlineData("--from|My Mod|--to|BejMM_")]                      // not a name prefix
+    [InlineData("--from|MyMod_|--to|MyMod_")]                      // the same
+    [InlineData("--namespace|MyMod")]                              // no =NEW
+    [InlineData("--from|MyMod_|--to|BejMM_|--keep|MyMod_*")]       // keeps every name
+    [InlineData("--from|MyMod_|--to|BejMM_|--keep|*")]             // keeps every name
+    [InlineData("--from|MyMod_|--to|BejMM_|--exceptions|no-such-file.txt")]
+    public void BadInputIsRefusedAndNothingIsWritten(string joined)
+    {
+        using var t = new TempDir();
+        var root = MakeMod(t);
+        var before = Snapshot(root);
+        var options = joined.Split('|').Select(x => x == "no-such-file.txt" ? Path.Combine(root, x) : x);
+        var code = RunApp(out var o, new[] { "rename", root }.Concat(options).Append("--write").ToArray());
+        Assert.Equal(2, code);
+        Assert.Contains("RESULT: CANNOT RENAME", o);
+        foreach (var (k, v) in before) Assert.Equal(v, File.ReadAllBytes(Path.Combine(root, k)));
+    }
+
+    [Fact]
+    public void AMissingFolderIsRefused()
+    {
+        using var t = new TempDir();
+        Assert.Equal(2, RunApp(out var o, "rename", Path.Combine(t.Path, "nope"), "--from", "MyMod_", "--to", "BejMM_"));
+        Assert.Contains("isn't a folder", o);
+    }
+
+    [Fact]
+    public void TheHelpNamesTheCommand()
+    {
+        Assert.Equal(0, RunApp(out var o, "--help"));
+        Assert.Contains("  rename ", o);
+        Assert.Equal(0, RunApp(out var h, "rename", "--help"));
+        Assert.Contains("--exceptions", h);
+        Assert.Contains("without --write nothing is written", h);
+    }
+}

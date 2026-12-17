@@ -227,7 +227,9 @@ internal static class Compile
         {
             if (UnsafeCheckOut(project, checkOut, games) is { } outWhy)
             {
-                stdout.WriteLine($"RESULT: CANNOT COMPILE ({outWhy}). Fix: give --out a scratch folder of its own, outside those folders, for example {Path.Combine(project.Folder, ".check")}.");
+                var instead = outWhy.EndsWith("is a drive root", StringComparison.Ordinal)
+                    ? "a folder of its own inside a drive, not the drive itself" : "a scratch folder of its own, apart from the folder named (not it, not around it, not inside it)";
+                stdout.WriteLine($"RESULT: CANNOT COMPILE ({outWhy}). Fix: give --out {instead}, for example {Path.Combine(project.Folder, ".check")}.");
                 return ExitCodes.BadInput;
             }
             Log.Write($"check only: compiling into {checkOut}; the stage {project.Stage} is left as it is");

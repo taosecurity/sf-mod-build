@@ -722,7 +722,9 @@ they are decoded first with [vgmstream](https://github.com/vgmstream/vgmstream),
 (sf-mod-build never ships it): `--vgmstream <folder or vgmstream-cli.exe>`, else `vgmstream-cli` on PATH. It is looked
 for only when a file needs decoding, and `doctor` lists it as a note. `pack` refuses a console archive that would hold
 a PC `.wem` (a missing copy, or one that isn't Opus) before Archive2 runs; `validate` shows how many console copies
-the voice step has made.
+the voice step has made. Since 0.9.0 the voice step also records, in `<voice.out>\console-made.json`, which PC `.wem`
+each console copy was made for, and `pack` refuses console copies made for another PC `.wem` (for example a new
+recording put in `assets.source` without a voice run): run `sf-mod-build voice` (or `build`) again.
 
 With `"xbox": true`, a voice section needs no `source` and no `reuse` when `assets.source` already holds voice `.wem`
 files. A `.wem` outside `Sound\Voice\` in `assets.source` is an Error (it was a WARNING before 0.8.0), and so is a voice
@@ -989,9 +991,11 @@ A real run with a StarfieldCustom.ini that turns on only `bEnableLogging` (folde
 
 ## Linux
 
-The tool is plain .NET 9 and is meant to run on Linux too (the CI runs its tests on Ubuntu), where `validate`
+The tool is plain .NET 10 and is meant to run on Linux too (the CI runs its tests on Ubuntu), where `validate`
 and `zip` need nothing from Windows. The Creation Kit's compiler and Archive2 are Windows programs, so `compile` and
-`pack` fail there with a "couldn't be run" message (except a `pack` with only ready archives to copy). Running them under Wine or Proton hasn't been tried.
+`pack` fail there with a "couldn't be run" message (except a `pack` with only ready archives to copy). `voice` needs
+Wwise and the Creation Kit's lip tools, which are Windows programs too, so it can't make voice lines there.
+Running them under Wine or Proton hasn't been tried.
 
 ## Reproducible builds
 

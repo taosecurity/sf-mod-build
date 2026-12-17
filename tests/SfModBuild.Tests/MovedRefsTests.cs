@@ -1,0 +1,194 @@
+using Xunit;
+
+namespace SfModBuild.Tests;
+
+/// <summary>0.9.0: with check.movedRefs, check finds the older build of a made-up mod's zip by itself and passes it to
+/// the checker with --moved-since: a spike is compared with the newest older build (a WARNING with a line for the test
+/// notes), a release with the newest older release (--moved-as-problem, so a move fails it).</summary>
+public class MovedRefsTests
+{
+    static string Json(string version, string zipName = "{name}-{version}.zip", string movedRefs = "true", string extra = "") => $$"""
+        {
+          "plugin": "MyMod.esm",
+          "version": "{{version}}",
+          "builder": { "prebuilt": "Original/MyMod.esm" },
+          "zip": { "name": "{{zipName}}" },
+          "check": { "movedRefs": {{movedRefs}}{{extra}} }
+        }
+        """;
+
+    /// <summary>A made-up mod whose zip (and the older zips named) already sit in the mod folder, a fake game, and
+    /// sf-mod-check on PATH.</summary>
+    static (TempDir t, string sfmod, string game, FakeHostEnv env) Setup(string json, string current, params string[] older)
+    {
+        var t = new TempDir();
+        t.File(Path.Combine("mod", "Original", "MyMod.esm"), "made-up plugin");
+        var sfmod = t.File(Path.Combine("mod", "sfmod.json"), json);
+        foreach (var z in older.Append(current)) t.File(Path.Combine("mod", z), "made-up zip");
+        var game = Fake.Game(t, "game");
+        t.Dir(Path.Combine("game", "Data"));
+        var env = Fake.EnvWithPath(t, "sf-mod-check");
+        env.Vars["LOCALAPPDATA"] = t.Dir("appdata");
+        env.Vars["XDG_DATA_HOME"] = Path.Combine(t.Path, "appdata");
+        return (t, sfmod, game, env);
+    }
+
+    static string Mod(TempDir t, string file) => Path.Combine(t.Path, "mod", file);
+
+    static int RunApp(IHostEnv env, out string output, params string[] args)
+    {
+        var sw = new StringWriter();
+        var code = App.Run(args, env, sw);
+        output = sw.ToString();
+        return code;
+    }
+
+    const string MovedWarning = "WARNING  [moved-ref] MyMod.esm: persistent reference 000822 MM_Marker (REFR) moved since MyMod-spike-0.1.1.zip: (0.00, 0.00, 0.00) -> (5.00, 0.00, 0.00), 5.00 m. A save that has seen it keeps its old place.\n";
+
+    /// <summary>A fake checker that reports one moved reference when given --moved-since: a WARNING, or with
+    /// --moved-as-problem a PROBLEM and exit 1.</summary>
+    static ProcessResult FakeChecker(string exe, string args, string wd) =>
+        !args.Contains("--moved-since") ? new ProcessResult(0, "RESULT: OK (0 problems, 0 to review, 0 warnings)\n")
+        : args.Contains("--moved-as-problem")
+            ? new ProcessResult(1, MovedWarning.Replace("WARNING ", "PROBLEM ") + "RESULT: FAIL (1 problems, 0 to review, 0 warnings)\n")
+            : new ProcessResult(0, MovedWarning + "NOTE     [moved-ref] MyMod.esm: 3 persistent references compared, 1 moved\nRESULT: OK (0 problems, 0 to review, 1 warnings)\n");
+
+    [Fact]
+    public void ASpikeIsComparedWithTheNewestOlderBuildAndWarnsForTheTestNotes()
+    {
+        // 0.1.10 is newer than this build (0.1.2) and 0.1.0 older than 0.1.1, so 0.1.1 is the one; a part-like name and
+        // another mod's zip don't count
+        var (t, sfmod, game, env) = Setup(Json("0.1.2", "{name}-spike-{version}.zip"), "MyMod-spike-0.1.2.zip",
+            "MyMod-spike-0.1.0.zip", "MyMod-spike-0.1.1.zip", "MyMod-spike-0.1.10.zip", "MyMod-0.0.9.zip", "MyMod-Extra-spike-0.1.1.zip", "OtherMod-spike-0.1.1.zip");
+        using (t)
+        {
+            env.ExecResult = FakeChecker;
+            var code = RunApp(env, out var output, "check", sfmod, "--game", game);
+            Assert.True(code == ExitCodes.Ok, output);
+            var (_, args, _) = Assert.Single(env.Execs);
+            Assert.Equal($"release {Mod(t, "MyMod-spike-0.1.2.zip")} --data {Path.Combine(game, "Data")} --moved-since {Mod(t, "MyMod-spike-0.1.1.zip")}", args);
+            Assert.Contains("moved references: comparing MyMod-spike-0.1.2.zip with MyMod-spike-0.1.1.zip", output);
+            Assert.Contains("WARNING  1 persistent reference moved since MyMod-spike-0.1.1.zip", output);
+            Assert.Contains("For the test notes", output);
+            Assert.StartsWith("RESULT: OK", output.TrimEnd().Split('\n')[^1]);
+        }
+    }
+
+    [Fact]
+    public void ASpikeAfterAReleaseIsComparedWithThatRelease()
+    {
+        var (t, sfmod, game, env) = Setup(Json("0.2.1", "{name}-spike-{version}.zip"), "MyMod-spike-0.2.1.zip",
+            "MyMod-spike-0.1.9.zip", "MyMod-0.2.0.zip");
+        using (t)
+        {
+            env.ExecResult = FakeChecker;
+            Assert.Equal(ExitCodes.Ok, RunApp(env, out var output, "check", sfmod, "--game", game));
+            Assert.EndsWith($"--moved-since {Mod(t, "MyMod-0.2.0.zip")}", Assert.Single(env.Execs).Arguments);
+        }
+    }
+
+    [Fact]
+    public void AReleaseIsComparedWithTheLastReleaseAndAMoveFailsIt()
+    {
+        // the spike 0.1.5 is newer than the release 0.1.0, but players' saves come from the release
+        var (t, sfmod, game, env) = Setup(Json("0.2.0"), "MyMod-0.2.0.zip", "MyMod-0.1.0.zip", "MyMod-spike-0.1.5.zip");
+        using (t)
+        {
+            env.ExecResult = FakeChecker;
+            Assert.Equal(ExitCodes.Failed, RunApp(env, out var output, "check", sfmod, "--game", game));
+            Assert.EndsWith($"--moved-since {Mod(t, "MyMod-0.1.0.zip")} --moved-as-problem", Assert.Single(env.Execs).Arguments);
+            Assert.Contains("a release: a move fails the check", output);
+            Assert.Contains("PROBLEM  [moved-ref]", output);
+            Assert.Contains("RESULT: FAILED", output);
+        }
+    }
+
+    [Fact]
+    public void NoOlderBuildIsAWarningAndTheZipIsStillChecked()
+    {
+        var (t, sfmod, game, env) = Setup(Json("0.1.0"), "MyMod-0.1.0.zip", "MyMod-spike-0.0.9.zip");
+        using (t)
+        {
+            env.ExecResult = FakeChecker;
+            Assert.Equal(ExitCodes.Ok, RunApp(env, out var output, "check", sfmod, "--game", game));
+            Assert.DoesNotContain("--moved-since", Assert.Single(env.Execs).Arguments);
+            Assert.Contains("WARNING  moved references weren't checked for MyMod-0.1.0.zip: there is no older release", output);
+        }
+    }
+
+    [Fact]
+    public void TheValueOverridesTheZipName()
+    {
+        // "release" on a zip named spike, "spike" on a plain name
+        var (t, sfmod, game, env) = Setup(Json("0.1.2", "{name}-spike-{version}.zip", "\"release\""), "MyMod-spike-0.1.2.zip", "MyMod-spike-0.1.1.zip");
+        using (t)
+        {
+            env.ExecResult = FakeChecker;
+            Assert.Equal(ExitCodes.Failed, RunApp(env, out _, "check", sfmod, "--game", game));
+            Assert.EndsWith("--moved-as-problem", Assert.Single(env.Execs).Arguments);
+            File.WriteAllText(sfmod, Json("0.1.2", movedRefs: "\"spike\""));
+            t.File(Path.Combine("mod", "MyMod-0.1.2.zip"), "made-up zip");
+            t.File(Path.Combine("mod", "MyMod-0.1.1.zip"), "made-up zip");
+            env.Execs.Clear();
+            Assert.Equal(ExitCodes.Ok, RunApp(env, out var output, "check", sfmod, "--game", game));
+            Assert.EndsWith($"--moved-since {Mod(t, "MyMod-0.1.1.zip")}", Assert.Single(env.Execs).Arguments);
+            Assert.Contains("For the test notes", output);
+        }
+    }
+
+    [Fact]
+    public void MovedSinceInTheArgsWinsAndFalseTurnsItOff()
+    {
+        var (t, sfmod, game, env) = Setup(Json("0.1.2", extra: ", \"args\": [\"--moved-since\", \"D:/Old/MyMod-0.1.0.zip\"]"), "MyMod-0.1.2.zip", "MyMod-0.1.1.zip");
+        using (t)
+        {
+            env.ExecResult = FakeChecker;
+            RunApp(env, out var output, "check", sfmod, "--game", game);
+            Assert.EndsWith("--moved-since D:/Old/MyMod-0.1.0.zip", Assert.Single(env.Execs).Arguments);
+            Assert.Contains("check.args gives --moved-since", output);
+            File.WriteAllText(sfmod, Json("0.1.2", movedRefs: "false"));
+            env.Execs.Clear();
+            Assert.Equal(ExitCodes.Ok, RunApp(env, out output, "check", sfmod, "--game", game));
+            Assert.DoesNotContain("--moved-since", Assert.Single(env.Execs).Arguments);
+            Assert.DoesNotContain("moved references", output);
+        }
+    }
+
+    [Theory]
+    [InlineData("\"sometimes\"", "isn't a value it takes")]
+    [InlineData("1", "not true, false")]
+    public void ABadValueIsAProblem(string value, string expected)
+    {
+        var (t, sfmod, _, _) = Setup(Json("0.1.0", movedRefs: value), "MyMod-0.1.0.zip");
+        using (t)
+        {
+            Assert.Equal(ExitCodes.BadInput, RunApp(new FakeHostEnv(), out var output, "validate", sfmod));
+            Assert.Contains("check.movedRefs", output);
+            Assert.Contains(expected, output);
+        }
+    }
+
+    [Theory]
+    [InlineData("MyMod-spike-0.1.0.zip", "MyMod", true, "MyMod-0.1.0.zip")]
+    [InlineData("MyMod_Spike_0.1.0.zip", "MyMod", true, "MyMod_0.1.0.zip")]
+    [InlineData("spike-MyMod-0.1.0.zip", "MyMod", true, "MyMod-0.1.0.zip")]
+    [InlineData("MyMod-0.1.0.zip", "MyMod", false, null)]
+    [InlineData("SpikeTrap-0.1.0.zip", "SpikeTrap", false, null)]     // the mod's own name doesn't count
+    [InlineData("MyMod-spiked-0.1.0.zip", "MyMod", false, null)]      // only the whole word
+    public void SpikeNames(string file, string mod, bool spike, string? twin)
+    {
+        Assert.Equal(spike, MovedRefs.IsSpike(file, mod));
+        Assert.Equal(twin, MovedRefs.SpikeTwin(file, mod));
+    }
+
+    [Theory]
+    [InlineData("0.1.10", "0.1.9", 1)]
+    [InlineData("0.1", "0.1.0", 0)]
+    [InlineData("1.0.0", "0.9.99", 1)]
+    [InlineData("0.01.0", "0.1.0", 0)]
+    public void VersionsCompareByNumber(string a, string b, int expected)
+    {
+        Assert.Equal(expected, MovedRefs.CompareVersions(a, b));
+        Assert.Equal(-expected, MovedRefs.CompareVersions(b, a));
+    }
+}

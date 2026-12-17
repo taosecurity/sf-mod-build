@@ -62,7 +62,7 @@ internal static class Plugin
             exe = Common.FindDotnet(env);
             if (exe == null)
             {
-                stdout.WriteLine("RESULT: CANNOT BUILD THE PLUGIN (dotnet wasn't found on PATH or in DOTNET_ROOT. Fix: install the .NET 9 SDK from https://dotnet.microsoft.com/download/dotnet/9.0 and open a new terminal).");
+                stdout.WriteLine("RESULT: CANNOT BUILD THE PLUGIN (dotnet wasn't found on PATH or in DOTNET_ROOT. Fix: install the .NET 10 SDK from https://dotnet.microsoft.com/download/dotnet/10.0 and open a new terminal).");
                 return ExitCodes.BadInput;
             }
         }

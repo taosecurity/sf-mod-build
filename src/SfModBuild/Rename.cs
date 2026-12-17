@@ -1,0 +1,332 @@
+// sf-mod-build rename [folder] --from <old prefix> --to <new prefix> [--namespace <OLD>=<NEW>] [--exceptions <file>]
+//   [--keep <name or prefix*>]... [--write]: renames a mod's own record names (an EditorID prefix such as MyMod_ to
+// BejMM_) and, with --namespace, its Papyrus script namespace, in the project's source files: the builder's code, the
+// .psc scripts (property names that match EditorIDs), ids.lock.json keys (so every FormID stays where it was), lists,
+// scripts and sfmod.json. A name is a whole word made of letters, digits and _ that starts with the old prefix; the
+// names the mod's bej-exceptions.txt lists (one per line, "Name*" for a prefix, # for a comment) and each --keep keep
+// theirs. The prefix alone ("MyMod_" + x, a name made in code) is renamed like any name, unless kept, and each place
+// is listed with its line, since only the mod's author knows whether the names it makes are theirs or inherited.
+// Without --write nothing is written: it shows what would change. Markdown files are never changed (they hold
+// history); the report counts their mentions so they can be edited by hand. Built files (.esm, .esp, .esl, .pex) are
+// never changed either: compile and build again after a rename.
+// Exit 0 when it renamed (or would rename) without a problem, or found nothing to rename; 1 when a problem stopped it
+// (a new name that already exists, a folder to move whose new name is taken); 2 when it can't run (a wrong option).
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace SfModBuild;
+
+internal static class Rename
+{
+    public const string Usage =
+        "usage: sf-mod-build rename [project folder] --from <old prefix> --to <new prefix> [--namespace <OLD>=<NEW>]\n" +
+        "                           [--exceptions <file>] [--keep <name or prefix*>]... [--write] [--verbose] [--log <file>]\n" +
+        "  renames the mod's own record names (EditorIDs that start with --from) to start with --to in the project's source\n" +
+        "  files: the builder's code, .psc scripts (property names that match EditorIDs), ids.lock.json keys (FormIDs stay),\n" +
+        "  lists, build scripts and sfmod.json. --namespace renames the Papyrus script namespace too (OLD:Script,\n" +
+        "  OLD/Script and OLD\\Script, and folders named OLD that hold .psc or .pex files)\n" +
+        "  kept: every name the project's bej-exceptions.txt lists (or --exceptions <file>; \"Name*\" is a prefix) and each --keep\n" +
+        "  the prefix alone (a name put together in code, \"MyMod_\" + x) is listed with its line: check each one by hand\n" +
+        "  without --write nothing is written: it lists what would change. Markdown (.md) and built files (.esm, .esp, .esl,\n" +
+        "  .pex) are never changed: edit the docs by hand, then compile and build again\n" +
+        "  skipped folders: ones starting with \".\", bin, obj, node_modules and dist\n" +
+        "  example: sf-mod-build rename . --from MyMod_ --to BejMM_ --namespace MyMod=BejMM --write\n" +
+        "  exit codes: 0 renamed (or would rename), or nothing to rename, 1 a problem stopped it (nothing written),\n" +
+        "  2 it couldn't run (a wrong option or folder)";
+
+    public static readonly ArgSpec Spec = new(
+        new[] { "--from", "--to", "--namespace", "--exceptions", "--keep" }, new[] { "--write" },
+        MaxPositionals: 1, Repeatable: new[] { "--keep" });
+
+    public const string ExceptionsFile = "bej-exceptions.txt";
+
+    /// <summary>Text files the rename reads and may change. Markdown is left out on purpose (history).</summary>
+    static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".cs", ".csx", ".fs", ".vb", ".psc", ".py", ".json", ".jsonc", ".tsv", ".csv", ".txt", ".sh", ".ps1", ".bat",
+        ".cmd", ".xml", ".toml", ".yaml", ".yml", ".ini",
+    };
+    static readonly HashSet<string> BuiltExtensions = new(StringComparer.OrdinalIgnoreCase) { ".esm", ".esp", ".esl", ".pex" };
+    static readonly HashSet<string> SkippedFolders = new(StringComparer.OrdinalIgnoreCase) { "bin", "obj", "node_modules", "dist" };
+    const long MaxTextBytes = 16L * 1024 * 1024;
+    const long MaxBuiltBytes = 256L * 1024 * 1024;
+
+    static readonly Regex Identifier = new("^[A-Za-z0-9_]+$", RegexOptions.CultureInvariant);
+
+    internal sealed record Plan(string Root, List<FileChange> Files, List<(string From, string To)> Folders, List<string> Docs,
+        List<string> Built, List<string> Warnings, List<string> Problems, SortedDictionary<string, string> Names, SortedSet<string> Kept,
+        List<string> MadeInCode);
+
+    internal sealed record FileChange(string Path, string Relative, byte[] NewBytes, int Names, int NamespaceRefs, bool IsLock, int LockKept);
+
+    public static int Run(ParsedArgs p, TextWriter stdout)
+    {
+        var from = p.Get("--from");
+        var to = p.Get("--to");
+        var ns = p.Get("--namespace");
+        if ((from == null) != (to == null))
+            return Cannot(stdout, "give both --from and --to, for example: --from MyMod_ --to BejMM_");
+        if (from == null && ns == null)
+            return Cannot(stdout, "say what to rename: --from <old prefix> --to <new prefix>, --namespace <OLD>=<NEW>, or both");
+        if (from != null && (!Identifier.IsMatch(from) || !Identifier.IsMatch(to!) || from.Length < 2))
+            return Cannot(stdout, "--from and --to take a name prefix of letters, digits and _ (at least 2 characters), for example: --from MyMod_ --to BejMM_");
+        if (from != null && from == to)
+            return Cannot(stdout, "--from and --to are the same; nothing would change");
+        string? nsOld = null, nsNew = null;
+        if (ns != null)
+        {
+            var eq = ns.IndexOf('=');
+            if (eq <= 0 || eq == ns.Length - 1 || !Identifier.IsMatch(ns[..eq]) || !Identifier.IsMatch(ns[(eq + 1)..]))
+                return Cannot(stdout, "--namespace takes OLD=NEW, each letters, digits and _ only, for example: --namespace MyMod=BejMM");
+            (nsOld, nsNew) = (ns[..eq], ns[(eq + 1)..]);
+            if (nsOld == nsNew) return Cannot(stdout, "--namespace OLD and NEW are the same; nothing would change");
+        }
+
+        var target = Path.GetFullPath(p.Positionals.Count > 0 ? p.Positionals[0] : ".");
+        var root = File.Exists(target) ? Path.GetDirectoryName(target)! : target;
+        if (!Directory.Exists(root))
+            return Cannot(stdout, $"{root} isn't a folder. Give the mod's project folder (the one with sfmod.json or its builder)");
+
+        string? exceptionsPath = p.Get("--exceptions") is { } e ? Path.GetFullPath(e) : null;
+        if (exceptionsPath != null && !File.Exists(exceptionsPath))
+            return Cannot(stdout, $"{exceptionsPath} isn't a file. Give the mod's bej-exceptions.txt, or leave --exceptions out to use the one in the project folder");
+        exceptionsPath ??= File.Exists(Path.Combine(root, ExceptionsFile)) ? Path.Combine(root, ExceptionsFile) : null;
+        var keep = new List<string>();
+        var fromFile = 0;
+        if (exceptionsPath != null)
+        {
+            foreach (var raw in File.ReadAllLines(exceptionsPath))
+            {
+                var line = raw.Split('#')[0].Trim();
+                if (line.Length == 0) continue;
+                keep.Add(line);
+                fromFile++;
+            }
+        }
+        keep.AddRange(p.GetAll("--keep").Select(k => k.Trim()));
+        if (from != null && keep.FirstOrDefault(k => k.EndsWith('*') && from.StartsWith(k[..^1], StringComparison.Ordinal)) is { } all)
+            return Cannot(stdout, $"the keep entry \"{all}\" matches every name that starts with {from}, so nothing would be renamed. Name the inherited records (or a narrower prefix) instead");
+
+        var write = p.Has("--write");
+        stdout.WriteLine($"rename: {root}");
+        if (from != null) stdout.WriteLine($"  names: {from}... to {to}...");
+        if (nsOld != null) stdout.WriteLine($"  script namespace: {nsOld} to {nsNew}");
+        stdout.WriteLine(exceptionsPath != null
+            ? $"  kept: {fromFile} entries from {Path.GetFileName(exceptionsPath)}, {keep.Count - fromFile} from --keep"
+            : $"  kept: no {ExceptionsFile} in the project folder, {keep.Count} entries from --keep");
+        if (!write) stdout.WriteLine("  dry run: nothing is written (add --write to change the files)");
+
+        var plan = MakePlan(root, from, to, nsOld, nsNew, keep, exceptionsPath);
+        foreach (var f in plan.Files)
+        {
+            var what = new List<string>();
+            if (f.Names > 0) what.Add($"{f.Names} name{(f.Names == 1 ? "" : "s")}");
+            if (f.NamespaceRefs > 0) what.Add($"{f.NamespaceRefs} namespace reference{(f.NamespaceRefs == 1 ? "" : "s")}");
+            if (f.IsLock) what.Add($"lock keys: {f.Names} renamed, {f.LockKept} kept");
+            stdout.WriteLine($"changed  {Common.OneLine(f.Relative)}: {string.Join(", ", what)}");
+        }
+        foreach (var (a, b) in plan.Folders) stdout.WriteLine($"folder   {Common.OneLine(a)} -> {Common.OneLine(b)}");
+        foreach (var c in plan.MadeInCode.Distinct()) stdout.WriteLine($"in code  {c}");
+        foreach (var d in plan.Docs) stdout.WriteLine($"docs     {d}");
+        foreach (var b in plan.Built) stdout.WriteLine($"built    {b}");
+        foreach (var w in plan.Warnings.Distinct()) stdout.WriteLine($"WARNING  {w}");
+        foreach (var pr in plan.Problems) stdout.WriteLine($"PROBLEM  {pr}");
+        foreach (var (o, n) in plan.Names) Log.Write($"rename: {o} -> {n}");
+        foreach (var k in plan.Kept) Log.Write($"rename: kept {k}");
+
+        var names = plan.Files.Sum(f => f.Names);
+        var refs = plan.Files.Sum(f => f.NamespaceRefs);
+        var summary = $"{plan.Names.Count} distinct names ({names} places), {plan.Kept.Count} kept, {refs} namespace references and {plan.Folders.Count} folders in {plan.Files.Count} files";
+        if (plan.Problems.Count > 0)
+        {
+            stdout.WriteLine($"RESULT: NOT RENAMED ({plan.Problems.Count} problem{(plan.Problems.Count == 1 ? "" : "s")}; nothing written). Fix each PROBLEM line, then run again");
+            return ExitCodes.Failed;
+        }
+        if (plan.Files.Count == 0 && plan.Folders.Count == 0)
+        {
+            stdout.WriteLine($"RESULT: OK, nothing to rename ({plan.Kept.Count} names kept)");
+            return ExitCodes.Ok;
+        }
+        if (!write)
+        {
+            stdout.WriteLine($"RESULT: OK, dry run: would rename {summary}. Run again with --write to change them");
+            return ExitCodes.Ok;
+        }
+        try
+        {
+            foreach (var f in plan.Files)
+            {
+                var tmp = f.Path + ".sfmb-rename.tmp";
+                File.WriteAllBytes(tmp, f.NewBytes);
+                File.Move(tmp, f.Path, overwrite: true);
+            }
+            foreach (var (a, b) in plan.Folders)
+                Directory.Move(Path.Combine(root, a), Path.Combine(root, b));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"rename: {ex}");
+            stdout.WriteLine($"RESULT: CANNOT WRITE ({ex.Message}). Some files may already be renamed: run the same command again (it renames only what is left)");
+            return ExitCodes.BadInput;
+        }
+        stdout.WriteLine($"RESULT: OK, renamed {summary}. Next: compile and build again, then compare the plugin with the last build (sf-mod-check diff) to see that no FormID moved");
+        return ExitCodes.Ok;
+    }
+
+    static int Cannot(TextWriter stdout, string why)
+    {
+        stdout.WriteLine($"RESULT: CANNOT RENAME ({why})");
+        return ExitCodes.BadInput;
+    }
+
+    /// <summary>True when the keep list keeps this name: an exact entry, or an entry ending in * whose start it has.</summary>
+    internal static bool Kept(string name, IReadOnlyList<string> keep) =>
+        keep.Any(k => k.EndsWith('*') ? name.StartsWith(k[..^1], StringComparison.Ordinal) : name == k);
+
+    /// <summary>Works out every change without writing anything.</summary>
+    internal static Plan MakePlan(string root, string? from, string? to, string? nsOld, string? nsNew, IReadOnlyList<string> keep, string? exceptionsPath)
+    {
+        var plan = new Plan(root, new(), new(), new(), new(), new(), new(), new(StringComparer.Ordinal), new(StringComparer.Ordinal), new());
+        var strict = new UTF8Encoding(false, true);
+        var nameRx = from == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(from) + "[A-Za-z0-9_]*", RegexOptions.CultureInvariant);
+        var caseRx = from == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(from) + "[A-Za-z0-9_]*", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        var nsRx = nsOld == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(nsOld) + @"(?=[:/\\])", RegexOptions.CultureInvariant);
+        // a new prefix that starts with the old one (MyMod_ to MyMod_Bej_) must not rename its own results again
+        bool AlreadyNew(string name) => to != null && to.StartsWith(from!, StringComparison.Ordinal) && name.StartsWith(to, StringComparison.Ordinal);
+
+        var texts = new List<(string Path, string Rel, string Text)>();
+        foreach (var file in Files(root))
+        {
+            var rel = Path.GetRelativePath(root, file);
+            var ext = Path.GetExtension(file);
+            if (exceptionsPath != null && string.Equals(Path.GetFullPath(file), exceptionsPath, StringComparison.OrdinalIgnoreCase)) continue;
+            long size;
+            try { size = new FileInfo(file).Length; } catch (IOException) { continue; }
+            if (BuiltExtensions.Contains(ext))
+            {
+                if (from == null || size > MaxBuiltBytes) continue;
+                var bytes = ReadBytes(file);
+                if (bytes != null && bytes.AsSpan().IndexOf(Encoding.ASCII.GetBytes(from)) >= 0)
+                    plan.Built.Add($"{Common.OneLine(rel)} still holds {from} names: compile and build again after the rename");
+                continue;
+            }
+            var isDoc = ext.Equals(".md", StringComparison.OrdinalIgnoreCase);
+            if (!isDoc && !TextExtensions.Contains(ext)) continue;
+            if (size > MaxTextBytes) { Log.Write($"rename: {rel} skipped (over 16 MB)"); continue; }
+            var data = ReadBytes(file);
+            if (data == null) { plan.Warnings.Add($"{Common.OneLine(rel)} couldn't be read; not changed"); continue; }
+            if (data.AsSpan().IndexOf((byte)0) >= 0) { Log.Write($"rename: {rel} skipped (binary)"); continue; }
+            string text;
+            try { text = strict.GetString(data); }
+            catch (DecoderFallbackException)
+            {
+                if ((from != null && data.AsSpan().IndexOf(Encoding.ASCII.GetBytes(from)) >= 0) || (nsOld != null && data.AsSpan().IndexOf(Encoding.ASCII.GetBytes(nsOld)) >= 0))
+                    plan.Warnings.Add($"{Common.OneLine(rel)} isn't UTF-8 text, so it wasn't changed; edit it by hand");
+                continue;
+            }
+            if (isDoc)
+            {
+                var n = (nameRx?.Matches(text).Count ?? 0) + (nsRx?.Matches(text).Count ?? 0);
+                if (n > 0) plan.Docs.Add($"{Common.OneLine(rel)}: {n} mention{(n == 1 ? "" : "s")} not changed (Markdown; edit by hand where it names a current record)");
+                continue;
+            }
+            texts.Add((file, rel, text));
+        }
+
+        // every name already in the files, to catch a rename that would make two names one
+        var existing = new HashSet<string>(StringComparer.Ordinal);
+        if (to != null)
+        {
+            var newRx = new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(to) + "[A-Za-z0-9_]*", RegexOptions.CultureInvariant);
+            foreach (var t in texts) foreach (Match m in newRx.Matches(t.Text)) existing.Add(m.Value);
+        }
+        var collisions = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var (path, rel, text) in texts)
+        {
+            int names = 0, refs = 0, lockKept = 0;
+            var result = text;
+            if (nameRx != null)
+            {
+                result = nameRx.Replace(result, m =>
+                {
+                    var name = m.Value;
+                    if (AlreadyNew(name)) return name;
+                    var kept = Kept(name, keep);
+                    // the prefix alone is a name put together in code ("MyMod_" + x): ours or another author's, so list it
+                    if (name == from)
+                    {
+                        var line = 1 + text.AsSpan(0, m.Index).Count('\n');
+                        plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: {from} alone, a name made in code; {(kept ? "kept (listed to keep)" : $"renamed to {to}")}. Check that this is right for every name it makes");
+                    }
+                    if (kept) { plan.Kept.Add(name); lockKept++; return name; }
+                    var renamed = to + name[from!.Length..];
+                    if (existing.Contains(renamed)) collisions.Add($"{name} would become {renamed}, a name the project already has; rename one of them by hand first");
+                    plan.Names[name] = renamed;
+                    names++;
+                    return renamed;
+                });
+                foreach (Match m in caseRx!.Matches(text))
+                    if (!m.Value.StartsWith(from!, StringComparison.Ordinal) && !(to != null && m.Value.StartsWith(to, StringComparison.OrdinalIgnoreCase)))
+                        plan.Warnings.Add($"{Common.OneLine(rel)}: {m.Value} starts with {from} in another case, so it wasn't renamed (Papyrus and EditorIDs ignore case: check it by hand)");
+            }
+            if (nsRx != null)
+            {
+                result = nsRx.Replace(result, _ => { refs++; return nsNew!; });
+            }
+            if (names == 0 && refs == 0) continue;
+            var isLock = Path.GetFileName(path).Equals("ids.lock.json", StringComparison.OrdinalIgnoreCase);
+            plan.Files.Add(new FileChange(path, rel, strict.GetBytes(result), names, refs, isLock, isLock ? lockKept : 0));
+        }
+        plan.Problems.AddRange(collisions);
+
+        if (nsOld != null)
+        {
+            foreach (var dir in Folders(root).Where(d => Path.GetFileName(d) == nsOld).OrderByDescending(d => d.Length))
+            {
+                var holdsScripts = Directory.EnumerateFiles(dir).Any(f => Path.GetExtension(f) is var x
+                    && (x.Equals(".psc", StringComparison.OrdinalIgnoreCase) || x.Equals(".pex", StringComparison.OrdinalIgnoreCase)));
+                if (!holdsScripts) continue;
+                var dest = Path.Combine(Path.GetDirectoryName(dir)!, nsNew!);
+                var relA = Path.GetRelativePath(root, dir);
+                var relB = Path.GetRelativePath(root, dest);
+                // a folder that differs only by case is the same folder on Windows; Directory.Move handles that
+                if (Directory.Exists(dest) && !string.Equals(dir, dest, StringComparison.OrdinalIgnoreCase))
+                    plan.Problems.Add($"{Common.OneLine(relA)} can't move to {Common.OneLine(relB)}: that folder is already there; merge them by hand first");
+                else plan.Folders.Add((relA, relB));
+            }
+        }
+        return plan;
+    }
+
+    static byte[]? ReadBytes(string file)
+    {
+        try { return File.ReadAllBytes(file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"rename: {file}: {e.Message}"); return null; }
+    }
+
+    static readonly EnumerationOptions Shallow = new() { RecurseSubdirectories = false, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+
+    /// <summary>Every folder under root (root left out) that the rename looks in: no linked folders, none starting with
+    /// "." and none named bin, obj, node_modules or dist.</summary>
+    static IEnumerable<string> Folders(string root)
+    {
+        var stack = new Stack<string>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var dir = stack.Pop();
+            foreach (var sub in Directory.EnumerateDirectories(dir, "*", Shallow).OrderBy(s => s, StringComparer.Ordinal))
+            {
+                var name = Path.GetFileName(sub);
+                if (name.StartsWith('.') || SkippedFolders.Contains(name)) continue;
+                yield return sub;
+                stack.Push(sub);
+            }
+        }
+    }
+
+    static IEnumerable<string> Files(string root) =>
+        new[] { root }.Concat(Folders(root))
+            .SelectMany(d => Directory.EnumerateFiles(d, "*", Shallow))
+            .OrderBy(f => f, StringComparer.Ordinal);
+}

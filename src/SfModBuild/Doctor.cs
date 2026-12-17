@@ -134,7 +134,7 @@ internal static class Doctor
     static DoctorItem DotnetItem(IHostEnv env)
     {
         const string forWhat = "runs your mod's Mutagen builder (the program that writes the plugin)";
-        const string how = "Install the .NET 9 SDK (or later) from https://dotnet.microsoft.com/download/dotnet/9.0 and open a new terminal.";
+        const string how = "Install the .NET 10 SDK from https://dotnet.microsoft.com/download/dotnet/10.0 and open a new terminal.";
         var exe = Common.FindDotnet(env);
         if (exe == null) return new DoctorItem(".NET SDK", false, true, null, forWhat, how);
         var output = env.Run(exe, "--list-sdks", out var why);
@@ -142,14 +142,14 @@ internal static class Doctor
             return new DoctorItem(".NET SDK", false, true, exe, forWhat, $"{exe} --list-sdks didn't work ({why}). {how}");
         var versions = SdkVersions(output);
         Log.Write($"dotnet --list-sdks: {string.Join(", ", versions)}");
-        var usable = versions.Where(v => v.Major >= 9).ToList();
+        var usable = versions.Where(v => v.Major >= 10).ToList();
         if (usable.Count == 0)
             return new DoctorItem(".NET SDK", false, true, exe, forWhat,
                 (versions.Count == 0 ? "dotnet is installed but has no SDK (only the runtime). " : $"only older SDKs are installed ({string.Join(", ", versions)}). ") + how);
         return new DoctorItem(".NET SDK", true, true, exe, forWhat, null, "SDK " + string.Join(", ", usable));
     }
 
-    /// <summary>The SDK versions in "dotnet --list-sdks" output ("9.0.321 [C:\Program Files\dotnet\sdk]" per line).</summary>
+    /// <summary>The SDK versions in "dotnet --list-sdks" output ("10.0.404 [C:\Program Files\dotnet\sdk]" per line).</summary>
     public static List<Version> SdkVersions(string listSdksOutput)
     {
         var list = new List<Version>();

@@ -4,6 +4,9 @@
 // check.args doesn't give it, so a Game Pass or other non-default install is checked against its own Data folder.
 // Exit: the checker's own code (0 OK, 1 FAIL, 2 it couldn't run). No checker: a WARNING and exit 0, unless
 // --require-check or check.required is set (then exit 2).
+// check.movedRefs (0.9.0): each zip is also compared with an older build of it (MovedRefs.cs finds it) with
+// --moved-since <older zip>; a release adds --moved-as-problem, so a moved reference fails it, and a spike gets a
+// WARNING for the test notes. No older build: a WARNING, and the zip is checked without the comparison.
 namespace SfModBuild;
 
 internal static class Check
@@ -13,7 +16,10 @@ internal static class Check
         "  runs sf-mod-check (or sfmodcheck) release on the mod's zip (on each zip for a mod with parts, a part's zip\n" +
         "  with --masters-dir <dist> added); without a checker this is a WARNING,\n" +
         "  or a failure with --require-check (or \"check\": { \"required\": true } in sfmod.json);\n" +
-        "  --masters-dir (can be given more than once) is passed to the checker, for a master that isn't in the Data folder";
+        "  --masters-dir (can be given more than once) is passed to the checker, for a master that isn't in the Data folder;\n" +
+        "  with \"check\": { \"movedRefs\": true } it also compares each zip with its older build in the zip folder for\n" +
+        "  moved persistent references: a spike (spike in the zip's name) with the newest older build, a WARNING for the\n" +
+        "  test notes; a release with the newest older release, and a move fails it";
 
     public static readonly ArgSpec Spec = new(new[] { "--game", "--checker", "--masters-dir" }, new[] { "--require-check" }, MaxPositionals: 1, Repeatable: new[] { "--masters-dir" });
 
@@ -100,21 +106,47 @@ internal static class Check
             if (game != null) data = Path.Combine(game.Folder, "Data");
             else Log.Write("check: the game wasn't found, so the checker uses its own default Data folder");
         }
+        // check.movedRefs: a spike or a release, decided once from the main zip's name (a part zip's name has no spike word)
+        var moved = project.CheckMovedRefs;
+        if (moved != MovedRefsMode.Off && project.CheckArgs.Any(a => a == "--moved-since" || a.StartsWith("--moved-since=", StringComparison.Ordinal)))
+        {
+            stdout.WriteLine("note: check.args gives --moved-since, so check.movedRefs doesn't look for an older build");
+            moved = MovedRefsMode.Off;
+        }
+        var spike = moved == MovedRefsMode.Spike || (moved == MovedRefsMode.Auto && MovedRefs.IsSpike(Path.GetFileName(zips[0]), project.Name));
+
         // one check per zip, and the worst result counts. A part zip lacks its master (the main plugin), so the
         // checker is also pointed at dist, where the main plugin is
         var worst = ExitCodes.Ok;
         for (var n = 0; n < zips.Count; n++)
         {
             var mastersFor = n == 0 ? masters : masters.Append(Path.TrimEndingDirectorySeparator(Path.GetFullPath(project.Dist))).ToList();
-            var code = CheckZip(project, env, stdout, checker, zips[n], data, mastersFor);
+            var extra = new List<string>();
+            string? older = null;
+            if (moved != MovedRefsMode.Off)
+            {
+                older = MovedRefs.FindOlder(zips[n], project.Version, spike, project.Name);
+                if (older == null)
+                    stdout.WriteLine(Common.OneLine($"WARNING  moved references weren't checked for {Path.GetFileName(zips[n])}: there is no older {(spike ? "build" : "release")} of it in {Path.GetDirectoryName(zips[n])} (a zip named like it{(spike && MovedRefs.SpikeTwin(Path.GetFileName(zips[n]), project.Name) != null ? ", or like its release," : "")} with a lower version). Fix: none for a first {(spike ? "build" : "release")}; otherwise put the older zip there, or name it in check.args: \"--moved-since\", \"<older zip>\"."));
+                else
+                {
+                    extra.Add("--moved-since");
+                    extra.Add(older);
+                    if (!spike) extra.Add("--moved-as-problem");
+                    stdout.WriteLine(Common.OneLine($"moved references: comparing {Path.GetFileName(zips[n])} with {Path.GetFileName(older)} ({(spike ? "a spike: a move is a WARNING" : "a release: a move fails the check")})"));
+                }
+            }
+            var code = CheckZip(project, env, stdout, checker, zips[n], data, mastersFor, extra, spike ? older : null);
             if (code != ExitCodes.Ok && (worst == ExitCodes.Ok || code == ExitCodes.BadInput)) worst = code;
         }
         return worst;
     }
 
-    static int CheckZip(SfModProject project, IHostEnv env, TextWriter stdout, string checker, string zip, string? data, List<string> masters)
+    /// <summary>Runs the checker on one zip. spikeOlder: the older build a spike is compared with, so moved references
+    /// get the test-notes WARNING.</summary>
+    static int CheckZip(SfModProject project, IHostEnv env, TextWriter stdout, string checker, string zip, string? data, List<string> masters, List<string> extra, string? spikeOlder)
     {
-        var line = CommandLine(zip, data, masters.SelectMany(m => new[] { "--masters-dir", m }).Concat(project.CheckArgs));
+        var line = CommandLine(zip, data, masters.SelectMany(m => new[] { "--masters-dir", m }).Concat(project.CheckArgs).Concat(extra));
         stdout.WriteLine(Common.OneLine($"checking {Path.GetFileName(zip)} with {Path.GetFileName(checker)}"));
         Log.Write(Common.OneLine($"checker: in {project.Folder}: \"{checker}\" {line}"));
         var r = env.Exec(checker, line, project.Folder, Timeout);
@@ -129,6 +161,11 @@ internal static class Check
             // its findings (warnings, notes) and its own RESULT line
             foreach (var l in Common.LastLines(r.Output, int.MaxValue).Where(l => !l.StartsWith("log: ", StringComparison.Ordinal)))
                 stdout.WriteLine($"         {l}");
+            if (spikeOlder != null && MovedRefs.CountMoved(r.Output) is var count and > 0)
+            {
+                var older = Path.GetFileName(spikeOlder);
+                stdout.WriteLine(Common.OneLine($"WARNING  {count} persistent reference{(count == 1 ? "" : "s")} moved since {older} (the moved-ref lines above). For the test notes: a save made with {older} or an earlier build keeps {(count == 1 ? "its old place" : "their old places")}, so test {Path.GetFileName(zip)} on a save made before the mod was ever installed. Before a release, give {(count == 1 ? "it a new FormID" : "each a new FormID")}."));
+            }
             stdout.WriteLine(r.Incomplete
                 ? $"RESULT: OK, {Path.GetFileName(zip)} passed the release check (exit code 0), but the checker's output was cut short, so some of its findings may be missing above. Run the checker by hand to see them all."
                 : $"RESULT: OK, {Path.GetFileName(zip)} passed the release check");
@@ -144,7 +181,8 @@ internal static class Check
         return ExitCodes.Failed;
     }
 
-    /// <summary>release "&lt;zip&gt;" [--data "&lt;Data&gt;"] &lt;args&gt;, each quoted as needed.</summary>
+    /// <summary>release "&lt;zip&gt;" [--data "&lt;Data&gt;"] &lt;args&gt;, each quoted as needed. The moved-reference options
+    /// (check.movedRefs) come last.</summary>
     public static string CommandLine(string zip, string? data, IEnumerable<string> args)
     {
         var line = $"release {Common.Quote(zip)}";

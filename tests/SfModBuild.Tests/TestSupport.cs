@@ -11,7 +11,7 @@ internal sealed class FakeHostEnv : IHostEnv
     public Dictionary<(string, string), string> Registry { get; } = new();
     public List<string> Drives { get; } = new();
     public Dictionary<string, string> Vars { get; } = new(StringComparer.OrdinalIgnoreCase);
-    public Func<string, string, string?> RunResult { get; set; } = (_, _) => "9.0.321 [/fake/sdk]\n";
+    public Func<string, string, string?> RunResult { get; set; } = (_, _) => "10.0.404 [/fake/sdk]\n";
     public List<string> Ran { get; } = new();
 
     public string? RegistryString(string key, string valueName) => Registry.TryGetValue((key, valueName), out var v) ? v : null;

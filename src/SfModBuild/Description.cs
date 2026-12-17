@@ -85,7 +85,10 @@ internal static class Description
 
     public static int Run(ParsedArgs p, TextWriter stdout)
     {
-        var project = Common.LoadProject(p, stdout, "CANNOT DESCRIBE");
+        // without --out, stdout carries the description only, so `description > file` never fills the file with a
+        // PROBLEM or RESULT line; those and the page fields go to stderr
+        var say = p.Get("--out") != null ? stdout : Console.Error;
+        var project = Common.LoadProject(p, say, "CANNOT DESCRIBE");
         if (project == null) return ExitCodes.BadInput;
         string features;
         var defaulted = false;
@@ -99,30 +102,30 @@ internal static class Description
         }
         Log.Write($"features file: {features}");
         if (!File.Exists(features))
-            return Cannot(stdout, defaulted
+            return Cannot(say, defaulted
                 ? $"there is no FEATURES-{project.Name}.md or FEATURES.md in {project.Folder}. Fix: write one, or name it with creations.features in sfmod.json or --features"
                 : $"there is no file at {features}. Fix: give the FEATURES Markdown file's path");
         string? outFile = p.Get("--out") is { } o ? Path.GetFullPath(o) : null;
         if (outFile != null)
         {
-            if (Directory.Exists(outFile)) return Cannot(stdout, $"--out {outFile} is a folder. Fix: give a file name, for example creations-description.txt");
+            if (Directory.Exists(outFile)) return Cannot(say, $"--out {outFile} is a folder. Fix: give a file name, for example creations-description.txt");
             foreach (var keep in new[] { features, project.File })
                 if (string.Equals(outFile, keep, StringComparison.OrdinalIgnoreCase))
-                    return Cannot(stdout, $"--out {outFile} is the file the description is made from. Fix: give another file name");
+                    return Cannot(say, $"--out {outFile} is the file the description is made from. Fix: give another file name");
         }
         string md;
         try { md = File.ReadAllText(features); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return Cannot(stdout, $"{features} can't be read: {e.Message}");
+            return Cannot(say, $"{features} can't be read: {e.Message}");
         }
 
         var r = Make(md, project.CreationsDrop, project.CreationsDropSentences);
-        var info = outFile != null ? stdout : Console.Error;
+        var info = say;
         if (r.Problems.Count > 0)
         {
-            foreach (var x in r.Problems) stdout.WriteLine(Common.OneLine($"PROBLEM: {x}"));
-            return Cannot(stdout, $"{r.Problems.Count} PROBLEM(S) with creations in {project.File} and {features}");
+            foreach (var x in r.Problems) say.WriteLine(Common.OneLine($"PROBLEM: {x}"));
+            return Cannot(say, $"{r.Problems.Count} PROBLEM(S) with creations in {project.File} and {features}");
         }
         info.WriteLine(Common.OneLine($"from: {features}"));
         info.WriteLine(Common.OneLine(r.Title != null ? $"title: {r.Title}" : $"title: none (the file has no \"# \" title line; the mod's name is {project.Name})"));
@@ -139,7 +142,7 @@ internal static class Description
         Log.Write($"description: {count} characters");
         if (count > Limit)
         {
-            stdout.WriteLine($"RESULT: TOO LONG ({count.ToString("N0", CultureInfo.InvariantCulture)} characters, a line break counted as two; the Creations description box takes {Limit.ToString("N0", CultureInfo.InvariantCulture)}, so {(count - Limit).ToString("N0", CultureInfo.InvariantCulture)} must go; nothing was written). Fix: name more sections in creations.drop or sentences in creations.dropSentences, or shorten the FEATURES file.");
+            say.WriteLine($"RESULT: TOO LONG ({count.ToString("N0", CultureInfo.InvariantCulture)} characters, a line break counted as two; the Creations description box takes {Limit.ToString("N0", CultureInfo.InvariantCulture)}, so {(count - Limit).ToString("N0", CultureInfo.InvariantCulture)} must go; nothing was written). Fix: name more sections in creations.drop or sentences in creations.dropSentences, or shorten the FEATURES file.");
             return ExitCodes.Failed;
         }
         var counted = $"{count.ToString("N0", CultureInfo.InvariantCulture)} characters of {Limit.ToString("N0", CultureInfo.InvariantCulture)}";
@@ -220,10 +223,16 @@ internal static class Description
         for (var i = 0; i < sections.Count; i++)
         {
             var s = sections[i];
-            if (s.Level > droppedBelow) continue;
-            droppedBelow = int.MaxValue;
             var plainTitle = s.Level == 0 ? "" : Inline(s.Title);
-            if (s.Level > 0 && wanted.FirstOrDefault(w => string.Equals(w, plainTitle, StringComparison.OrdinalIgnoreCase) || string.Equals(w, s.Title, StringComparison.OrdinalIgnoreCase)) is { } hit)
+            var hit = s.Level == 0 ? null : wanted.FirstOrDefault(w => string.Equals(w, plainTitle, StringComparison.OrdinalIgnoreCase) || string.Equals(w, s.Title, StringComparison.OrdinalIgnoreCase));
+            if (s.Level > droppedBelow)
+            {
+                // a subheading under a dropped heading goes with it, and counts as matched when it is named too
+                if (hit != null) matched.Add(hit);
+                continue;
+            }
+            droppedBelow = int.MaxValue;
+            if (hit != null)
             {
                 matched.Add(hit);
                 droppedBelow = s.Level;
@@ -325,6 +334,20 @@ internal static class Description
                 if (body.Count > 0) blocks.Add(string.Join("\n", body));
                 continue;
             }
+            if (IndentedCode(line))
+            {
+                // indented code (4 spaces or a tab, not in a list or a paragraph): kept line by line, 4 columns
+                // less, with its blank lines, until a line that isn't indented
+                var body = new List<string>();
+                for (; i < lines.Count && (IndentedCode(lines[i]) || lines[i].Trim().Length == 0); i++)
+                {
+                    var l = lines[i];
+                    body.Add((l.StartsWith('\t') ? l[1..] : l.Length >= 4 ? l[4..] : "").TrimEnd());
+                }
+                while (body.Count > 0 && body[^1].Length == 0) body.RemoveAt(body.Count - 1);
+                blocks.Add(string.Join("\n", body));
+                continue;
+            }
             if (line.TrimStart().StartsWith('|'))
             {
                 var rows = new List<string>();
@@ -337,13 +360,28 @@ internal static class Description
             {
                 // items as [marker, text, sub-items as (marker, text)]
                 var items = new List<(string Mark, string Text, List<(string Mark, string Text)> Subs)>();
-                while (i < lines.Count && lines[i].Trim().Length > 0 && !Fence.IsMatch(lines[i]))
+                static bool Indented(string l) => l.StartsWith("  ", StringComparison.Ordinal) || l.StartsWith('\t');
+                while (i < lines.Count && !Fence.IsMatch(lines[i]))
                 {
+                    if (lines[i].Trim().Length == 0)
+                    {
+                        // a blank line inside the list: the list goes on when the next text is an item or is
+                        // indented under one (a loose list, or an item's second paragraph)
+                        var next = i;
+                        while (next < lines.Count && lines[next].Trim().Length == 0) next++;
+                        if (next < lines.Count && !Fence.IsMatch(lines[next]) && (ListItem.IsMatch(lines[next]) || Indented(lines[next])))
+                        {
+                            i = next;
+                            continue;
+                        }
+                        break;
+                    }
                     var m = ListItem.Match(lines[i]);
                     if (m.Success && m.Groups[1].Length < 2) items.Add((Mark(m.Groups[2].Value), m.Groups[3].Value.Trim(), new()));
                     else if (m.Success) items[^1].Subs.Add((Mark(m.Groups[2].Value), m.Groups[3].Value.Trim()));
-                    else if (lines[i].StartsWith("  ", StringComparison.Ordinal) || lines[i].StartsWith('\t'))
+                    else if (Indented(lines[i]) || !(Rule.IsMatch(lines[i]) || lines[i].TrimStart().StartsWith('|') || lines[i].TrimStart().StartsWith('>')))
                     {
+                        // an indented line, or a lazy one at the left edge, goes on with the item above it
                         var subs = items[^1].Subs;
                         if (subs.Count > 0) subs[^1] = (subs[^1].Mark, subs[^1].Text + " " + lines[i].Trim());
                         else items[^1] = (items[^1].Mark, items[^1].Text + " " + lines[i].Trim(), subs);
@@ -373,6 +411,10 @@ internal static class Description
         }
         return blocks;
     }
+
+    /// <summary>A line of indented code: 4 spaces or a tab before some text.</summary>
+    static bool IndentedCode(string line) =>
+        (line.StartsWith("    ", StringComparison.Ordinal) || line.StartsWith('\t')) && line.Trim().Length > 0;
 
     static string Mark(string marker) => char.IsDigit(marker[0]) ? marker.TrimEnd('.', ')') + "." : "-";
 

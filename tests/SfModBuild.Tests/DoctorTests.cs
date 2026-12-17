@@ -123,7 +123,7 @@ public class DoctorTests
         Assert.Contains("MISSING  .NET SDK", text);
         Assert.Contains("WARNING  Checker", text);
         Assert.Contains("Starfield Creation Kit", text);
-        Assert.Contains("https://dotnet.microsoft.com/download/dotnet/9.0", text);
+        Assert.Contains("https://dotnet.microsoft.com/download/dotnet/10.0", text);
         Assert.Contains("https://github.com/taosecurity/sf-mod-check/releases", text);
         Assert.DoesNotContain("github.com/taosecurity/sfmodcheck", text);
         Assert.Contains("RESULT: MISSING 4", text);
@@ -145,14 +145,17 @@ public class DoctorTests
     [Theory]
     [InlineData("8.0.400 [x]\n", false)]
     [InlineData("", false)]
+    [InlineData("8.0.400 [x]\n9.0.321 [x]\n", false)]
     [InlineData("8.0.400 [x]\n9.0.321 [x]\n10.0.404 [x]\n", true)]
-    public void DotnetNeedsSdk9OrLater(string listSdks, bool ok)
+    public void DotnetNeedsSdk10(string listSdks, bool ok)
     {
         using var t = new TempDir();
         var env = Fake.EnvWithPath(t, "dotnet");
         env.RunResult = (_, _) => listSdks;
         var r = Doctor.Examine(Fake.Game(t, "G"), null, env, out _)!;
-        Assert.Equal(ok, r.Items.Single(i => i.Name == ".NET SDK").Found);
+        var item = r.Items.Single(i => i.Name == ".NET SDK");
+        Assert.Equal(ok, item.Found);
+        if (!ok) Assert.Contains("Install the .NET 10 SDK from https://dotnet.microsoft.com/download/dotnet/10.0", item.HowToGet);
         Assert.Contains(env.Ran, x => x.EndsWith("--list-sdks"));
     }
 

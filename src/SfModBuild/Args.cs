@@ -121,6 +121,11 @@ internal static class Args
         "--my-games" => "the folder that holds StarfieldCustom.ini",
         "--log" => "a log file name",
         "--masters-dir" => "a folder that holds a master plugin",
+        "--from" => "the old name prefix",
+        "--to" => "the new name prefix",
+        "--namespace" => "the old and new script namespace",
+        "--exceptions" => "the names to keep (a bej-exceptions.txt)",
+        "--keep" => "a name to keep (or a prefix ending in *)",
         _ => "a value",
     };
 
@@ -132,6 +137,11 @@ internal static class Args
         "--my-games" => "\"C:\\Users\\you\\Documents\\My Games\\Starfield\"",
         "--log" => "sf-mod-build-log.txt",
         "--masters-dir" => "\"C:\\Modding\\MainMod\"",
+        "--from" => "MyMod_",
+        "--to" => "BejMM_",
+        "--namespace" => "MyMod=BejMM",
+        "--exceptions" => "bej-exceptions.txt",
+        "--keep" => "MyMod_WORK",
         _ => "<value>",
     };
 }

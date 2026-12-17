@@ -985,6 +985,38 @@ public partial class VoiceTests
         Assert.Equal(2, Directory.GetFiles(w.Mod(".build", "voice", "data-xbox"), "*.wem", SearchOption.AllDirectories).Length);
     }
 
+    // 0.9.0 (next step 3): with "xbox" the Wwise version WARNING printed once per Wwise run (PC and console)
+    [Fact]
+    public void TheWwiseVersionWarningPrintsOnce()
+    {
+        using var r = ConsoleRig(out var masters);
+        var other = Path.Combine(r.T.Path, "Wwise2023.1.0.8367");
+        r.T.File(Path.Combine("Wwise2023.1.0.8367", "Authoring", "x64", "Release", "bin", "WwiseConsole.exe"), "made-up wwise");
+        Assert.Equal(0, r.Run(out var o, "--masters-dir", masters, "--wwise", other));
+        Assert.Equal(new[] { "Windows", "XboxCreation PS5Creation" }, r.Platforms);
+        Assert.Single(Regex.Matches(o, "is Wwise 2023\\.1"));
+    }
+
+    // 0.9.0 (next step 3): a failed console step (vgmstream missing) left cache.json without the console entries, so
+    // the next run made every console copy again
+    [Fact]
+    public void AFailedConsoleStepKeepsTheConsoleCacheOfTheFilesItDidntTouch()
+    {
+        using var r = ConsoleRig(out var masters);
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        var vgmstream = Path.Combine(r.T.Path, "bin", Fake.ExeName("vgmstream-cli"));
+        File.Delete(vgmstream);
+        r.Wav("npcfmyvoice", "0001A2B3", "wav one, new take");
+        r.T.File(Path.Combine("mod", "Assets", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem"), "a new recording");
+        Assert.Equal(ExitCodes.BadInput, r.Run(out var o, "--masters-dir", masters));
+        Assert.Contains("RESULT: CANNOT MAKE VOICE (vgmstream", o);
+        r.T.File(Path.Combine("bin", Fake.ExeName("vgmstream-cli")), "made-up vgmstream");
+        Assert.Equal(0, r.Run(out o, "--masters-dir", masters));
+        Assert.Contains("console  4 voice file(s) for Xbox and PlayStation: 2 to make, 2 unchanged", o);
+        Assert.EndsWith("XboxCreation wem of wav one, new take", Text(r.Console("data-xbox", "MyMod.esm", "npcfmyvoice", "0001A2B3.wem")));
+        Assert.EndsWith("XboxCreation wem of wav of a new recording", Text(r.Console("data-xbox", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem")));
+    }
+
     [Fact]
     public void VgmstreamCanBeGivenAsAFolderOrTheExe()
     {
@@ -1113,6 +1145,37 @@ public partial class VoiceTests
         Assert.Contains("no PlayStation copy", o);
         Assert.Contains("sf-mod-build voice", o);
         Assert.Equal(0, r.Ran("Archive2"));
+    }
+
+    // 0.9.0 (next step 3): a lone pack didn't check that the console copies were made for the PC .wem it packs, so a
+    // changed PC .wem (a new recording in assets.source, or a voice run whose console step failed) shipped beside an
+    // old console recording
+    [Fact]
+    public void PackRefusesConsoleCopiesMadeForAnotherPcWem()
+    {
+        using var r = ConsoleRig(out var masters);
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        Assert.Equal(0, Pack(r, out var o));
+        // a new recording in assets.source, packed without a voice run
+        r.T.File(Path.Combine("mod", "Assets", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem"), "a new recording");
+        r.Env.Execs.Clear();
+        Assert.Equal(ExitCodes.BadInput, Pack(r, out o));
+        Assert.Contains("RESULT: CANNOT PACK", o);
+        Assert.Contains("0001A2B6.wem", o);
+        Assert.Contains("made for another PC .wem", o);
+        Assert.Contains("sf-mod-build voice", o);
+        Assert.Equal(0, r.Ran("Archive2"));
+        // a voice run makes it again, and pack goes on
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        Assert.Equal(0, Pack(r, out o));
+        // a voice run whose console step fails leaves a new PC .wem and the old console copies: pack refuses
+        File.Delete(Path.Combine(r.T.Path, "bin", Fake.ExeName("vgmstream-cli")));
+        r.Wav("npcfmyvoice", "0001A2B3", "wav one, new take");
+        r.T.File(Path.Combine("mod", "Assets", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem"), "a third recording");
+        Assert.Equal(ExitCodes.BadInput, r.Run(out _, "--masters-dir", masters));
+        Assert.Equal(ExitCodes.BadInput, Pack(r, out o));
+        Assert.Contains("0001A2B3.wem", o);
+        Assert.Contains("made for another PC .wem", o);
     }
 
     [Fact]
