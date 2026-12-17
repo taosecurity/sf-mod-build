@@ -35,7 +35,7 @@ internal static class Rename
         "  exists, in any letter case, is a PROBLEM. --namespace renames the Papyrus\n" +
         "  script namespace too (OLD:Script; OLD/ and OLD\\ in paths, and OLD at the end of one, which is listed and left\n" +
         "  when a space follows it; the script folders named\n" +
-        "  OLD, sub-namespace folders included; and \"OLD\" as a whole string in sfmod.json's namespaces lists and in a\n" +
+        "  OLD in any letter case, sub-namespace folders included; and \"OLD\" as a whole string in sfmod.json's namespaces lists and in a\n" +
         "  path call: Path.Combine(scripts, \"OLD\", ...), Path.Join or os.path.join); each path and whole string outside\n" +
         "  the scripts and sfmod.json is listed with its line, since an asset folder named OLD isn't moved (when the\n" +
         "  project has a folder named OLD that holds no scripts, those are listed and left as they are), and \"OLD\"\n" +
@@ -309,6 +309,9 @@ internal static class Rename
                 {
                     var name = m.Value;
                     if (AlreadyNew(name)) return name;
+                    // --from the namespace word itself (--from MyMod --namespace MyMod=...): its namespace places
+                    // (MyMod:Script, MyMod/ in a path) are --namespace's
+                    if (name == nsOld && nsRx!.Match(text, m.Index) is { Success: true } ns && ns.Index == m.Index) return name;
                     var kept = Kept(name, keep);
                     var end = m.Index + m.Length;
                     var line = 1 + text.AsSpan(0, m.Index).Count('\n');
@@ -426,7 +429,8 @@ internal static class Rename
 
             // any other file or folder named with a renamed name (a builder's .csproj, an asset folder) would keep its
             // name while the files that name it change, so it stops the rename (built files are made again)
-            var onDisk = Folders(root).Select(d => (d, Path.GetFileName(d)))
+            // (a script folder --namespace moves is left out: --from MyMod with --namespace MyMod=...)
+            var onDisk = Folders(root).Where(d => !IsNamespaceFolder(d, nsOld)).Select(d => (d, Path.GetFileName(d)))
                 .Concat(Files(root).Where(f => !BuiltExtensions.Contains(Path.GetExtension(f)) && !Path.GetExtension(f).Equals(".psc", StringComparison.OrdinalIgnoreCase))
                     .Select(f => (f, Path.GetFileNameWithoutExtension(f))));
             foreach (var (item, name) in onDisk)
@@ -436,9 +440,8 @@ internal static class Rename
 
         if (nsOld != null)
         {
-            foreach (var dir in Folders(root).Where(d => Path.GetFileName(d) == nsOld).OrderByDescending(d => d.Length))
+            foreach (var dir in Folders(root).Where(d => IsNamespaceFolder(d, nsOld)).OrderByDescending(d => d.Length))
             {
-                if (!HoldsScripts(dir, nsOld)) continue;
                 var dest = Path.Combine(Path.GetDirectoryName(dir)!, nsNew!);
                 var relA = Path.GetRelativePath(root, dir);
                 var relB = Path.GetRelativePath(root, dest);
@@ -451,7 +454,11 @@ internal static class Rename
         return plan;
     }
 
-    static readonly EnumerationOptions Deep = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+    /// <summary>True for a script folder --namespace moves: named OLD in any case (Papyrus and Windows ignore it), with scripts.</summary>
+    static bool IsNamespaceFolder(string dir, string? nsOld) =>
+        nsOld != null && Path.GetFileName(dir).Equals(nsOld, StringComparison.OrdinalIgnoreCase) && HoldsScripts(dir, nsOld);
+
+    static readonly EnumerationOptions Deep =new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
 
     /// <summary>True when the folder named OLD is a script namespace folder: it holds .psc or .pex files itself, or a
     /// .psc further down whose ScriptName is OLD:Sub:...:File, the namespace its path says (OLD\Quests\Foo.psc).</summary>

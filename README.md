@@ -922,7 +922,7 @@ name that already exists, in any letter case (EditorIDs and Papyrus ignore case)
 `--namespace OLD=NEW` renames the Papyrus script namespace too: `OLD:Script`, `OLD/` and `OLD\` in paths, `OLD` at the
 end of a path (`<Folder>Scripts\Source\OLD</Folder>`; one before a space, as in a `.bat` file's
 `robocopy Scripts\Source\OLD Data\...`, may go on into another name, so it is listed and left; `OLD: text`, a colon and a
-space, is text and stays), the script folders named `OLD` (a folder that
+space, is text and stays), the script folders named `OLD` in any letter case (a folder that
 holds only sub-namespaces, such as `OLD\Quests\Start.psc`, included), and `"OLD"` as a whole string in
 `sfmod.json`'s `namespaces` lists (nothing else in `sfmod.json`) and in a path call such as a builder's
 `Path.Combine(scripts, "OLD", ...)` (`Path.Join` and Python's `os.path.join` too). Each path and whole string outside
@@ -968,7 +968,9 @@ save made with the older build. With `"check": { "movedRefs": true }` in `sfmod.
 zip with an older build of it for moved references, using sf-mod-check 0.31.0 or later (the first with
 `release --moved-since`; an older one stops the check with exit code 2). The value is `false` (the default: nothing
 changes), `true`, `"spike"` or `"release"`. With `true`, a zip whose name (apart from the mod's own name) has the word
-`spike` is a spike, and any other zip is a release; `"spike"` or `"release"` says it outright. The older build is
+`spike` is a spike, and any other zip is a release; `"spike"` or `"release"` says it outright. Older builds are
+told apart by their names only, so a zip checked with `"spike"` whose name has no word `spike` gets a WARNING: a
+later release would take it for a release and compare with it (put `spike` in `zip.name` instead). The older build is
 the zip's own folder's zip with the same name and a lower version: a spike takes the newest of its own and its release
 twin, a release only releases. A part's zip (`{name}-<Part>-{version}.zip`, which has no spike word in its name) is
 compared with the same part's zip at the version of the main zip's older build. A move in a spike is a WARNING with a line for the test notes; in a release it fails the
@@ -1005,7 +1007,7 @@ RESULT: OK, BejMovedDemo-spike-0.1.1.zip passed the release check
 - The loader refuses every invisible format character in `builder` and `steps` commands, so a zero-width joiner or a soft hyphen there (even a harmless one) stops the build; `validate` escapes a backslash in a name as it is, so a real carriage return and the text `\r` print alike.
 - A hard link under `voice.out\data` is not seen (a symbolic link or junction is refused).
 - `check.movedRefs: true` tells a spike by the word `spike` in the zip's name after the mod's own name, so a zip named after a plugin whose name starts with that word (`Spike-Traps-1.0.0.zip` from `{plugin}`) reads as a spike. Set `"spike"` or `"release"` for such a mod.
-- `rename` skips a text file over 16 MB (it says so in the log only) and one it can't read (a WARNING), so a file like that which holds old names keeps them. With `--from` and `--namespace` together, a namespace that `--from` also matches (namespace `MyMod_Scripts` with `--from MyMod_`) stops the rename with a PROBLEM for its folder: rename that folder by hand, then run again.
+- `rename` skips a text file over 16 MB (it says so in the log only) and one it can't read (a WARNING), so a file like that which holds old names keeps them.
 - A voice section whose step makes no files still blocks your own `Main` archive suffix, and a reuse-only section that sets `wwiseProject` or `faces` gets no note that they are unused.
 - A `builder.prebuilt` build checks dist against the game installs found, not against `--game`.
 - If a `voice` run fails after `voice.reuse` copied a recording over a line that used to have a WAV, putting that WAV back can leave the copy in place. Delete `.build\voice` after a failed run that changed which lines have WAVs.

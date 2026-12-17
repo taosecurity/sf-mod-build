@@ -288,6 +288,50 @@ public class RenameTests
         Assert.Contains($"in code  {program}:4: MyMod at the end of a path, not renamed: {asset}", o);
     }
 
+    /// <summary>Code review round 6 (0.9.0): Papyrus and Windows ignore case, so a script folder spelled in another
+    /// case than --namespace OLD (Scripts\Source\mymod holding MyMod:MainScript) moves with its scripts.</summary>
+    [Fact]
+    public void AScriptFolderInAnotherCaseMovesToo()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/mymod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
+        Assert.Contains("folder   " + Path.Combine("Scripts", "Source", "mymod") + " -> " + Path.Combine("Scripts", "Source", "BejMM"), o);
+        Assert.Equal("ScriptName BejMM:MainScript Extends Quest\n", Read(t.Path, "Scripts/Source/BejMM/MainScript.psc"));
+    }
+
+    /// <summary>Code review round 6 (0.9.0): with --from the same word as the namespace (--from MyMod --namespace
+    /// MyMod=BejMM), the namespace places (MyMod:Script, paths, sfmod.json's list) go to --namespace, and the script
+    /// folder it moves isn't a PROBLEM; the plugin MyModMain.esm still keeps its name.</summary>
+    [Fact]
+    public void APrefixThatIsTheNamespaceWordRenamesBothInOneRun()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\nQuest Property MyModQuest Auto Const\n");
+        t.File("sfmod.json", "{ \"plugin\": \"MyModMain.esm\", \"scripts\": { \"source\": \"Scripts/Source\", \"namespaces\": [\"MyMod\"], \"files\": [\"MyMod/MainScript\"] } }\n");
+        t.File("Builder/Program.cs", "// MyMod builder\nvar q = Quests.New(mod, \"MyModQuest\");\nvar s = \"MyMod:MainScript\";\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod", "--to", "BejMM", "--namespace", "MyMod=BejMM", "--write"));
+        Assert.DoesNotContain("PROBLEM", o);
+        Assert.DoesNotContain("is in the name of the plugin", o);
+        Assert.Equal("ScriptName BejMM:MainScript Extends Quest\nQuest Property BejMMQuest Auto Const\n", Read(t.Path, "Scripts/Source/BejMM/MainScript.psc"));
+        Assert.Equal("{ \"plugin\": \"MyModMain.esm\", \"scripts\": { \"source\": \"Scripts/Source\", \"namespaces\": [\"BejMM\"], \"files\": [\"BejMM/MainScript\"] } }\n", Read(t.Path, "sfmod.json"));
+        Assert.Equal("// BejMM builder\nvar q = Quests.New(mod, \"BejMMQuest\");\nvar s = \"BejMM:MainScript\";\n", Read(t.Path, "Builder/Program.cs"));
+    }
+
+    /// <summary>Code review round 6 (0.9.0): a namespace that --from also matches (MyMod_Scripts with --from MyMod_) is
+    /// --namespace's too, so both rename in one run (round 5 had it as a Known limit).</summary>
+    [Fact]
+    public void ANamespaceThatTheOldPrefixMatchesRenamesInOneRun()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod_Scripts/MainScript.psc", "ScriptName MyMod_Scripts:MainScript Extends Quest\nQuest Property MyMod_Quest Auto Const\n");
+        t.File("Builder/Program.cs", "var q = Quests.New(mod, \"MyMod_Quest\");\nvar s = \"MyMod_Scripts:MainScript\";\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--namespace", "MyMod_Scripts=BejMM_Scripts", "--write"));
+        Assert.DoesNotContain("PROBLEM", o);
+        Assert.Equal("ScriptName BejMM_Scripts:MainScript Extends Quest\nQuest Property BejMM_Quest Auto Const\n", Read(t.Path, "Scripts/Source/BejMM_Scripts/MainScript.psc"));
+        Assert.Equal("var q = Quests.New(mod, \"BejMM_Quest\");\nvar s = \"BejMM_Scripts:MainScript\";\n", Read(t.Path, "Builder/Program.cs"));
+    }
+
     /// <summary>Code review round 2 (0.9.0): outside sfmod.json the namespace as a whole string is renamed only in a
     /// path call (Path.Combine, Path.Join, os.path.join); a name players see that is the same word is listed, not changed.</summary>
     [Fact]

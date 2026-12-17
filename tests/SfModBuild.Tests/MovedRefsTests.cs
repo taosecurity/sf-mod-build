@@ -156,6 +156,24 @@ public class MovedRefsTests
         }
     }
 
+    /// <summary>Code review round 6 (0.9.0): older builds are told apart by name only, so a zip checked as a spike by
+    /// "spike" whose name has no spike word gets a WARNING: a later release would take it for a release.</summary>
+    [Fact]
+    public void ASpikeValueOnAZipNamedLikeAReleaseIsWarned()
+    {
+        var (t, sfmod, game, env) = Setup(Json("0.2.9", movedRefs: "\"spike\""), "MyMod-0.2.9.zip", "MyMod-0.2.0.zip");
+        using (t)
+        {
+            env.ExecResult = FakeChecker;
+            Assert.Equal(ExitCodes.Ok, RunApp(env, out var output, "check", sfmod, "--game", game));
+            Assert.Contains("WARNING  MyMod-0.2.9.zip is checked as a spike (check.movedRefs \"spike\"), but its name has no word spike, so the check of a later release takes it for a release and compares with it, not with the release players have. Fix: put spike in zip.name", output);
+            File.WriteAllText(sfmod, Json("0.2.9", "{name}-spike-{version}.zip", "\"spike\""));
+            t.File(Path.Combine("mod", "MyMod-spike-0.2.9.zip"), "made-up zip");
+            RunApp(env, out var named, "check", sfmod, "--game", game);
+            Assert.DoesNotContain("has no word spike", named);
+        }
+    }
+
     [Fact]
     public void MovedSinceInTheArgsWinsAndFalseTurnsItOff()
     {

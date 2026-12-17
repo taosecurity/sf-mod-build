@@ -348,8 +348,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   under `voice.out\data` aren't seen; `compile --check-only` stops at the first failing script. (0.9.0: `description`
   reads 4-space code as code and lazy list lines as part of their item, and without `--out` its PROBLEM and RESULT
   lines go to stderr, so stdout holds the description only. `rename` skips a text file over 16 MB or one it can't
-  read, which keeps any old names in it; a namespace that `--from` also matches stops the rename at its folder:
-  rename that folder by hand, then run again.)
+  read, which keeps any old names in it.)
 - With `"xbox": true`, pack fills creations-out before `steps.afterPack` runs, so a file an afterPack command
   adds to dist or changes there reaches the zip but not creations-out. A command whose output must ship on both
   goes in `steps.afterPlugin`. A file an afterPack command writes into creations-out itself stops the next pack

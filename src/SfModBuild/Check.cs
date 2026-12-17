@@ -115,6 +115,9 @@ internal static class Check
             moved = MovedRefsMode.Off;
         }
         var spike = moved == MovedRefsMode.Spike || (moved == MovedRefsMode.Auto && MovedRefs.IsSpike(Path.GetFileName(zips[0]), project.Name));
+        // older builds are told apart by name only, so a spike named like a release passes for one later
+        if (moved == MovedRefsMode.Spike && !MovedRefs.IsSpike(Path.GetFileName(zips[0]), project.Name))
+            stdout.WriteLine(Common.OneLine($"WARNING  {Path.GetFileName(zips[0])} is checked as a spike (check.movedRefs \"spike\"), but its name has no word spike, so the check of a later release takes it for a release and compares with it, not with the release players have. Fix: put spike in zip.name (\"{{name}}-spike-{{version}}.zip\") and set check.movedRefs to true, or take this zip out of {Path.GetDirectoryName(zips[0])} before the release."));
 
         // one check per zip, and the worst result counts. A part zip lacks its master (the main plugin), so the
         // checker is also pointed at dist, where the main plugin is
