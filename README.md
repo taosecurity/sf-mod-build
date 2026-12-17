@@ -929,7 +929,7 @@ as it is, since an asset folder named `OLD` (`Materials\OLD\Hull.mat`) isn't mov
 into the script folder: change those by hand before you build. A path in `sfmod.json` that ends in `OLD` before a
 space (`"dist/OLD Builds"`) may go on into another name, so it is listed and left too.
 
-Names the project's `bej-exceptions.txt` lists
+Names the `bej-exceptions.txt` in the project folder (the folder you give) lists
 (or the file given with `--exceptions`; `Name*` is a prefix) and each `--keep` are left as they are, in any letter case (a script's `DEMO_QUEST` for a listed `DEMO_Quest`), and a
 `bej-exceptions.txt` itself is never changed. A subfolder with its own `bej-exceptions.txt` (an add-on with its own
 project folder) is left alone, with a WARNING, since its inherited names aren't in this run's list: run rename in that
@@ -1011,6 +1011,7 @@ RESULT: OK, BejMovedDemo-spike-0.1.1.zip passed the release check
 - `rename` skips a text file over 16 MB (it says so in the log only) and one it can't read (a WARNING, such as a `.tsv` open in Excel), so a file like that which holds old names keeps them: close it and run again.
 - `rename --namespace` moves a compiled-scripts folder only when it holds `.pex` files itself; one with `.pex` files only in sub-namespace folders (`Scripts\OLD\Quests\Foo.pex`) stays, so delete it and compile again. A prefix change that only changes letter case (`mymod_` to `MyMod_`) stops at each script file on Windows ("already there"); rename those files by hand.
 - `rename --namespace` renames every `OLD/`, `OLD\` and path ending in `OLD` in `sfmod.json`, including one that doesn't point into a script folder (a step command's `tools/OLD/copy.py`, a `zip.folder` of `../Releases/OLD`), and that folder isn't moved: check the `changed sfmod.json` line's paths before you build. It renames `"OLD"` in the `namespaces` lists and those paths in the namespace's own letter case only, so a list entry in another case (`"oldns"` for `OldNs`) stays while its folder moves: fix the entry by hand.
+- `rename` reads `bej-exceptions.txt` only from the project folder (or `--exceptions`). A project whose only list sits in a subfolder (`Data\bej-exceptions.txt` beside the plugin) keeps nothing (the run says `kept: no bej-exceptions.txt in the project folder` and `0 kept`), and that subfolder is left out as a sub-project with a WARNING: move the list to the project folder, or give it with `--exceptions Data\bej-exceptions.txt`.
 - A voice section whose step makes no files still blocks your own `Main` archive suffix, and a reuse-only section that sets `wwiseProject` or `faces` gets no note that they are unused.
 - A `builder.prebuilt` build checks dist against the game installs found, not against `--game`.
 - If a `voice` run fails after `voice.reuse` copied a recording over a line that used to have a WAV, putting that WAV back can leave the copy in place. Delete `.build\voice` after a failed run that changed which lines have WAVs.
