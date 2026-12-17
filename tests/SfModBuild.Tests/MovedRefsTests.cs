@@ -154,6 +154,40 @@ public class MovedRefsTests
         }
     }
 
+    [Fact]
+    public void APartZipIsComparedWithThePartOfTheMainZipsOlderBuild()
+    {
+        // code review round 2: a part zip's name has no spike word, so the spike 0.2.9's part looks like a release.
+        // The release 0.3.0's part is compared with the part of the release 0.2.0 that its main zip is compared with
+        const string json = """
+            {
+              "plugin": "MyMod.esm",
+              "version": "0.3.0",
+              "builder": { "project": "Builder", "args": ["{data}", "{dist}"] },
+              "parts": [ { "plugin": "MyMod-Extra.esm" } ],
+              "check": { "movedRefs": true }
+            }
+            """;
+        var (t, sfmod, game, env) = Setup(json, "MyMod-0.3.0.zip", "MyMod-Extra-0.3.0.zip",
+            "MyMod-0.2.0.zip", "MyMod-Extra-0.2.0.zip", "MyMod-spike-0.2.9.zip", "MyMod-Extra-0.2.9.zip");
+        using (t)
+        {
+            t.File(Path.Combine("mod", "Builder", "Builder.csproj"), "<Project />");
+            env.ExecResult = FakeChecker;
+            RunApp(env, out var output, "check", sfmod, "--game", game);
+            Assert.True(env.Execs.Count == 2, output);
+            Assert.EndsWith($"--moved-since {Mod(t, "MyMod-0.2.0.zip")} --moved-as-problem", env.Execs[0].Arguments);
+            Assert.EndsWith($"--moved-since {Mod(t, "MyMod-Extra-0.2.0.zip")} --moved-as-problem", env.Execs[1].Arguments);
+
+            // an older build without the part (the part is new): the part zip isn't compared, with a WARNING
+            File.Delete(Mod(t, "MyMod-Extra-0.2.0.zip"));
+            env.Execs.Clear();
+            RunApp(env, out output, "check", sfmod, "--game", game);
+            Assert.DoesNotContain("--moved-since", env.Execs[1].Arguments);
+            Assert.Contains("WARNING  moved references weren't checked for MyMod-Extra-0.3.0.zip: MyMod-0.2.0.zip, the older build of the main zip, has no MyMod-Extra-0.2.0.zip beside it", output);
+        }
+    }
+
     [Theory]
     [InlineData("\"sometimes\"", "isn't a value it takes")]
     [InlineData("1", "not true, false")]

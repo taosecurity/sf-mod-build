@@ -3,7 +3,9 @@
 // BejMM_) and, with --namespace, its Papyrus script namespace, in the project's source files: the builder's code, the
 // .psc scripts (property names that match EditorIDs; a script named with the prefix gets its file renamed), ids.lock.json
 // keys (so every FormID stays where it was), lists, scripts, project files (.csproj, .ppj) and sfmod.json (there only
-// its namespaces lists for the whole-string namespace). A plugin's file name stays, with a WARNING. A name is a whole
+// its namespaces lists for the whole-string namespace; elsewhere only inside a path call). A plugin's name stays
+// wherever it stands, with a WARNING. Only scripts move, so another file or folder named with a renamed name, or a new
+// name that already exists in any case, is a PROBLEM. A name is a whole
 // word made of letters, digits and _ that starts with the old prefix; the
 // names the mod's bej-exceptions.txt lists (one per line, "Name*" for a prefix, # for a comment) and each --keep keep
 // theirs. The prefix alone ("MyMod_" + x, a name made in code) is renamed like any name, unless kept, and each place
@@ -12,7 +14,8 @@
 // history); the report counts their mentions so they can be edited by hand. Built files (.esm, .esp, .esl, .pex) are
 // never changed either: compile and build again after a rename.
 // Exit 0 when it renamed (or would rename) without a problem, or found nothing to rename; 1 when a problem stopped it
-// (a new name that already exists, a folder to move whose new name is taken); 2 when it can't run (a wrong option).
+// (a new name that already exists, a folder to move whose new name is taken, a file or folder named with an old
+// name); 2 when it can't run (a wrong option).
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -26,11 +29,15 @@ internal static class Rename
         "  renames the mod's own record names (EditorIDs that start with --from) to start with --to in the project's source\n" +
         "  files: the builder's code, .psc scripts (property names that match EditorIDs; a script named with the prefix gets\n" +
         "  its file renamed too), ids.lock.json keys (FormIDs stay), lists, build scripts, project files (.csproj, .ppj)\n" +
-        "  and sfmod.json. A plugin's file name (MyMod_Patch.esm) stays, with a WARNING. --namespace renames the Papyrus\n" +
-        "  script namespace too (OLD:Script; OLD/ and OLD\\ in paths; the script folders named OLD, sub-namespace folders\n" +
-        "  included; and \"OLD\" as a whole string, as in sfmod.json's namespaces lists or a builder's\n" +
-        "  Path.Combine(scripts, \"OLD\", ...)); each path and whole string outside the scripts and sfmod.json is listed\n" +
-        "  with its line, since an asset folder named OLD isn't moved\n" +
+        "  and sfmod.json. A plugin's name (MyMod_Patch of MyMod_Patch.esm, in its archive's name and a ModKey too) stays,\n" +
+        "  with a WARNING. Only scripts move: another file or folder named with a name it would change is a PROBLEM\n" +
+        "  (rename it by hand first, or --keep it), and a name in a path is listed with its line. A new name that already\n" +
+        "  exists, in any letter case, is a PROBLEM. --namespace renames the Papyrus\n" +
+        "  script namespace too (OLD:Script; OLD/ and OLD\\ in paths, and OLD at the end of one; the script folders named\n" +
+        "  OLD, sub-namespace folders included; and \"OLD\" as a whole string in sfmod.json's namespaces lists and in a\n" +
+        "  path call: Path.Combine(scripts, \"OLD\", ...), Path.Join or os.path.join); each path and whole string outside\n" +
+        "  the scripts and sfmod.json is listed with its line, since an asset folder named OLD isn't moved, and \"OLD\"\n" +
+        "  anywhere else (it may be a name players see) is listed and left as it is\n" +
         "  UTF-16 text files aren't changed: a WARNING names each one that holds old names\n" +
         "  kept: every name the project's bej-exceptions.txt lists (or --exceptions <file>; \"Name*\" is a prefix) and each --keep\n" +
         "  the prefix alone (a name put together in code, \"MyMod_\" + x) is renamed too and listed with its line: check\n" +
@@ -207,13 +214,20 @@ internal static class Rename
         var strict = new UTF8Encoding(false, true);
         var nameRx = from == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(from) + "[A-Za-z0-9_]*", RegexOptions.CultureInvariant);
         var caseRx = from == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(from) + "[A-Za-z0-9_]*", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-        var nsRx = nsOld == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(nsOld) + @"(?=[:/\\])", RegexOptions.CultureInvariant);
+        // OLD:Script, OLD/ and OLD\, or OLD at the end of a path (Scripts\Source\OLD</Folder>, "Scripts/Source/OLD")
+        var nsRx = nsOld == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(nsOld) + @"(?=[:/\\])|(?<=[/\\])" + Regex.Escape(nsOld) + "(?=[\"'<\\r\\n]|$)",
+            RegexOptions.CultureInvariant | RegexOptions.Multiline);
         var nsListRx = nsOld == null ? null : new Regex("(?<=\")" + Regex.Escape(nsOld) + "(?=\")", RegexOptions.CultureInvariant);
+        // outside sfmod.json, "OLD" as a whole string names the folder only in a path call; elsewhere it may be a name players see
+        var pathCall = new Regex(@"\b(?:Path\.(?:Combine|Join)|os\.path\.join)\s*\(", RegexOptions.CultureInvariant);
         var projectFile = Path.GetFullPath(Path.Combine(root, "sfmod.json"));
         // a new prefix that starts with the old one (MyMod_ to MyMod_Bej_) must not rename its own results again
         bool AlreadyNew(string name) => to != null && to.StartsWith(from!, StringComparison.Ordinal) && name.StartsWith(to, StringComparison.Ordinal);
 
         var texts = new List<(string Path, string Rel, string Text)>();
+        // a plugin's name (MyMod_Patch of MyMod_Patch.esm) isn't a record name: players' load orders name the file, and
+        // its archives ("MyMod_Patch - Main.ba2") and a builder's ModKey use it too, so it stays wherever it stands
+        var plugins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in Files(root))
         {
             var rel = Path.GetRelativePath(root, file);
@@ -223,6 +237,8 @@ internal static class Rename
             try { size = new FileInfo(file).Length; } catch (IOException) { continue; }
             if (BuiltExtensions.Contains(ext))
             {
+                if (from != null && PluginExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase) && Path.GetFileName(file).StartsWith(from, StringComparison.Ordinal))
+                    plugins.TryAdd(Path.GetFileNameWithoutExtension(file), Path.GetFileName(file));
                 if (from == null || size > MaxBuiltBytes) continue;
                 var bytes = ReadBytes(file);
                 if (bytes != null && bytes.AsSpan().IndexOf(Encoding.ASCII.GetBytes(from)) >= 0)
@@ -260,12 +276,17 @@ internal static class Rename
             texts.Add((file, rel, text));
         }
 
-        // every name already in the files, to catch a rename that would make two names one
-        var existing = new HashSet<string>(StringComparer.Ordinal);
+        // every name already in the files, to catch a rename that would make two names one; EditorIDs and Papyrus ignore
+        // case, so a name in another case is the same name (an old name the rename changes anyway doesn't count)
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (to != null)
         {
-            var newRx = new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(to) + "[A-Za-z0-9_]*", RegexOptions.CultureInvariant);
-            foreach (var t in texts) foreach (Match m in newRx.Matches(t.Text)) existing.Add(m.Value);
+            var newRx = new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(to) + "[A-Za-z0-9_]*", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+            foreach (var t in texts)
+                foreach (Match m in newRx.Matches(t.Text))
+                    if (!m.Value.StartsWith(from!, StringComparison.Ordinal) || m.Value.StartsWith(to, StringComparison.Ordinal)) existing.Add(m.Value);
+            var pluginRx = new Regex(@"(?<![A-Za-z0-9_])(" + Regex.Escape(from!) + @"[A-Za-z0-9_]*)\.(?i:es[mpl])(?![A-Za-z0-9_])", RegexOptions.CultureInvariant);
+            foreach (var t in texts) foreach (Match m in pluginRx.Matches(t.Text)) plugins.TryAdd(m.Groups[1].Value, m.Value);
         }
         var collisions = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var (path, rel, text) in texts)
@@ -279,24 +300,27 @@ internal static class Rename
                     var name = m.Value;
                     if (AlreadyNew(name)) return name;
                     var kept = Kept(name, keep);
-                    // a plugin's file name (MyMod_Patch.esm) isn't a record name: players' load orders name the file
                     var end = m.Index + m.Length;
-                    var ext4 = text.Substring(end, Math.Min(4, text.Length - end));
-                    if (PluginExtensions.Contains(ext4, StringComparer.OrdinalIgnoreCase))
+                    var line = 1 + text.AsSpan(0, m.Index).Count('\n');
+                    if (plugins.TryGetValue(name, out var plugin))
                     {
-                        var line = 1 + text.AsSpan(0, m.Index).Count('\n');
-                        plan.Warnings.Add($"{Common.OneLine(rel)}:{line}: {name}{ext4} is a plugin's file name, so it wasn't renamed (players' load orders name the file); rename the plugin by hand if you mean to");
+                        var ext4 = text.Substring(end, Math.Min(4, text.Length - end));
+                        plan.Warnings.Add(PluginExtensions.Contains(ext4, StringComparer.OrdinalIgnoreCase)
+                            ? $"{Common.OneLine(rel)}:{line}: {name}{ext4} is a plugin's file name, so it wasn't renamed (players' load orders name the file); rename the plugin by hand if you mean to"
+                            : $"{Common.OneLine(rel)}:{line}: {name} is the name of the plugin {plugin}, so it wasn't renamed (its archives and ModKey use the plugin's name); rename the plugin by hand if you mean to");
                         return name;
                     }
                     // the prefix alone is a name put together in code ("MyMod_" + x): ours or another author's, so list it
                     if (name == from)
                     {
-                        var line = 1 + text.AsSpan(0, m.Index).Count('\n');
                         plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: {from} alone, a name made in code; {(kept ? "kept (listed to keep)" : $"renamed to {to}")}. Check that this is right for every name it makes");
                     }
                     if (kept) { plan.Kept.Add(name); lockKept++; return name; }
                     var renamed = to + name[from!.Length..];
                     if (existing.Contains(renamed)) collisions.Add($"{name} would become {renamed}, a name the project already has; rename one of them by hand first");
+                    // a name in a path is a file or folder's name, and only scripts are moved
+                    if (name != from && ((m.Index > 0 && text[m.Index - 1] is '/' or '\\') || (end < text.Length && text[end] is '/' or '\\')))
+                        plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: {name} in a path, renamed to {renamed}. Only scripts are moved, so rename that file or folder too (or keep the name with --keep {name})");
                     plan.Names[name] = renamed;
                     names++;
                     return renamed;
@@ -314,25 +338,35 @@ internal static class Rename
                 result = nsRx.Replace(before, m =>
                 {
                     refs++;
-                    var sep = before[m.Index + m.Length];
-                    if (!isScript && sep != ':')
+                    var end = m.Index + m.Length;
+                    var sep = end < before.Length && before[end] is ':' or '/' or '\\' ? before[end].ToString() : "";
+                    if (!isScript && sep != ":")
                     {
                         var line = 1 + before.AsSpan(0, m.Index).Count('\n');
-                        plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: {nsOld}{sep} in a path, renamed to {nsNew}{sep}. Only script folders move, so check that it points into one (an asset folder keeps its name)");
+                        plan.MadeInCode.Add(sep.Length > 0
+                            ? $"{Common.OneLine(rel)}:{line}: {nsOld}{sep} in a path, renamed to {nsNew}{sep}. Only script folders move, so check that it points into one (an asset folder keeps its name)"
+                            : $"{Common.OneLine(rel)}:{line}: {nsOld} at the end of a path, renamed to {nsNew}. Only script folders move, so check that it names one (an asset folder keeps its name)");
                     }
                     return nsNew!;
                 });
                 // the namespace as a whole string names its folder: sfmod.json's "namespaces": ["OLD"] (the plugin's
                 // and each part's; nothing else there, so a "name" that is the same word stays), and a builder's
-                // Path.Combine(scripts, "OLD", ...), which is listed
+                // Path.Combine(scripts, "OLD", ...), which is listed; elsewhere it may be a name players see, so it
+                // is listed and left
                 var isProject = string.Equals(Path.GetFullPath(path), projectFile, StringComparison.OrdinalIgnoreCase);
                 var input = result;
                 result = isProject
                     ? NamespacesList.Replace(input, list => nsListRx!.Replace(list.Value, _ => { refs++; return nsNew!; }))
                     : nsListRx!.Replace(input, m =>
                     {
-                        refs++;
+                        var start = input.LastIndexOf('\n', Math.Max(0, m.Index - 1)) + 1;
                         var line = 1 + input.AsSpan(0, m.Index).Count('\n');
+                        if (!pathCall.IsMatch(input.AsSpan(start, m.Index - start).ToString()))
+                        {
+                            plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: \"{nsOld}\" alone, not in a path call, so it wasn't renamed. If it names the script folder, change it to \"{nsNew}\" by hand");
+                            return m.Value;
+                        }
+                        refs++;
                         plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: \"{nsOld}\" alone, a namespace folder named in code; renamed to \"{nsNew}\". Check that it names the script folder");
                         return nsNew!;
                     });
@@ -355,6 +389,16 @@ internal static class Rename
                 if (File.Exists(dest)) plan.Problems.Add($"{Common.OneLine(rel)} can't be renamed to {Common.OneLine(relB)}: that file is already there; merge them by hand first");
                 else plan.FileMoves.Add((rel, relB));
             }
+
+            // any other file or folder named with a renamed name (a builder's .csproj, an asset folder) would keep its
+            // name while the files that name it change, so it stops the rename (built files are made again)
+            var renamedNames = new Dictionary<string, string>(plan.Names, StringComparer.OrdinalIgnoreCase);
+            var onDisk = Folders(root).Select(d => (d, Path.GetFileName(d)))
+                .Concat(Files(root).Where(f => !BuiltExtensions.Contains(Path.GetExtension(f)) && !Path.GetExtension(f).Equals(".psc", StringComparison.OrdinalIgnoreCase))
+                    .Select(f => (f, Path.GetFileNameWithoutExtension(f))));
+            foreach (var (item, name) in onDisk)
+                if (renamedNames.TryGetValue(name, out var renamed))
+                    plan.Problems.Add($"{Common.OneLine(Path.GetRelativePath(root, item))} is named {name}, which the rename would change where the files name it, but only scripts are moved. Rename it to {renamed} by hand first, or keep the name with --keep {name}");
         }
 
         if (nsOld != null)

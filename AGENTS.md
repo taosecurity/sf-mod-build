@@ -163,18 +163,21 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   version, short description) and `wrote ... (<n> characters of 10,000, ...)`, then `RESULT: OK`.
 - Rename a mod's record-name prefix: `sf-mod-build rename [folder] --from DEMO_ --to BejDEMO_ [--namespace DEMO=BejDEMO]
   [--exceptions file] [--keep Name]... [--write]`. Without `--write` it only lists what would change: show the person
-  the list, and add `--write` only when they agree. It keeps every name `bej-exceptions.txt` lists and every plugin
-  file name (a WARNING), never changes Markdown, UTF-16 text (a WARNING) or built files (`.esm`, `.esp`, `.esl`,
-  `.pex`), renames a `.psc` file named with the prefix along with its script, and lists each `in code` line (the
-  prefix alone, a name built in code; with `--namespace`, each `OLD\` path, which may be an asset folder that doesn't
-  move) to check by hand. Then compile and build again. If a write fails partway, restore the project from git first. Example: on a made-up mod `BejDemo` it prints
+  the list, and add `--write` only when they agree. It keeps every name `bej-exceptions.txt` lists and every plugin's
+  name, in its archive's name and a ModKey too (a WARNING), never changes Markdown, UTF-16 text (a WARNING) or built
+  files (`.esm`, `.esp`, `.esl`, `.pex`), renames a `.psc` file named with the prefix along with its script, stops
+  with a PROBLEM (nothing written) when another file or folder is named with a name it would change, or a new name
+  already exists in any letter case, and lists each `in code` line (the prefix alone, a name built in code; a name in
+  a path; with `--namespace`, each `OLD\` path or path ending in `OLD`, which may be an asset folder that doesn't
+  move, and each `"OLD"` whole string, renamed only in `Path.Combine`, `Path.Join` or `os.path.join`) to check by hand. Then compile and build again. If a write fails partway, restore the project from git first. Example: on a made-up mod `BejDemo` it prints
   `changed Builder\Program.cs: 2 names`, `changed sfmod.json: 1 namespace reference` (its `namespaces` list),
   `folder Scripts\Source\DEMO -> Scripts\Source\BejDEMO` and
   `RESULT: OK, dry run: would rename 2 distinct names ...`. Exit 0 ok, 1 a problem (nothing written), 2 couldn't run.
 - Catch moved persistent references: set `"check": { "movedRefs": true }` in `sfmod.json` (or `"spike"` or `"release"`).
   `check` and `build` then compare each zip with the older build of it in the zip's folder. A zip with `spike` in its
   name is a spike (a move is a WARNING with a line for the test notes); any other zip is a release (a move fails
-  it). No older build is a WARNING. Example: `BejMovedDemo-spike-0.1.1.zip` next to `BejMovedDemo-0.1.0.zip` prints
+  it); the main zip decides for its parts, and a part's zip is compared with that part at the main zip's older
+  version. No older build is a WARNING. Example: `BejMovedDemo-spike-0.1.1.zip` next to `BejMovedDemo-0.1.0.zip` prints
   `moved references: comparing ... (a spike: a move is a WARNING)` and `WARNING  1 persistent reference moved since
   BejMovedDemo-0.1.0.zip`. Default `false`: nothing changes.
 - Help: `sf-mod-build --help`, `sf-mod-build <command> --help`, `sf-mod-build --version`.

@@ -19,7 +19,8 @@ internal static class Check
         "  --masters-dir (can be given more than once) is passed to the checker, for a master that isn't in the Data folder;\n" +
         "  with \"check\": { \"movedRefs\": true } it also compares each zip with its older build in the zip folder for\n" +
         "  moved persistent references: a spike (spike in the zip's name) with the newest older build, a WARNING for the\n" +
-        "  test notes; a release with the newest older release, and a move fails it";
+        "  test notes; a release with the newest older release, and a move fails it; a part's zip with the same part\n" +
+        "  at the version of the main zip's older build";
 
     public static readonly ArgSpec Spec = new(new[] { "--game", "--checker", "--masters-dir" }, new[] { "--require-check" }, MaxPositionals: 1, Repeatable: new[] { "--masters-dir" });
 
@@ -118,6 +119,7 @@ internal static class Check
         // one check per zip, and the worst result counts. A part zip lacks its master (the main plugin), so the
         // checker is also pointed at dist, where the main plugin is
         var worst = ExitCodes.Ok;
+        string? mainOlder = null, olderVersion = null;
         for (var n = 0; n < zips.Count; n++)
         {
             var mastersFor = n == 0 ? masters : masters.Append(Path.TrimEndingDirectorySeparator(Path.GetFullPath(project.Dist))).ToList();
@@ -125,8 +127,21 @@ internal static class Check
             string? older = null;
             if (moved != MovedRefsMode.Off)
             {
-                older = MovedRefs.FindOlder(zips[n], project.Version, spike, project.Name);
-                if (older == null)
+                // a part zip's name has no spike word, so it is compared with the part of the main zip's older build
+                var want = n > 0 && olderVersion != null ? MovedRefs.PartAt(zips[n], project.Version, olderVersion) : null;
+                if (n == 0)
+                {
+                    older = mainOlder = MovedRefs.FindOlder(zips[n], project.Version, spike, project.Name);
+                    olderVersion = older == null ? null : MovedRefs.VersionOf(older, zips[n], project.Version, spike, project.Name);
+                }
+                else if (want != null)
+                {
+                    older = File.Exists(want) ? want : null;
+                    Log.Write(older != null ? $"check: the older build of {zips[n]} is {older}" : $"check: no {want} for {zips[n]}");
+                }
+                if (older == null && want != null)
+                    stdout.WriteLine(Common.OneLine($"WARNING  moved references weren't checked for {Path.GetFileName(zips[n])}: {Path.GetFileName(mainOlder)}, the older build of the main zip, has no {Path.GetFileName(want)} beside it. Fix: none for a part that is new since then; otherwise put that zip there."));
+                else if (older == null)
                     stdout.WriteLine(Common.OneLine($"WARNING  moved references weren't checked for {Path.GetFileName(zips[n])}: there is no older {(spike ? "build" : "release")} of it in {Path.GetDirectoryName(zips[n])} (a zip named like it{(spike && MovedRefs.SpikeTwin(Path.GetFileName(zips[n]), project.Name) != null ? ", or like its release," : "")} with a lower version). Fix: none for a first {(spike ? "build" : "release")}; otherwise put the older zip there, or name it in check.args: \"--moved-since\", \"<older zip>\"."));
                 else
                 {

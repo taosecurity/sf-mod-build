@@ -200,6 +200,85 @@ public class RenameTests
         Assert.Contains("\"BejMM_Quest\"", Read(t.Path, "Builder/Program.cs"));
     }
 
+    /// <summary>Code review round 2 (0.9.0): the plugin's name stays wherever it stands, not only before .esm: in its
+    /// archive's name and in a builder's ModKey, so the plugin, its archive and sfmod.json still agree.</summary>
+    [Fact]
+    public void APluginNameIsKeptInItsArchiveAndModKeyToo()
+    {
+        using var t = new TempDir();
+        t.File("sfmod.json", "{ \"plugin\": \"MyMod.esm\", \"parts\": [ { \"plugin\": \"MyMod_Patch.esm\" } ],\n  \"zip\": { \"archives\": [\"MyMod_Patch - Extra.ba2\"] } }\n");
+        t.File("Builder/Program.cs", "var key = new ModKey(\"MyMod_Patch\", ModType.Master);\nvar q = \"MyMod_Quest\";\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Contains("\"MyMod_Patch - Extra.ba2\"", Read(t.Path, "sfmod.json"));
+        Assert.Equal("var key = new ModKey(\"MyMod_Patch\", ModType.Master);\nvar q = \"BejMM_Quest\";\n", Read(t.Path, "Builder/Program.cs"));
+        Assert.Contains("WARNING  sfmod.json:2: MyMod_Patch is the name of the plugin MyMod_Patch.esm, so it wasn't renamed", o);
+        Assert.Contains("WARNING  " + Path.Combine("Builder", "Program.cs") + ":1: MyMod_Patch is the name of the plugin MyMod_Patch.esm", o);
+    }
+
+    /// <summary>Code review round 2 (0.9.0): only scripts are moved, so a project file or asset folder named with an old
+    /// name stops the rename (its references would point at nothing), and a name in a path is listed with its line.</summary>
+    [Fact]
+    public void AFileOrFolderNamedWithAnOldNameStopsTheRename()
+    {
+        using var t = new TempDir();
+        t.File("sfmod.json", "{ \"plugin\": \"MyMod.esm\", \"builder\": { \"project\": \"Builder/MyMod_Builder.csproj\" } }\n");
+        t.File("Builder/MyMod_Builder.csproj", "<Project />");
+        t.File("Data/Meshes/MyMod_Gun/Gun.nif", "made-up mesh");
+        t.File("Builder/Program.cs", "var model = @\"MyMod_Gun\\Gun.nif\";\nvar q = \"MyMod_Quest\";\n");
+        var before = Snapshot(t.Path);
+        Assert.Equal(1, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Contains("PROBLEM  " + Path.Combine("Builder", "MyMod_Builder.csproj") + " is named MyMod_Builder, which the rename would change where the files name it, but only scripts are moved", o);
+        Assert.Contains("PROBLEM  " + Path.Combine("Data", "Meshes", "MyMod_Gun") + " is named MyMod_Gun", o);
+        foreach (var (k, v) in before) Assert.Equal(v, File.ReadAllBytes(Path.Combine(t.Path, k)));
+
+        // kept, the rename goes on; a name in a path to a file outside the project is listed with its line
+        Assert.Equal(0, RunApp(out o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--keep", "MyMod_Builder", "--keep", "MyMod_Gun"));
+        t.File("Builder/Asset.cs", "var tex = \"Textures/MyMod_Hull.dds\";\n");
+        Assert.Equal(0, RunApp(out o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--keep", "MyMod_Builder", "--keep", "MyMod_Gun"));
+        Assert.Contains("in code  " + Path.Combine("Builder", "Asset.cs") + ":1: MyMod_Hull in a path, renamed to BejMM_Hull", o);
+    }
+
+    /// <summary>Code review round 2 (0.9.0): EditorIDs and Papyrus ignore case, so a new name that matches an existing
+    /// one in another case is a clash too (a mod half moved to the new prefix may have both).</summary>
+    [Fact]
+    public void ANewNameThatExistsInAnotherCaseStopsTheRename()
+    {
+        using var t = new TempDir();
+        t.File("Builder/Program.cs", "var a = \"BejMM_MAIN\";\nvar b = \"MyMod_Main\";\n");
+        Assert.Equal(1, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Contains("PROBLEM  MyMod_Main would become BejMM_Main, a name the project already has", o);
+    }
+
+    /// <summary>Code review round 2 (0.9.0): a path that ends in the namespace folder (a .ppj's Folder, a builder's
+    /// "Scripts/Source/OLD") follows the folder; a plugin or archive named like the namespace doesn't.</summary>
+    [Fact]
+    public void APathThatEndsInTheNamespaceFolderFollowsIt()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
+        t.File("MyMod.ppj", "<PapyrusProject><Folders><Folder>Scripts\\Source\\MyMod</Folder></Folders></PapyrusProject>\n");
+        t.File("Builder/Program.cs", "var src = \"Scripts/Source/MyMod\";\nvar esm = \"dist/MyMod.esm\";\nvar ba2 = \"dist/MyMod - Main.ba2\";\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
+        Assert.Contains("<Folder>Scripts\\Source\\BejMM</Folder>", Read(t.Path, "MyMod.ppj"));
+        Assert.Equal("var src = \"Scripts/Source/BejMM\";\nvar esm = \"dist/MyMod.esm\";\nvar ba2 = \"dist/MyMod - Main.ba2\";\n", Read(t.Path, "Builder/Program.cs"));
+        Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":1: MyMod at the end of a path, renamed to BejMM", o);
+    }
+
+    /// <summary>Code review round 2 (0.9.0): outside sfmod.json the namespace as a whole string is renamed only in a
+    /// path call (Path.Combine, Path.Join, os.path.join); a name players see that is the same word is listed, not changed.</summary>
+    [Fact]
+    public void TheNamespaceAsAWholeStringOutsideAPathCallIsListedNotRenamed()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
+        t.File("Builder/Program.cs", "quest.Name = \"MyMod\";\nvar f = Path.Join(dir, \"MyMod\");\n");
+        t.File("build.py", "src = os.path.join(root, \"MyMod\")\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
+        Assert.Equal("quest.Name = \"MyMod\";\nvar f = Path.Join(dir, \"BejMM\");\n", Read(t.Path, "Builder/Program.cs"));
+        Assert.Equal("src = os.path.join(root, \"BejMM\")\n", Read(t.Path, "build.py"));
+        Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":1: \"MyMod\" alone, not in a path call, so it wasn't renamed", o);
+    }
+
     /// <summary>Code review round 1 (0.9.0): Papyrus project files and the builder's project file are read too.</summary>
     [Fact]
     public void PapyrusAndBuilderProjectFilesAreRenamed()

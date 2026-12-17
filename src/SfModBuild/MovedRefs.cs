@@ -3,7 +3,8 @@
 // with a lower version where the version is. A spike (the word spike in the zip's name, or check.movedRefs "spike")
 // is compared with the newest older build of either kind: its own name, or its release twin (the name without the
 // spike word, so MyMod-spike-0.3.0.zip looks at MyMod-spike-0.2.9.zip and MyMod-0.2.0.zip). A release is compared
-// with the newest older release only, since that is what players' saves were made with.
+// with the newest older release only, since that is what players' saves were made with. A part's zip has no spike
+// word in its name, so it is compared with the same part's zip at the version of the main zip's older build.
 using System.Text.RegularExpressions;
 
 namespace SfModBuild;
@@ -96,6 +97,26 @@ internal static class MovedRefs
         }
         Log.Write(best == null ? $"check: no older build of {file} in {folder}" : $"check: the older build of {file} is {best}");
         return best;
+    }
+
+    /// <summary>Where a part zip's older build would be: the same part zip at the version of the main zip's older build
+    /// (a part zip's name has no spike word, so the main zip decides). Null when the name holds no version.</summary>
+    public static string? PartAt(string partZip, string version, string olderVersion)
+    {
+        var file = Path.GetFileName(partZip);
+        var all = Regex.Matches(file, @"(?<![0-9.])" + Regex.Escape(version) + @"(?![0-9]|\.[0-9])");
+        if (all.Count == 0) return null;
+        var m = all[^1];
+        return Path.Combine(Path.GetDirectoryName(partZip) ?? "", file[..m.Index] + olderVersion + file[(m.Index + m.Length)..]);
+    }
+
+    /// <summary>The version in an older build's name that FindOlder matched (the main zip's name with another version).</summary>
+    public static string? VersionOf(string olderZip, string zipPath, string version, bool spike, string modName)
+    {
+        var file = Path.GetFileName(zipPath);
+        var name = Path.GetFileName(olderZip);
+        var patterns = new[] { VersionPattern(file, version), spike && SpikeTwin(file, modName) is { } twin ? VersionPattern(twin, version) : null };
+        return patterns.Select(p => p?.Match(name)).FirstOrDefault(m => m is { Success: true })?.Groups[1].Value;
     }
 
     /// <summary>How many moved-reference WARNING lines the checker printed (a reference that moved; not its counts or
