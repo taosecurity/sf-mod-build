@@ -37,7 +37,8 @@ internal static class Rename
         "  when a space follows it; the script folders named\n" +
         "  OLD, sub-namespace folders included; and \"OLD\" as a whole string in sfmod.json's namespaces lists and in a\n" +
         "  path call: Path.Combine(scripts, \"OLD\", ...), Path.Join or os.path.join); each path and whole string outside\n" +
-        "  the scripts and sfmod.json is listed with its line, since an asset folder named OLD isn't moved, and \"OLD\"\n" +
+        "  the scripts and sfmod.json is listed with its line, since an asset folder named OLD isn't moved (when the\n" +
+        "  project has a folder named OLD that holds no scripts, those are listed and left as they are), and \"OLD\"\n" +
         "  anywhere else (it may be a name players see) is listed and left as it is\n" +
         "  a text file that holds old names but is UTF-16 or isn't UTF-8 stops it with a PROBLEM: save it as UTF-8\n" +
         "  kept: every name the project's bej-exceptions.txt lists (or --exceptions <file>; \"Name*\" is a prefix) and each --keep\n" +
@@ -223,6 +224,10 @@ internal static class Rename
         // outside sfmod.json, "OLD" as a whole string names the folder only in a path call; elsewhere it may be a name players see
         var pathCall = new Regex(@"\b(?:Path\.(?:Combine|Join)|os\.path\.join)\s*\(", RegexOptions.CultureInvariant);
         var projectFile = Path.GetFullPath(Path.Combine(root, "sfmod.json"));
+        // a folder named OLD that holds no scripts (an asset folder, Materials\OLD) doesn't move, so with one in the
+        // project a path outside the scripts and sfmod.json may point into it: those paths are listed and left
+        var stays = nsOld == null ? null : Folders(root).FirstOrDefault(d => Path.GetFileName(d).Equals(nsOld, StringComparison.OrdinalIgnoreCase) && !HoldsScripts(d, nsOld));
+        var staysWhy = stays == null ? null : $"{Common.OneLine(Path.GetRelativePath(root, stays))} is a folder named {nsOld} that holds no scripts and doesn't move, so it may point there. If it names the script folder, change it to {nsNew} by hand";
         // a new prefix that starts with the old one (MyMod_ to MyMod_Bej_) must not rename its own results again
         bool AlreadyNew(string name) => to != null && to.StartsWith(from!, StringComparison.Ordinal) && name.StartsWith(to, StringComparison.Ordinal);
 
@@ -339,6 +344,7 @@ internal static class Rename
                 // OLD:Script names a script; OLD/ and OLD\ outside a script may be an asset folder (Materials\OLD\x.mat)
                 // the rename doesn't move, so each of those is listed with its line
                 var isScript = Path.GetExtension(path).Equals(".psc", StringComparison.OrdinalIgnoreCase);
+                var isProject = string.Equals(Path.GetFullPath(path), projectFile, StringComparison.OrdinalIgnoreCase);
                 var before = result;
                 result = nsRx.Replace(before, m =>
                 {
@@ -351,8 +357,13 @@ internal static class Rename
                         plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: {nsOld} in a path before a space, so it wasn't renamed. If it names the script folder, change it to {nsNew} by hand");
                         return m.Value;
                     }
-                    refs++;
                     var sep = next is ':' or '/' or '\\' ? next.ToString() : "";
+                    if (!isScript && !isProject && sep != ":" && staysWhy != null)
+                    {
+                        plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: {nsOld}{(sep.Length > 0 ? sep + " in a path" : " at the end of a path")}, not renamed: {staysWhy}");
+                        return m.Value;
+                    }
+                    refs++;
                     if (!isScript && sep != ":")
                     {
                         plan.MadeInCode.Add(sep.Length > 0
@@ -368,7 +379,6 @@ internal static class Rename
                 // and each part's; nothing else there, so a "name" that is the same word stays), and a builder's
                 // Path.Combine(scripts, "OLD", ...), which is listed; elsewhere it may be a name players see, so it
                 // is listed and left
-                var isProject = string.Equals(Path.GetFullPath(path), projectFile, StringComparison.OrdinalIgnoreCase);
                 var input = result;
                 result = isProject
                     ? NamespacesList.Replace(input, list => nsListRx!.Replace(list.Value, _ => { refs++; return nsNew!; }))
@@ -379,6 +389,11 @@ internal static class Rename
                         if (!pathCall.IsMatch(input.AsSpan(start, m.Index - start).ToString()))
                         {
                             plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: \"{nsOld}\" alone, not in a path call, so it wasn't renamed. If it names the script folder, change it to \"{nsNew}\" by hand");
+                            return m.Value;
+                        }
+                        if (staysWhy != null)
+                        {
+                            plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: \"{nsOld}\" in a path call, not renamed: {staysWhy}");
                             return m.Value;
                         }
                         refs++;

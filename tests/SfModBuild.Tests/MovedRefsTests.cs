@@ -103,6 +103,26 @@ public class MovedRefsTests
         }
     }
 
+    /// <summary>Code review round 5 (0.9.0): --moved-since came with sf-mod-check 0.31.0, so an older checker refuses
+    /// it (exit 2); the RESULT names the version, and check's help says it too.</summary>
+    [Fact]
+    public void AnOlderCheckerThatRefusesMovedSinceIsNamed()
+    {
+        var (t, sfmod, game, env) = Setup(Json("0.2.0"), "MyMod-0.2.0.zip", "MyMod-0.1.0.zip");
+        using (t)
+        {
+            env.ExecResult = (_, _, _) => new ProcessResult(2, "error: unknown option --moved-since\n");
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "check", sfmod, "--game", game));
+            Assert.Contains("RESULT: CANNOT CHECK (the checker couldn't run, exit code 2; see its message above). Fix: what it says; check.movedRefs needs sf-mod-check 0.31.0 or later", output);
+            env.ExecResult = (_, _, _) => new ProcessResult(2, "error: no such file\n");
+            File.WriteAllText(sfmod, Json("0.2.0", movedRefs: "false"));
+            RunApp(env, out var plain, "check", sfmod, "--game", game);
+            Assert.DoesNotContain("0.31.0", plain);
+        }
+        Assert.Equal(0, RunApp(new FakeHostEnv(), out var help, "check", "--help"));
+        Assert.Contains("needs sf-mod-check 0.31.0 or later", help);
+    }
+
     [Fact]
     public void NoOlderBuildIsAWarningAndTheZipIsStillChecked()
     {

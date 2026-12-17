@@ -147,7 +147,8 @@ Platforms: Tested on PC (Steam) and Xbox. PS5 is not tested.
   (`sfmodcheck`, before the rename). Without it the build still works, but the zip isn't checked. A checker given
   with `build --checker` or `check.checker` is also handed to BuildKit's gap check (as `BUILDKIT_SFMODCHECK`, in
   place of any value you set yourself) when it is sf-mod-check 0.15.0 or later, the first with the `gap` command; an
-  older one gets a `note:` line, and the gap check looks for sf-mod-check itself.
+  older one gets a `note:` line, and the gap check looks for sf-mod-check itself. `check.movedRefs` needs
+  sf-mod-check 0.31.0 or later.
 
 ## Install
 
@@ -926,8 +927,10 @@ holds only sub-namespaces, such as `OLD\Quests\Start.psc`, included), and `"OLD"
 `sfmod.json`'s `namespaces` lists (nothing else in `sfmod.json`) and in a path call such as a builder's
 `Path.Combine(scripts, "OLD", ...)` (`Path.Join` and Python's `os.path.join` too). Each path and whole string outside
 the scripts and `sfmod.json` is listed as an `in code` line with its line number, since an asset folder named `OLD`
-(`Materials\OLD\Hull.mat`) isn't moved. A whole string `"OLD"` anywhere else (it may be a name players see) is listed
-and left as it is.
+(`Materials\OLD\Hull.mat`) isn't moved. When the project has a folder named `OLD` that holds no scripts (such as
+`Assets\Materials\OLD`), those paths and path-call strings may point into it, so each is listed and left as it is:
+change the ones that name the script folder by hand. A whole string `"OLD"` anywhere else (it may be a name players
+see) is listed and left as it is.
 
 Names the project's `bej-exceptions.txt` lists
 (or the file given with `--exceptions`; `Name*` is a prefix) and each `--keep` are left as they are, and a
@@ -962,7 +965,8 @@ RESULT: OK, dry run: would rename 2 distinct names (3 places), 1 kept, 2 namespa
 
 A persistent reference (a placed object a save can remember) that moves between two builds keeps its old place in a
 save made with the older build. With `"check": { "movedRefs": true }` in `sfmod.json`, `check` (and `build`) compares each
-zip with an older build of it for moved references, using sf-mod-check. The value is `false` (the default: nothing
+zip with an older build of it for moved references, using sf-mod-check 0.31.0 or later (the first with
+`release --moved-since`; an older one stops the check with exit code 2). The value is `false` (the default: nothing
 changes), `true`, `"spike"` or `"release"`. With `true`, a zip whose name (apart from the mod's own name) has the word
 `spike` is a spike, and any other zip is a release; `"spike"` or `"release"` says it outright. The older build is
 the zip's own folder's zip with the same name and a lower version: a spike takes the newest of its own and its release
@@ -1001,6 +1005,7 @@ RESULT: OK, BejMovedDemo-spike-0.1.1.zip passed the release check
 - The loader refuses every invisible format character in `builder` and `steps` commands, so a zero-width joiner or a soft hyphen there (even a harmless one) stops the build; `validate` escapes a backslash in a name as it is, so a real carriage return and the text `\r` print alike.
 - A hard link under `voice.out\data` is not seen (a symbolic link or junction is refused).
 - `check.movedRefs: true` tells a spike by the word `spike` in the zip's name after the mod's own name, so a zip named after a plugin whose name starts with that word (`Spike-Traps-1.0.0.zip` from `{plugin}`) reads as a spike. Set `"spike"` or `"release"` for such a mod.
+- `rename` skips a text file over 16 MB (it says so in the log only) and one it can't read (a WARNING), so a file like that which holds old names keeps them. With `--from` and `--namespace` together, a namespace that `--from` also matches (namespace `MyMod_Scripts` with `--from MyMod_`) stops the rename with a PROBLEM for its folder: rename that folder by hand, then run again.
 - A voice section whose step makes no files still blocks your own `Main` archive suffix, and a reuse-only section that sets `wwiseProject` or `faces` gets no note that they are unused.
 - A `builder.prebuilt` build checks dist against the game installs found, not against `--game`.
 - If a `voice` run fails after `voice.reuse` copied a recording over a line that used to have a WAV, putting that WAV back can leave the copy in place. Delete `.build\voice` after a failed run that changed which lines have WAVs.

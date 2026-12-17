@@ -25,7 +25,7 @@ background; this file has what to run.
 4. Optional: the checker, sf-mod-check 0.7.0 or later (the first version with the `release` command), from
    https://github.com/taosecurity/sf-mod-check/releases (`sf-mod-check.exe`).
    Versions before it was renamed were called sfmodcheck (`sfmodcheck.exe`), and sf-mod-build finds either name.
-   Put it on PATH or pass it with `--checker`.
+   Put it on PATH or pass it with `--checker`. `check.movedRefs` needs sf-mod-check 0.31.0 or later.
 5. The starter project's builder pins `Taosecurity.Starfield.BuildKit` `[0.8.1]` and `Mutagen.Bethesda.Starfield`
    `[0.55.0]` from nuget.org (the first build downloads them). sf-mod-build 0.9.0 was tested with BuildKit 0.8.1;
    don't change the pin unless the person asks.
@@ -169,12 +169,14 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   with a PROBLEM (nothing written) when another file or folder is named with a name it would change, or a new name
   already exists in any letter case, and lists each `in code` line (the prefix alone, a name built in code; a name in
   a path; with `--namespace`, each `OLD\` path or path ending in `OLD`, which may be an asset folder that doesn't
-  move (one before a space is listed and left), and each `"OLD"` whole string, renamed only in `Path.Combine`, `Path.Join` or `os.path.join`) to check by hand. Then compile and build again. If a write fails partway, restore the project from git first. Example: on a made-up mod `BejDemo` it prints
+  move (one before a space is listed and left, and every one outside the scripts and `sfmod.json` is listed and left
+  when the project has a folder named `OLD` that holds no scripts), and each `"OLD"` whole string, renamed only in `Path.Combine`, `Path.Join` or `os.path.join`) to check by hand. Then compile and build again. If a write fails partway, restore the project from git first. Example: on a made-up mod `BejDemo` it prints
   `changed Builder\Program.cs: 2 names`, `changed sfmod.json: 1 namespace reference` (its `namespaces` list),
   `folder Scripts\Source\DEMO -> Scripts\Source\BejDEMO` and
   `RESULT: OK, dry run: would rename 2 distinct names ...`. Exit 0 ok, 1 a problem (nothing written), 2 couldn't run.
 - Catch moved persistent references: set `"check": { "movedRefs": true }` in `sfmod.json` (or `"spike"` or `"release"`).
-  `check` and `build` then compare each zip with the older build of it in the zip's folder. A zip with `spike` in its
+  `check` and `build` then compare each zip with the older build of it in the zip's folder; this needs sf-mod-check
+  0.31.0 or later (an older one stops the check with exit code 2). A zip with `spike` in its
   name is a spike (a move is a WARNING with a line for the test notes); any other zip is a release (a move fails
   it); the main zip decides for its parts, and a part's zip is compared with that part at the main zip's older
   version. No older build is a WARNING. Example: `BejMovedDemo-spike-0.1.1.zip` next to `BejMovedDemo-0.1.0.zip` prints
@@ -345,7 +347,9 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 - Known limits (0.8.0): `repack` recompresses copied entries (another tool's zip may get other compressed bytes); hard links
   under `voice.out\data` aren't seen; `compile --check-only` stops at the first failing script. (0.9.0: `description`
   reads 4-space code as code and lazy list lines as part of their item, and without `--out` its PROBLEM and RESULT
-  lines go to stderr, so stdout holds the description only.)
+  lines go to stderr, so stdout holds the description only. `rename` skips a text file over 16 MB or one it can't
+  read, which keeps any old names in it; a namespace that `--from` also matches stops the rename at its folder:
+  rename that folder by hand, then run again.)
 - With `"xbox": true`, pack fills creations-out before `steps.afterPack` runs, so a file an afterPack command
   adds to dist or changes there reaches the zip but not creations-out. A command whose output must ship on both
   goes in `steps.afterPlugin`. A file an afterPack command writes into creations-out itself stops the next pack

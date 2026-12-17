@@ -264,6 +264,30 @@ public class RenameTests
         Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":1: MyMod at the end of a path, renamed to BejMM", o);
     }
 
+    /// <summary>Code review round 5 (0.9.0): a folder named like the namespace that holds no scripts (an asset folder,
+    /// Materials\OLD) doesn't move, so with one in the project a path outside the scripts and sfmod.json may point into
+    /// it: each such path and path-call string is listed and left. OLD:Script, sfmod.json and the script folder follow.</summary>
+    [Fact]
+    public void WithAnAssetFolderNamedLikeTheNamespacePathsOutsideTheScriptsAreLeft()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
+        t.File("Assets/Materials/MyMod/Rock.mat", "{}\n");
+        t.File("sfmod.json", "{ \"plugin\": \"MyMod.esm\", \"scripts\": { \"source\": \"Scripts/Source\", \"namespaces\": [\"MyMod\"], \"files\": [\"MyMod/MainScript\"] } }\n");
+        const string rest = "var mat = @\"Materials\\MyMod\\Rock.mat\";\nvar f = Path.Combine(dir, \"MyMod\", \"Rock.mat\");\nvar end = \"Materials/MyMod\";\n";
+        t.File("Builder/Program.cs", "var s = \"MyMod:MainScript\";\n" + rest);
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
+        Assert.Equal("var s = \"BejMM:MainScript\";\n" + rest, Read(t.Path, "Builder/Program.cs"));
+        Assert.True(File.Exists(Path.Combine(t.Path, "Scripts", "Source", "BejMM", "MainScript.psc")));
+        Assert.True(File.Exists(Path.Combine(t.Path, "Assets", "Materials", "MyMod", "Rock.mat")));
+        Assert.Contains("\"namespaces\": [\"BejMM\"], \"files\": [\"BejMM/MainScript\"]", Read(t.Path, "sfmod.json"));
+        var asset = Path.Combine("Assets", "Materials", "MyMod");
+        var program = Path.Combine("Builder", "Program.cs");
+        Assert.Contains($"in code  {program}:2: MyMod\\ in a path, not renamed: {asset} is a folder named MyMod that holds no scripts", o);
+        Assert.Contains($"in code  {program}:3: \"MyMod\" in a path call, not renamed: {asset} is a folder named MyMod that holds no scripts", o);
+        Assert.Contains($"in code  {program}:4: MyMod at the end of a path, not renamed: {asset}", o);
+    }
+
     /// <summary>Code review round 2 (0.9.0): outside sfmod.json the namespace as a whole string is renamed only in a
     /// path call (Path.Combine, Path.Join, os.path.join); a name players see that is the same word is listed, not changed.</summary>
     [Fact]

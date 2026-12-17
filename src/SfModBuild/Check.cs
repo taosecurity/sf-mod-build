@@ -20,7 +20,7 @@ internal static class Check
         "  with \"check\": { \"movedRefs\": true } it also compares each zip with its older build in the zip folder for\n" +
         "  moved persistent references: a spike (spike in the zip's name) with the newest older build, a WARNING for the\n" +
         "  test notes; a release with the newest older release, and a move fails it; a part's zip with the same part\n" +
-        "  at the version of the main zip's older build";
+        "  at the version of the main zip's older build; this needs sf-mod-check 0.31.0 or later";
 
     public static readonly ArgSpec Spec = new(new[] { "--game", "--checker", "--masters-dir" }, new[] { "--require-check" }, MaxPositionals: 1, Repeatable: new[] { "--masters-dir" });
 
@@ -189,7 +189,9 @@ internal static class Check
         Common.ShowLastLines(stdout, r.Output, 30);
         if (r.ExitCode == ExitCodes.BadInput)
         {
-            stdout.WriteLine($"RESULT: CANNOT CHECK (the checker couldn't run, exit code 2; see its message above). Fix: what it says, then run again.");
+            // --moved-since came with sf-mod-check 0.31.0; an older checker refuses it as an unknown option
+            var movedHint = extra.Contains("--moved-since") ? "; check.movedRefs needs sf-mod-check 0.31.0 or later" : "";
+            stdout.WriteLine($"RESULT: CANNOT CHECK (the checker couldn't run, exit code 2; see its message above). Fix: what it says{movedHint}, then run again.");
             return ExitCodes.BadInput;
         }
         stdout.WriteLine($"RESULT: FAILED, {Path.GetFileName(zip)} didn't pass the release check (exit code {r.ExitCode}). Fix: the PROBLEM lines above, then build again.");
