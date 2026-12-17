@@ -132,6 +132,121 @@ public class RenameTests
         Assert.DoesNotContain("in code  sfmod.json", o);
     }
 
+    /// <summary>Code review round 1 (0.9.0): in sfmod.json only the namespaces lists name the folder; the mod's own
+    /// "name" that happens to be the same word stays (it names the zip and the older builds check.movedRefs finds).</summary>
+    [Fact]
+    public void InTheProjectFileOnlyTheNamespacesListsAreRenamed()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
+        t.File("sfmod.json", "{ \"name\": \"MyMod\", \"plugin\": \"MyMod.esm\", \"scripts\": { \"source\": \"Scripts/Source\", \"namespaces\": [\"MyMod\"] } }\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
+        Assert.Equal("{ \"name\": \"MyMod\", \"plugin\": \"MyMod.esm\", \"scripts\": { \"source\": \"Scripts/Source\", \"namespaces\": [\"BejMM\"] } }\n", Read(t.Path, "sfmod.json"));
+        Assert.Contains("changed  sfmod.json: 1 namespace reference", o);
+    }
+
+    /// <summary>Code review round 1 (0.9.0): OLD/ and OLD\ outside a script may be an asset folder (Materials\OLD\x.mat)
+    /// that the rename doesn't move, so each one is listed with its line.</summary>
+    [Fact]
+    public void ANamespacePathOutsideAScriptIsListedWithItsLine()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
+        t.File("Builder/Program.cs", "var s = \"MyMod:MainScript\";\nvar mat = \"Materials\\\\MyMod\\\\Hull.mat\";\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM"));
+        Assert.Contains("in code  " + Path.Combine("Builder", "Program.cs") + ":2: MyMod\\ in a path, renamed to BejMM\\", o);
+        Assert.DoesNotContain("Program.cs:1:", o);
+        Assert.DoesNotContain("in code  " + Path.Combine("Scripts", "Source", "MyMod", "MainScript.psc"), o);
+    }
+
+    /// <summary>Code review round 1 (0.9.0): a namespace with sub-namespaces (OLD:Quests:Foo in OLD\Quests\Foo.psc)
+    /// keeps its scripts one folder down, and its folder must move too; a project folder that only happens to be
+    /// named OLD stays.</summary>
+    [Fact]
+    public void ANamespaceFolderWithOnlySubNamespacesMoves()
+    {
+        using var t = new TempDir();
+        t.File("MyMod/Scripts/Source/MyMod/Quests/Foo.psc", "ScriptName MyMod:Quests:Foo Extends Quest\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
+        Assert.Contains("ScriptName BejMM:Quests:Foo", Read(t.Path, "MyMod/Scripts/Source/BejMM/Quests/Foo.psc"));
+        Assert.True(Directory.Exists(Path.Combine(t.Path, "MyMod")));
+    }
+
+    /// <summary>Code review round 1 (0.9.0): a script named with the prefix (ScriptName MyMod_QuestScript) must keep
+    /// its file name equal to its script name, so the .psc file is renamed too.</summary>
+    [Fact]
+    public void AScriptNamedWithThePrefixHasItsFileRenamed()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod_QuestScript.psc", "ScriptName MyMod_QuestScript Extends Quest\n");
+        t.File("Builder/Program.cs", "AttachScript(q, \"MyMod_QuestScript\");\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.False(File.Exists(Path.Combine(t.Path, "Scripts", "Source", "MyMod_QuestScript.psc")));
+        Assert.Contains("ScriptName BejMM_QuestScript", Read(t.Path, "Scripts/Source/BejMM_QuestScript.psc"));
+        Assert.Contains("file     " + Path.Combine("Scripts", "Source", "MyMod_QuestScript.psc") + " -> " + Path.Combine("Scripts", "Source", "BejMM_QuestScript.psc"), o);
+    }
+
+    /// <summary>Code review round 1 (0.9.0): a plugin's file name that starts with the prefix stays (players' load
+    /// orders name it), with a WARNING.</summary>
+    [Fact]
+    public void APluginFileNameIsKeptWithAWarning()
+    {
+        using var t = new TempDir();
+        t.File("sfmod.json", "{ \"plugin\": \"MyMod.esm\", \"parts\": [ { \"plugin\": \"MyMod_Patch.esm\" } ] }\n");
+        t.File("Builder/Program.cs", "var q = \"MyMod_Quest\";\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Contains("\"MyMod_Patch.esm\"", Read(t.Path, "sfmod.json"));
+        Assert.Contains("WARNING  sfmod.json:1: MyMod_Patch.esm is a plugin's file name, so it wasn't renamed", o);
+        Assert.Contains("\"BejMM_Quest\"", Read(t.Path, "Builder/Program.cs"));
+    }
+
+    /// <summary>Code review round 1 (0.9.0): Papyrus project files and the builder's project file are read too.</summary>
+    [Fact]
+    public void PapyrusAndBuilderProjectFilesAreRenamed()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
+        t.File("MyMod.ppj", "<PapyrusProject><Folders><Folder>Scripts\\Source\\MyMod\\</Folder></Folders></PapyrusProject>\n");
+        t.File("Builder/Builder.csproj", "<Project><ItemGroup><None Include=\"..\\Scripts\\Source\\MyMod\\*.psc\" /></ItemGroup></Project>\n");
+        Assert.Equal(0, RunApp(out _, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
+        Assert.Contains("Scripts\\Source\\BejMM\\", Read(t.Path, "MyMod.ppj"));
+        Assert.Contains("Scripts\\Source\\BejMM\\*.psc", Read(t.Path, "Builder/Builder.csproj"));
+    }
+
+    /// <summary>Code review round 1 (0.9.0): a UTF-16 file (Windows PowerShell 5's `>` writes one) that holds old
+    /// names isn't changed, so it gets a WARNING instead of a log line only.</summary>
+    [Fact]
+    public void AUtf16FileWithOldNamesIsAWarning()
+    {
+        using var t = new TempDir();
+        t.File("Builder/Program.cs", "var q = \"MyMod_Quest\";\n");
+        File.WriteAllBytes(Path.Combine(t.Path, "records.txt"), Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("MyMod_Cave\r\n")).ToArray());
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_"));
+        Assert.Contains("WARNING  records.txt is UTF-16 text, so it wasn't changed", o);
+    }
+
+    /// <summary>Code review round 1 (0.9.0): when a write fails partway, running the same command again can't finish
+    /// (the renamed files now hold the new names), so the message says to put the project back first.</summary>
+    [Fact]
+    public void AFailedWriteSaysToPutTheProjectBackFirst()
+    {
+        if (!OperatingSystem.IsWindows()) return;   // a read-only file stops the replace only on Windows
+        using var t = new TempDir();
+        t.File("Builder/A.cs", "var q = \"MyMod_Quest\";\n");
+        t.File("Builder/B.cs", "var q = \"MyMod_Quest\";\n");
+        var b = Path.Combine(t.Path, "Builder", "B.cs");
+        File.SetAttributes(b, FileAttributes.ReadOnly);
+        try
+        {
+            Assert.Equal(2, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+            Assert.Contains("RESULT: CANNOT WRITE", o);
+            Assert.Contains("put the project back as it was", o);
+            Assert.DoesNotContain("renames only what is left", o);
+            Assert.False(File.Exists(b + ".sfmb-rename.tmp"));
+        }
+        finally { File.SetAttributes(b, FileAttributes.Normal); }
+    }
+
     [Fact]
     public void WriteKeepsTheByteOrderMarkAndLineEnds()
     {

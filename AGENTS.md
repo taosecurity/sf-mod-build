@@ -163,9 +163,11 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   version, short description) and `wrote ... (<n> characters of 10,000, ...)`, then `RESULT: OK`.
 - Rename a mod's record-name prefix: `sf-mod-build rename [folder] --from DEMO_ --to BejDEMO_ [--namespace DEMO=BejDEMO]
   [--exceptions file] [--keep Name]... [--write]`. Without `--write` it only lists what would change: show the person
-  the list, and add `--write` only when they agree. It keeps every name `bej-exceptions.txt` lists, never changes
-  Markdown or built files (`.esm`, `.esp`, `.esl`, `.pex`), and lists each `in code` line (the prefix alone, a name
-  built in code) to check by hand. Then compile and build again. Example: on a made-up mod `BejDemo` it prints
+  the list, and add `--write` only when they agree. It keeps every name `bej-exceptions.txt` lists and every plugin
+  file name (a WARNING), never changes Markdown, UTF-16 text (a WARNING) or built files (`.esm`, `.esp`, `.esl`,
+  `.pex`), renames a `.psc` file named with the prefix along with its script, and lists each `in code` line (the
+  prefix alone, a name built in code; with `--namespace`, each `OLD\` path, which may be an asset folder that doesn't
+  move) to check by hand. Then compile and build again. If a write fails partway, restore the project from git first. Example: on a made-up mod `BejDemo` it prints
   `changed Builder\Program.cs: 2 names`, `changed sfmod.json: 1 namespace reference` (its `namespaces` list),
   `folder Scripts\Source\DEMO -> Scripts\Source\BejDEMO` and
   `RESULT: OK, dry run: would rename 2 distinct names ...`. Exit 0 ok, 1 a problem (nothing written), 2 couldn't run.

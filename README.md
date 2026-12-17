@@ -908,12 +908,22 @@ RESULT: OK
 ### Rename a mod's names: `rename`
 
 `sf-mod-build rename` changes the prefix of the mod's own record names (EditorIDs such as `DEMO_Quest`) in its source:
-the builder's code, `.psc` scripts (property names that match), `ids.lock.json` keys (the FormIDs stay), lists, build
-scripts and `sfmod.json`. `--namespace OLD=NEW` renames the Papyrus script namespace too (`OLD:Script`, `OLD/Script`,
-`OLD\Script`, folders named `OLD` that hold `.psc` or `.pex` files, and `"OLD"` as a whole string, as in `sfmod.json`'s
-`namespaces` lists or a builder's `Path.Combine(scripts, "OLD", ...)`; each one in code is listed with its line). Names the project's `bej-exceptions.txt` lists
+the builder's code, `.psc` scripts (property names that match; a script named with the prefix, such as
+`DEMO_QuestScript.psc`, gets its file renamed too), `ids.lock.json` keys (the FormIDs stay), lists, build scripts,
+project files (`.csproj`, `.ppj`) and `sfmod.json`. A plugin's file name that starts with the prefix
+(`DEMO_Patch.esm`) stays, with a WARNING, since players' load orders name it.
+
+`--namespace OLD=NEW` renames the Papyrus script namespace too: `OLD:Script`, `OLD/` and `OLD\` in paths, the script folders named `OLD` (a folder that
+holds only sub-namespaces, such as `OLD\Quests\Start.psc`, included), and `"OLD"` as a whole string, as in
+`sfmod.json`'s `namespaces` lists (nothing else in `sfmod.json`) or a builder's `Path.Combine(scripts, "OLD", ...)`.
+Each path and whole string outside the scripts and `sfmod.json` is listed as an `in code` line with its line number,
+since an asset folder named `OLD` (`Materials\OLD\Hull.mat`) isn't moved.
+
+Names the project's `bej-exceptions.txt` lists
 (or the file given with `--exceptions`; `Name*` is a prefix) and each `--keep` are left as they are. Markdown and
 built files (`.esm`, `.esp`, `.esl`, `.pex`) are never changed: edit the docs by hand, then compile and build again.
+UTF-16 text files (Windows PowerShell 5's `>` writes them) aren't changed either; a WARNING names each one that holds
+old names. If a write fails partway, put the project back from git (or your copy) before you run it again.
 The prefix alone, where code puts a name together (`"DEMO_" + id`), is renamed too and listed with its line, so you
 check each one. Without `--write` nothing is written. Folders starting with `.`, and `bin`, `obj`, `node_modules` and
 `dist`, are skipped. Exit codes: 0 renamed (or would rename, or nothing to rename), 1 a problem stopped it (nothing
