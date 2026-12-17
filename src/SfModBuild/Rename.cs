@@ -33,7 +33,8 @@ internal static class Rename
         "  with a WARNING. Only scripts move: another file or folder named with a name it would change is a PROBLEM\n" +
         "  (rename it by hand first, or --keep it), and a name in a path is listed with its line. A new name that already\n" +
         "  exists, in any letter case, is a PROBLEM. --namespace renames the Papyrus\n" +
-        "  script namespace too (OLD:Script; OLD/ and OLD\\ in paths, and OLD at the end of one; the script folders named\n" +
+        "  script namespace too (OLD:Script; OLD/ and OLD\\ in paths, and OLD at the end of one, which is listed and left\n" +
+        "  when a space follows it; the script folders named\n" +
         "  OLD, sub-namespace folders included; and \"OLD\" as a whole string in sfmod.json's namespaces lists and in a\n" +
         "  path call: Path.Combine(scripts, \"OLD\", ...), Path.Join or os.path.join); each path and whole string outside\n" +
         "  the scripts and sfmod.json is listed with its line, since an asset folder named OLD isn't moved, and \"OLD\"\n" +
@@ -214,9 +215,9 @@ internal static class Rename
         var strict = new UTF8Encoding(false, true);
         var nameRx = from == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(from) + "[A-Za-z0-9_]*", RegexOptions.CultureInvariant);
         var caseRx = from == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(from) + "[A-Za-z0-9_]*", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-        // OLD:Script, OLD/ and OLD\, or OLD at the end of a path (Scripts\Source\OLD</Folder>, "Scripts/Source/OLD")
-        var nsRx = nsOld == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(nsOld) + @"(?=[:/\\])|(?<=[/\\])" + Regex.Escape(nsOld) + "(?=[\"'<\\r\\n]|$)",
-            RegexOptions.CultureInvariant | RegexOptions.Multiline);
+        // OLD:Script (not "OLD: text"), OLD/ and OLD\, or OLD at the end of a path (Scripts\Source\OLD</Folder>, ...OLD;)
+        var nsRx = nsOld == null ? null : new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(nsOld) + @"(?=:[A-Za-z_]|[/\\])|(?<=[/\\])" + Regex.Escape(nsOld) + @"(?![A-Za-z0-9_.:\-])",
+            RegexOptions.CultureInvariant);
         var nsListRx = nsOld == null ? null : new Regex("(?<=\")" + Regex.Escape(nsOld) + "(?=\")", RegexOptions.CultureInvariant);
         // outside sfmod.json, "OLD" as a whole string names the folder only in a path call; elsewhere it may be a name players see
         var pathCall = new Regex(@"\b(?:Path\.(?:Combine|Join)|os\.path\.join)\s*\(", RegexOptions.CultureInvariant);
@@ -232,13 +233,14 @@ internal static class Rename
         {
             var rel = Path.GetRelativePath(root, file);
             var ext = Path.GetExtension(file);
-            if (exceptionsPath != null && string.Equals(Path.GetFullPath(file), exceptionsPath, StringComparison.OrdinalIgnoreCase)) continue;
+            if (Path.GetFileName(file).Equals(ExceptionsFile, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Path.GetFullPath(file), exceptionsPath, StringComparison.OrdinalIgnoreCase)) continue;
             long size;
             try { size = new FileInfo(file).Length; } catch (IOException) { continue; }
             if (BuiltExtensions.Contains(ext))
             {
                 if (from != null && PluginExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase) && Path.GetFileName(file).StartsWith(from, StringComparison.Ordinal))
-                    plugins.TryAdd(Path.GetFileNameWithoutExtension(file), Path.GetFileName(file));
+                    plugins.TryAdd(nameRx!.Match(Path.GetFileName(file)).Value, Path.GetFileName(file));
                 if (from == null || size > MaxBuiltBytes) continue;
                 var bytes = ReadBytes(file);
                 if (bytes != null && bytes.AsSpan().IndexOf(Encoding.ASCII.GetBytes(from)) >= 0)
@@ -284,8 +286,9 @@ internal static class Rename
             var newRx = new Regex(@"(?<![A-Za-z0-9_])" + Regex.Escape(to) + "[A-Za-z0-9_]*", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
             foreach (var t in texts)
                 foreach (Match m in newRx.Matches(t.Text))
-                    if (!m.Value.StartsWith(from!, StringComparison.Ordinal) || m.Value.StartsWith(to, StringComparison.Ordinal)) existing.Add(m.Value);
-            var pluginRx = new Regex(@"(?<![A-Za-z0-9_])(" + Regex.Escape(from!) + @"[A-Za-z0-9_]*)\.(?i:es[mpl])(?![A-Za-z0-9_])", RegexOptions.CultureInvariant);
+                    if (!m.Value.StartsWith(from!, StringComparison.Ordinal) || AlreadyNew(m.Value)) existing.Add(m.Value);
+            // the name's word is the key (MyMod_Core of MyMod_Core-Patch.esm), since that is what nameRx finds
+            var pluginRx = new Regex(@"(?<![A-Za-z0-9_])(" + Regex.Escape(from!) + @"[A-Za-z0-9_]*)[-.A-Za-z0-9_]*\.(?i:es[mpl])(?![A-Za-z0-9_])", RegexOptions.CultureInvariant);
             foreach (var t in texts) foreach (Match m in pluginRx.Matches(t.Text)) plugins.TryAdd(m.Groups[1].Value, m.Value);
         }
         var collisions = new SortedSet<string>(StringComparer.Ordinal);
@@ -307,7 +310,7 @@ internal static class Rename
                         var ext4 = text.Substring(end, Math.Min(4, text.Length - end));
                         plan.Warnings.Add(PluginExtensions.Contains(ext4, StringComparer.OrdinalIgnoreCase)
                             ? $"{Common.OneLine(rel)}:{line}: {name}{ext4} is a plugin's file name, so it wasn't renamed (players' load orders name the file); rename the plugin by hand if you mean to"
-                            : $"{Common.OneLine(rel)}:{line}: {name} is the name of the plugin {plugin}, so it wasn't renamed (its archives and ModKey use the plugin's name); rename the plugin by hand if you mean to");
+                            : $"{Common.OneLine(rel)}:{line}: {name} is in the name of the plugin {plugin}, so it wasn't renamed (its archives and ModKey use the plugin's name); rename the plugin by hand if you mean to");
                         return name;
                     }
                     // the prefix alone is a name put together in code ("MyMod_" + x): ours or another author's, so list it
@@ -337,12 +340,19 @@ internal static class Rename
                 var before = result;
                 result = nsRx.Replace(before, m =>
                 {
-                    refs++;
                     var end = m.Index + m.Length;
-                    var sep = end < before.Length && before[end] is ':' or '/' or '\\' ? before[end].ToString() : "";
+                    var next = end < before.Length ? before[end] : '\n';
+                    var line = 1 + before.AsSpan(0, m.Index).Count('\n');
+                    // a path that goes on after a space may name something else ("dist/OLD - Main.ba2"), so it stays
+                    if (next is ' ' or '\t')
+                    {
+                        plan.MadeInCode.Add($"{Common.OneLine(rel)}:{line}: {nsOld} in a path before a space, so it wasn't renamed. If it names the script folder, change it to {nsNew} by hand");
+                        return m.Value;
+                    }
+                    refs++;
+                    var sep = next is ':' or '/' or '\\' ? next.ToString() : "";
                     if (!isScript && sep != ":")
                     {
-                        var line = 1 + before.AsSpan(0, m.Index).Count('\n');
                         plan.MadeInCode.Add(sep.Length > 0
                             ? $"{Common.OneLine(rel)}:{line}: {nsOld}{sep} in a path, renamed to {nsNew}{sep}. Only script folders move, so check that it points into one (an asset folder keeps its name)"
                             : $"{Common.OneLine(rel)}:{line}: {nsOld} at the end of a path, renamed to {nsNew}. Only script folders move, so check that it names one (an asset folder keeps its name)");
@@ -380,10 +390,12 @@ internal static class Rename
         // a script named with the prefix (ScriptName MyMod_QuestScript) must keep its file name equal to its name
         if (from != null)
         {
+            // Papyrus and file names ignore case, so MyMod_QuestScript is in mymod_questscript.psc too
+            var renamedNames = new Dictionary<string, string>(plan.Names, StringComparer.OrdinalIgnoreCase);
             foreach (var (path, rel, _) in texts.Where(t => Path.GetExtension(t.Path).Equals(".psc", StringComparison.OrdinalIgnoreCase)))
             {
                 var name = Path.GetFileNameWithoutExtension(path);
-                if (!plan.Names.TryGetValue(name, out var renamed)) continue;
+                if (!renamedNames.TryGetValue(name, out var renamed)) continue;
                 var dest = Path.Combine(Path.GetDirectoryName(path)!, renamed + Path.GetExtension(path));
                 var relB = Path.GetRelativePath(root, dest);
                 if (File.Exists(dest)) plan.Problems.Add($"{Common.OneLine(rel)} can't be renamed to {Common.OneLine(relB)}: that file is already there; merge them by hand first");
@@ -392,7 +404,6 @@ internal static class Rename
 
             // any other file or folder named with a renamed name (a builder's .csproj, an asset folder) would keep its
             // name while the files that name it change, so it stops the rename (built files are made again)
-            var renamedNames = new Dictionary<string, string>(plan.Names, StringComparer.OrdinalIgnoreCase);
             var onDisk = Folders(root).Select(d => (d, Path.GetFileName(d)))
                 .Concat(Files(root).Where(f => !BuiltExtensions.Contains(Path.GetExtension(f)) && !Path.GetExtension(f).Equals(".psc", StringComparison.OrdinalIgnoreCase))
                     .Select(f => (f, Path.GetFileNameWithoutExtension(f))));

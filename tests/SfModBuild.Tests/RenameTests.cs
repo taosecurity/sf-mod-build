@@ -211,8 +211,8 @@ public class RenameTests
         Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
         Assert.Contains("\"MyMod_Patch - Extra.ba2\"", Read(t.Path, "sfmod.json"));
         Assert.Equal("var key = new ModKey(\"MyMod_Patch\", ModType.Master);\nvar q = \"BejMM_Quest\";\n", Read(t.Path, "Builder/Program.cs"));
-        Assert.Contains("WARNING  sfmod.json:2: MyMod_Patch is the name of the plugin MyMod_Patch.esm, so it wasn't renamed", o);
-        Assert.Contains("WARNING  " + Path.Combine("Builder", "Program.cs") + ":1: MyMod_Patch is the name of the plugin MyMod_Patch.esm", o);
+        Assert.Contains("WARNING  sfmod.json:2: MyMod_Patch is in the name of the plugin MyMod_Patch.esm, so it wasn't renamed", o);
+        Assert.Contains("WARNING  " + Path.Combine("Builder", "Program.cs") + ":1: MyMod_Patch is in the name of the plugin MyMod_Patch.esm", o);
     }
 
     /// <summary>Code review round 2 (0.9.0): only scripts are moved, so a project file or asset folder named with an old
@@ -393,6 +393,88 @@ public class RenameTests
         Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
         Assert.Contains("WARNING  " + Path.Combine("Scripts", "Source", "MyMod", "Other.psc") + ": mymod_option_debug starts with MyMod_ in another case", o);
         Assert.Contains("mymod_option_debug", Read(t.Path, "Scripts/Source/MyMod/Other.psc"));
+    }
+
+    /// <summary>Code review round 3 (0.9.0): a plugin whose name goes on after the prefix's word with a hyphen or a dot
+    /// (MyMod_Core-Patch.esm) keeps its name too, whether sfmod.json names it or only the built file is there.</summary>
+    [Fact]
+    public void APluginNameWithAHyphenIsKept()
+    {
+        using var t = new TempDir();
+        t.File("sfmod.json", "{ \"plugin\": \"MyMod.esm\", \"parts\": [ { \"plugin\": \"MyMod_Core-Patch.esm\" } ],\n  \"zip\": { \"archives\": [\"MyMod_Lite-Patch - Main.ba2\"] } }\n");
+        t.File("Builder/Program.cs", "var key = new ModKey(\"MyMod_Core-Patch\", ModType.Master);\nvar q = \"MyMod_Quest\";\n");
+        File.WriteAllBytes(Path.Combine(t.Path, "MyMod_Lite-Patch.esp"), Encoding.ASCII.GetBytes("TES4\0"));
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Equal("{ \"plugin\": \"MyMod.esm\", \"parts\": [ { \"plugin\": \"MyMod_Core-Patch.esm\" } ],\n  \"zip\": { \"archives\": [\"MyMod_Lite-Patch - Main.ba2\"] } }\n", Read(t.Path, "sfmod.json"));
+        Assert.Equal("var key = new ModKey(\"MyMod_Core-Patch\", ModType.Master);\nvar q = \"BejMM_Quest\";\n", Read(t.Path, "Builder/Program.cs"));
+        Assert.Contains("WARNING  sfmod.json:1: MyMod_Core is in the name of the plugin MyMod_Core-Patch.esm, so it wasn't renamed", o);
+        Assert.Contains("WARNING  sfmod.json:2: MyMod_Lite is in the name of the plugin MyMod_Lite-Patch.esp", o);
+    }
+
+    /// <summary>Code review round 3 (0.9.0): "OLD:" followed by a space is text players see ("MyMod: Settings saved"),
+    /// not a script name, so --namespace leaves it.</summary>
+    [Fact]
+    public void TheNamespaceWordBeforeAColonAndASpaceIsText()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\nDebug.Notification(\"MyMod: Settings saved\")\n");
+        t.File("lines.txt", "MyMod: a better outpost\n");
+        Assert.Equal(0, RunApp(out _, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
+        Assert.Equal("ScriptName BejMM:MainScript Extends Quest\nDebug.Notification(\"MyMod: Settings saved\")\n", Read(t.Path, "Scripts/Source/BejMM/MainScript.psc"));
+        Assert.Equal("MyMod: a better outpost\n", Read(t.Path, "lines.txt"));
+    }
+
+    /// <summary>Code review round 3 (0.9.0): a path that ends in the namespace folder before a ; , or ) follows the
+    /// folder; one before a space may go on into another name ("dist/MyMod - Main.ba2"), so it is listed and left.</summary>
+    [Fact]
+    public void ANamespacePathBeforeASemicolonFollowsAndBeforeASpaceIsListed()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/MyMod/MainScript.psc", "ScriptName MyMod:MainScript Extends Quest\n");
+        t.File("MyMod.ppj", "<Imports><Import>Scripts\\Source\\MyMod;Scripts\\Source\\Base</Import></Imports>\n");
+        t.File("build.bat", "robocopy Scripts\\Source\\MyMod Data\\Scripts\\Source\\MyMod /E\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
+        Assert.Equal("<Imports><Import>Scripts\\Source\\BejMM;Scripts\\Source\\Base</Import></Imports>\n", Read(t.Path, "MyMod.ppj"));
+        Assert.Equal("robocopy Scripts\\Source\\MyMod Data\\Scripts\\Source\\MyMod /E\n", Read(t.Path, "build.bat"));
+        Assert.Contains("in code  build.bat:1: MyMod in a path before a space, so it wasn't renamed. If it names the script folder, change it to BejMM by hand", o);
+    }
+
+    /// <summary>Code review round 3 (0.9.0): the project's own bej-exceptions.txt is never renamed, even when
+    /// --exceptions names another file.</summary>
+    [Fact]
+    public void TheProjectsOwnExceptionsFileIsNeverRenamed()
+    {
+        using var t = new TempDir();
+        t.File("project/bej-exceptions.txt", "MyMod_Legacy\n");
+        t.File("project/Builder/Program.cs", "var q = \"MyMod_Quest\";\n");
+        t.File("shared-exceptions.txt", "MyMod_Shared\n");
+        var root = Path.Combine(t.Path, "project");
+        Assert.Equal(0, RunApp(out _, "rename", root, "--from", "MyMod_", "--to", "BejMM_", "--exceptions", Path.Combine(t.Path, "shared-exceptions.txt"), "--write"));
+        Assert.Equal("MyMod_Legacy\n", Read(root, "bej-exceptions.txt"));
+        Assert.Equal("var q = \"BejMM_Quest\";\n", Read(root, "Builder/Program.cs"));
+    }
+
+    /// <summary>Code review round 3 (0.9.0): Papyrus ignores case, so a script whose file name differs in case from its
+    /// ScriptName (mymod_questscript.psc) is moved too.</summary>
+    [Fact]
+    public void AScriptFileInAnotherCaseIsRenamedToo()
+    {
+        using var t = new TempDir();
+        t.File("Scripts/Source/mymod_questscript.psc", "ScriptName MyMod_QuestScript Extends Quest\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Equal(new[] { "BejMM_QuestScript.psc" }, Directory.GetFiles(Path.Combine(t.Path, "Scripts", "Source")).Select(Path.GetFileName));
+        Assert.Contains("ScriptName BejMM_QuestScript", Read(t.Path, "Scripts/Source/BejMM_QuestScript.psc"));
+    }
+
+    /// <summary>Code review round 3 (0.9.0): with an old prefix that starts with the new one (BejMM_Old_ to BejMM_), an
+    /// old name the rename changes anyway isn't a clash.</summary>
+    [Fact]
+    public void AnOldPrefixThatStartsWithTheNewOneIsNoClash()
+    {
+        using var t = new TempDir();
+        t.File("Builder/Program.cs", "var a = \"BejMM_Old_Marker\";\nvar b = \"BejMM_Old_Old_Marker\";\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "BejMM_Old_", "--to", "BejMM_", "--write"));
+        Assert.Equal("var a = \"BejMM_Marker\";\nvar b = \"BejMM_Old_Marker\";\n", Read(t.Path, "Builder/Program.cs"));
     }
 
     [Theory]

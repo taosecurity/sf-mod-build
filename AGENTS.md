@@ -169,7 +169,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   with a PROBLEM (nothing written) when another file or folder is named with a name it would change, or a new name
   already exists in any letter case, and lists each `in code` line (the prefix alone, a name built in code; a name in
   a path; with `--namespace`, each `OLD\` path or path ending in `OLD`, which may be an asset folder that doesn't
-  move, and each `"OLD"` whole string, renamed only in `Path.Combine`, `Path.Join` or `os.path.join`) to check by hand. Then compile and build again. If a write fails partway, restore the project from git first. Example: on a made-up mod `BejDemo` it prints
+  move (one before a space is listed and left), and each `"OLD"` whole string, renamed only in `Path.Combine`, `Path.Join` or `os.path.join`) to check by hand. Then compile and build again. If a write fails partway, restore the project from git first. Example: on a made-up mod `BejDemo` it prints
   `changed Builder\Program.cs: 2 names`, `changed sfmod.json: 1 namespace reference` (its `namespaces` list),
   `folder Scripts\Source\DEMO -> Scripts\Source\BejDEMO` and
   `RESULT: OK, dry run: would rename 2 distinct names ...`. Exit 0 ok, 1 a problem (nothing written), 2 couldn't run.

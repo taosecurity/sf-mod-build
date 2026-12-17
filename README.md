@@ -911,7 +911,7 @@ RESULT: OK
 the builder's code, `.psc` scripts (property names that match; a script named with the prefix, such as
 `DEMO_QuestScript.psc`, gets its file renamed too), `ids.lock.json` keys (the FormIDs stay), lists, build scripts,
 project files (`.csproj`, `.ppj`) and `sfmod.json`. A plugin's name that starts with the prefix
-(`DEMO_Patch` of `DEMO_Patch.esm`) stays wherever it stands (in its archive's name `DEMO_Patch - Main.ba2` and a
+(`DEMO_Patch` of `DEMO_Patch.esm`, `DEMO_Core` of `DEMO_Core-Patch.esm`) stays wherever it stands (in its archive's name `DEMO_Patch - Main.ba2` and a
 builder's `ModKey` too), with a WARNING, since players' load orders name the file. Only scripts are moved: any other
 file or folder in the project named with a name the rename would change (a builder's `DEMO_Builder.csproj`, an asset
 folder `DEMO_Gun`) stops it with a PROBLEM, so rename it by hand first or keep the name with `--keep`. A name in a
@@ -919,7 +919,9 @@ path (`Textures\DEMO_Hull.dds`, which may be outside the project) is renamed and
 name that already exists, in any letter case (EditorIDs and Papyrus ignore case), is a PROBLEM too.
 
 `--namespace OLD=NEW` renames the Papyrus script namespace too: `OLD:Script`, `OLD/` and `OLD\` in paths, `OLD` at the
-end of a path (`<Folder>Scripts\Source\OLD</Folder>`), the script folders named `OLD` (a folder that
+end of a path (`<Folder>Scripts\Source\OLD</Folder>`; one before a space, as in a `.bat` file's
+`robocopy Scripts\Source\OLD Data\...`, may go on into another name, so it is listed and left; `OLD: text`, a colon and a
+space, is text and stays), the script folders named `OLD` (a folder that
 holds only sub-namespaces, such as `OLD\Quests\Start.psc`, included), and `"OLD"` as a whole string in
 `sfmod.json`'s `namespaces` lists (nothing else in `sfmod.json`) and in a path call such as a builder's
 `Path.Combine(scripts, "OLD", ...)` (`Path.Join` and Python's `os.path.join` too). Each path and whole string outside
@@ -928,7 +930,8 @@ the scripts and `sfmod.json` is listed as an `in code` line with its line number
 and left as it is.
 
 Names the project's `bej-exceptions.txt` lists
-(or the file given with `--exceptions`; `Name*` is a prefix) and each `--keep` are left as they are. Markdown and
+(or the file given with `--exceptions`; `Name*` is a prefix) and each `--keep` are left as they are, and a
+`bej-exceptions.txt` itself is never changed. Markdown and
 built files (`.esm`, `.esp`, `.esl`, `.pex`) are never changed: edit the docs by hand, then compile and build again.
 UTF-16 text files (Windows PowerShell 5's `>` writes them) aren't changed either; a WARNING names each one that holds
 old names. If a write fails partway, put the project back from git (or your copy) before you run it again.
