@@ -937,6 +937,8 @@ A text file that holds old names but is UTF-16 (Windows PowerShell 5's `>` write
 editor's Windows-1252) can't be changed, so it stops the rename with a PROBLEM (nothing written): save it as UTF-8 and
 run again. A namespace in another letter case (`mymod:Helper` for `MyMod`) isn't renamed; a WARNING names each one.
 If a write fails partway, put the project back from git (or your copy) before you run it again.
+The run's own `--log` file, and a dry run's report or log saved in the project (`> rename-plan.txt`), are skipped
+(not read or changed), so they don't stop the `--write` run that follows.
 The prefix alone, where code puts a name together (`"DEMO_" + id`), is renamed too and listed with its line, so you
 check each one. Without `--write` nothing is written. Folders starting with `.`, and `bin`, `obj`, `node_modules` and
 `dist`, are skipped. Exit codes: 0 renamed (or would rename, or nothing to rename), 1 a problem stopped it (nothing
@@ -1006,6 +1008,7 @@ RESULT: OK, BejMovedDemo-spike-0.1.1.zip passed the release check
 - `check.movedRefs: true` tells a spike by the word `spike` in the zip's name after the mod's own name, so a zip named after a plugin whose name starts with that word (`Spike-Traps-1.0.0.zip` from `{plugin}`) reads as a spike. Set `"spike"` or `"release"` for such a mod.
 - `rename` skips a text file over 16 MB (it says so in the log only) and one it can't read (a WARNING, such as a `.tsv` open in Excel), so a file like that which holds old names keeps them: close it and run again.
 - `rename --namespace` moves a compiled-scripts folder only when it holds `.pex` files itself; one with `.pex` files only in sub-namespace folders (`Scripts\OLD\Quests\Foo.pex`) stays, so delete it and compile again. A prefix change that only changes letter case (`mymod_` to `MyMod_`) stops at each script file on Windows ("already there"); rename those files by hand.
+- `rename --namespace` renames every `OLD/`, `OLD\` and path ending in `OLD` in `sfmod.json`, including one that doesn't point into a script folder (a step command's `tools/OLD/copy.py`, a `zip.folder` of `../Releases/OLD`), and that folder isn't moved: check the `changed sfmod.json` line's paths before you build. It renames `"OLD"` in the `namespaces` lists and those paths in the namespace's own letter case only, so a list entry in another case (`"oldns"` for `OldNs`) stays while its folder moves: fix the entry by hand.
 - A voice section whose step makes no files still blocks your own `Main` archive suffix, and a reuse-only section that sets `wwiseProject` or `faces` gets no note that they are unused.
 - A `builder.prebuilt` build checks dist against the game installs found, not against `--game`.
 - If a `voice` run fails after `voice.reuse` copied a recording over a line that used to have a WAV, putting that WAV back can leave the copy in place. Delete `.build\voice` after a failed run that changed which lines have WAVs.

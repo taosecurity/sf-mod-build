@@ -676,6 +676,29 @@ public class RenameTests
         foreach (var (k, v) in before) Assert.Equal(v, File.ReadAllBytes(Path.Combine(root, k)));
     }
 
+    /// <summary>Round 9: a dry run's report saved in the project (UTF-8 or UTF-16) or a --log file from it
+    /// (AGENTS.md's sf-mod-build-log.txt) is the tool's own output: the --write run that follows skips it instead
+    /// of taking its new names for clashes.</summary>
+    [Fact]
+    public void ASavedReportOrLogInTheProjectDoesNotStopTheWrite()
+    {
+        using var t = new TempDir();
+        var root = MakeMod(t);
+        string[] args = { "rename", root, "--from", "MyMod_", "--to", "BejMM_", "--namespace", "MyMod=BejMM", "--keep", "MyMod_WORK" };
+        Assert.Equal(0, RunApp(out var plan, args));
+        t.File("rename-plan.txt", plan);
+        File.WriteAllBytes(Path.Combine(root, "rename-plan-ps5.txt"), new byte[] { 0xFF, 0xFE }.Concat(Encoding.Unicode.GetBytes(plan)).ToArray());
+        t.File("sf-mod-build-log.txt", "    0.00s  sf-mod-build 0.9.0 by Richard Bejtlich - GPL-3.0 - https://github.com/taosecurity/sf-mod-build\n" +
+            "    0.01s  command line: sf-mod-build rename . --from MyMod_ --to BejMM_ --log sf-mod-build-log.txt\n" +
+            "    0.20s  rename: MyMod_Quest -> BejMM_Quest\n    0.20s  rename: MyMod_Cave -> BejMM_Cave\n");
+        var saved = Snapshot(root).Where(kv => kv.Key.EndsWith(".txt") && kv.Key != "bej-exceptions.txt").ToList();
+        var code = RunApp(out var o, args.Append("--write").ToArray());
+        Assert.Equal(0, code);
+        Assert.DoesNotContain("PROBLEM", o);
+        Assert.Contains("\"BejMM_Quest\"", Read(root, "Builder/Program.cs"));
+        foreach (var (k, v) in saved) Assert.Equal(v, File.ReadAllBytes(Path.Combine(root, k)));
+    }
+
     [Fact]
     public void AMissingFolderIsRefused()
     {

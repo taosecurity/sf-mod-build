@@ -56,6 +56,10 @@ internal static class Rename
 
     public const string ExceptionsFile = "bej-exceptions.txt";
 
+    // sf-mod-build's own output saved in the project: a rename report (its first line is "rename: <folder>") or a
+    // --log file (its first line is the byline after a time). Its new names aren't the project's, so it's skipped
+    static readonly Regex OwnOutput = new(@"\A\uFEFF?(rename: |\s*\d+[.,]\d\ds  sf-mod-build \S+ by )", RegexOptions.CultureInvariant);
+
     /// <summary>Text files the rename reads and may change. Markdown is left out on purpose (history).</summary>
     static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -234,6 +238,8 @@ internal static class Rename
             var ext = Path.GetExtension(file);
             if (Path.GetFileName(file).Equals(ExceptionsFile, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(Path.GetFullPath(file), exceptionsPath, StringComparison.OrdinalIgnoreCase)) continue;
+            // this run's own --log file (open for writing, and it names the new names)
+            if (Log.FilePath is { } logPath && string.Equals(Path.GetFullPath(file), logPath, StringComparison.OrdinalIgnoreCase)) continue;
             long size;
             try { size = new FileInfo(file).Length; } catch (IOException) { continue; }
             if (BuiltExtensions.Contains(ext))
@@ -256,6 +262,7 @@ internal static class Rename
             if (data.Length >= 2 && ((data[0] == 0xFF && data[1] == 0xFE) || (data[0] == 0xFE && data[1] == 0xFF)))
             {
                 var wide = (data[0] == 0xFF ? Encoding.Unicode : Encoding.BigEndianUnicode).GetString(data, 2, data.Length - 2);
+                if (OwnOutput.IsMatch(wide)) { Log.Write($"rename: {rel} skipped (sf-mod-build's own report or log)"); continue; }
                 if ((from != null && wide.Contains(from, StringComparison.Ordinal)) || (nsOld != null && wide.Contains(nsOld, StringComparison.Ordinal)))
                     plan.Problems.Add($"{Common.OneLine(rel)} is UTF-16 text that holds old names, which the rename can't change; save it as UTF-8 and run again");
                 continue;
@@ -269,6 +276,7 @@ internal static class Rename
                     plan.Problems.Add($"{Common.OneLine(rel)} isn't UTF-8 text and holds old names, which the rename can't change; save it as UTF-8 and run again");
                 continue;
             }
+            if (OwnOutput.IsMatch(text)) { Log.Write($"rename: {rel} skipped (sf-mod-build's own report or log)"); continue; }
             if (isDoc)
             {
                 var n = (nameRx?.Matches(text).Count ?? 0) + (nsRx?.Matches(text).Count ?? 0);

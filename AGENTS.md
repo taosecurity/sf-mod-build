@@ -350,7 +350,9 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   reads 4-space code as code and lazy list lines as part of their item, and without `--out` its PROBLEM and RESULT
   lines go to stderr, so stdout holds the description only. `rename` skips a text file over 16 MB or one it can't
   read, which keeps any old names in it; `--namespace` doesn't move a compiled-scripts folder with `.pex` files only in
-  sub-namespace folders (delete it and compile again); a case-only prefix change stops at each script file on Windows.)
+  sub-namespace folders (delete it and compile again); a case-only prefix change stops at each script file on Windows; `--namespace` renames every namespace path in
+  `sfmod.json`, one that isn't a script folder too, and its `namespaces` entries in the namespace's own case only.
+  A saved rename report or `--log` file in the project is skipped, so it doesn't stop the `--write` run.)
 - With `"xbox": true`, pack fills creations-out before `steps.afterPack` runs, so a file an afterPack command
   adds to dist or changes there reaches the zip but not creations-out. A command whose output must ship on both
   goes in `steps.afterPlugin`. A file an afterPack command writes into creations-out itself stops the next pack
