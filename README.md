@@ -41,7 +41,7 @@ shortened):
     FOUND    Papyrus compiler: C:\Program Files (x86)\Steam\steamapps\common\Starfield\Tools\Papyrus Compiler\PapyrusCompiler.exe
     FOUND    Archive2: C:\Program Files (x86)\Steam\steamapps\common\Starfield\Tools\Archive2\Archive2.exe
     FOUND    Script sources (ContentResources.zip): C:\Program Files (x86)\Steam\steamapps\common\Starfield\Tools\ContentResources.zip
-    FOUND    .NET SDK: C:\Program Files\dotnet\dotnet.exe (SDK 9.0.321, 10.0.402, 10.0.403, 10.0.404)
+    FOUND    .NET SDK: C:\Program Files\dotnet\dotnet.exe (SDK 10.0.402, 10.0.403, 10.0.404)
     WARNING  Checker: not found
              what it is for: checks the finished zip (release check); without it the build still works, unchecked
              how to get it: Get sf-mod-check (called sfmodcheck before its rename) from https://github.com/taosecurity/sf-mod-check/releases. Put it on PATH, or give it with --checker <exe>.
@@ -139,7 +139,8 @@ Platforms: Tested on PC (Steam) and Xbox. PS5 is not tested.
 - Starfield on **Steam**, with the **Starfield Creation Kit** installed from Steam (Library > Tools). The Creation
   Kit puts `Tools\Papyrus Compiler\PapyrusCompiler.exe`, `Tools\Archive2\Archive2.exe` and
   `Tools\ContentResources.zip` (the game's script sources) into the game folder.
-- The **.NET 9 SDK** (or later): https://dotnet.microsoft.com/download. Your mod's builder is built with it.
+- The **.NET 10 SDK**: https://dotnet.microsoft.com/download. Your mod's builder is built with it, and the tool needs the
+  .NET 10 runtime (the SDK includes it).
 - Optional: **sf-mod-check** 0.7.0 or later (0.7.0 added the `release` command that sf-mod-build runs), from
   https://github.com/taosecurity/sf-mod-check/releases. Unzip it and put its folder on PATH, or give the full path
   of `sf-mod-check.exe` with `--checker`. sf-mod-build finds it under its new name `sf-mod-check` or its old name
@@ -155,7 +156,7 @@ and press Enter. A Command Prompt window opens in that folder, ready for the com
 
 Pick one way to install the tool:
 
-- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.8.1.nupkg` from the
+- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.9.0.nupkg` from the
   [release](https://github.com/taosecurity/sf-mod-build/releases) into a folder of its own, open a Command Prompt
   in that folder, and run:
 
@@ -164,14 +165,14 @@ Pick one way to install the tool:
   ```
 
   Update later with `dotnet tool update --global sf-mod-build --add-source <that folder>`.
-- **As a program**: download `sf-mod-build-0.8.1-win-x64.zip` from the release and check it against
-  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.8.1-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
+- **As a program**: download `sf-mod-build-0.9.0-win-x64.zip` from the release and check it against
+  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.9.0-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
   `sha256sum -c SHA256SUMS` in the download folder checks every file, from 0.2.1 on). Right-click the zip,
   choose **Extract All...**, and put that folder on PATH (or call `sf-mod-build.exe` by its full path).
 - **From source**: `dotnet build src\SfModBuild -c Release`; the program is
-  `src\SfModBuild\bin\Release\net9.0\sf-mod-build.exe`.
+  `src\SfModBuild\bin\Release\net10.0\sf-mod-build.exe`.
 
-Then install the starter template. Unzip `sf-mod-build-template-0.8.1.zip` from the release into a folder of its
+Then install the starter template. Unzip `sf-mod-build-template-0.9.0.zip` from the release into a folder of its
 own, for example `C:\Tools\sfmod-template`, and give that folder to `dotnet new install`:
 
 ```
@@ -215,8 +216,8 @@ You get these files:
 
 - `sfmod.json`, the project file.
 - A `Builder` project that makes a small light master with one quest. It uses the nuget packages
-  `Taosecurity.Starfield.BuildKit` 0.6.3 and `Mutagen.Bethesda.Starfield` 0.54.4, both pinned exactly: 0.6.3 is the
-  BuildKit version sf-mod-build 0.8.1 was tested with. BuildKit 0.6.0 and later have quest helpers you can use for
+  `Taosecurity.Starfield.BuildKit` 0.8.1 and `Mutagen.Bethesda.Starfield` 0.55.0, both pinned exactly: 0.8.1 is the
+  BuildKit version sf-mod-build 0.9.0 was tested with, and the builder needs the .NET 10 SDK. BuildKit 0.6.0 and later have quest helpers you can use for
   the quests you add (the starter's own quest doesn't use them).
 - A commented-out `"assets"` line in `sfmod.json`, for when you add meshes, textures or sounds (see
   [Loose files](#loose-files-meshes-textures-and-sounds)).
@@ -246,6 +247,7 @@ when it isn't found by itself. Every command has `--help`.
 | `sf-mod-build build [<sfmod.json>] [--game <folder>] [--checker <exe>] [--masters-dir <folder>]... [--wwise <folder>] [--vgmstream <folder>] [--source-date <time>] [--require-check]` | compile, plugin, voice (only with a voice section), pack, zip and check in order; stops at the first step that fails. |
 | `sf-mod-build repack <zip> --set <name in zip>=<file>... --out <new zip>` | Writes a copy of a zip that passed its tests with only its text entries (`.md` and `.txt`) replaced, and proves the rest unchanged (see [Change a zip's text without a rebuild](#change-a-zips-text-without-a-rebuild-repack)). |
 | `sf-mod-build description [<sfmod.json>] [--features <file>] [--out <file>]` | Turns the mod's FEATURES Markdown into the plain text of the Creation Kit's Description box and counts it against the box's 10,000 characters (see [The Creations description](#the-creations-description-description)). |
+| `sf-mod-build rename [<folder>] --from <old prefix> --to <new prefix> [--namespace <OLD>=<NEW>] [--exceptions <file>] [--keep <name or prefix*>]... [--write]` | Renames the mod's own record names (an EditorID prefix) and script namespace in its source files and `ids.lock.json` keys, keeping the names `bej-exceptions.txt` lists. A dry run unless `--write`; see [Rename a mod's names](#rename-a-mods-names-rename). |
 | `sf-mod-build --version` | The version. |
 
 Options for every command: `--verbose` (troubleshooting log on stderr), `--log <file>` (the same log with times, in
@@ -340,7 +342,8 @@ allowed.
   "check": {
     "checker": "path/to/sf-mod-check.exe",     // default: sf-mod-check or sfmodcheck on PATH
     "required": false,                         // true: a missing checker fails the build
-    "args": []                                 // extra options for the checker's release command
+    "args": [],                                // extra options for the checker's release command
+    "movedRefs": false                         // true, "spike" or "release": compare each zip with an older build (see below)
   },
   "creations": {                               // for the description command (optional)
     "features": "FEATURES-MyMod.md",           // the FEATURES Markdown (default FEATURES-{name}.md, else FEATURES.md)
@@ -900,6 +903,53 @@ not in the description: Category: Utilities
 left out: Building from source
 wrote C:\Mods\CheckMe\creations-description.txt (301 characters of 10,000, a line break counted as two; CRLF line ends)
 RESULT: OK
+```
+
+### Rename a mod's names: `rename`
+
+`sf-mod-build rename` changes the prefix of the mod's own record names (EditorIDs such as `DEMO_Quest`) in its source:
+the builder's code, `.psc` scripts (property names that match), `ids.lock.json` keys (the FormIDs stay), lists, build
+scripts and `sfmod.json`. `--namespace OLD=NEW` renames the Papyrus script namespace too (`OLD:Script`, `OLD/Script`,
+`OLD\Script`, and folders named `OLD` that hold `.psc` or `.pex` files). Names the project's `bej-exceptions.txt` lists
+(or the file given with `--exceptions`; `Name*` is a prefix) and each `--keep` are left as they are. Markdown and
+built files (`.esm`, `.esp`, `.esl`, `.pex`) are never changed: edit the docs by hand, then compile and build again.
+The prefix alone, where code puts a name together (`"DEMO_" + id`), is renamed too and listed with its line, so you
+check each one. Without `--write` nothing is written. Folders starting with `.`, and `bin`, `obj`, `node_modules` and
+`dist`, are skipped. Exit codes: 0 renamed (or would rename, or nothing to rename), 1 a problem stopped it (nothing
+written), 2 it couldn't run. Example, a made-up mod `BejDemo` with a `bej-exceptions.txt` that lists `DEMO_KeepMe`:
+
+```
+> sf-mod-build rename . --from DEMO_ --to BejDEMO_ --namespace DEMO=BejDEMO
+rename: C:\Mods\BejDemo
+  names: DEMO_... to BejDEMO_...
+  script namespace: DEMO to BejDEMO
+  kept: 1 entries from bej-exceptions.txt, 0 from --keep
+  dry run: nothing is written (add --write to change the files)
+changed  Builder\Program.cs: 2 names
+changed  Scripts\Source\User\DEMO\Hello.psc: 1 name, 1 namespace reference
+folder   Scripts\Source\User\DEMO -> Scripts\Source\User\BejDEMO
+in code  Builder\Program.cs:1: DEMO_ alone, a name made in code; renamed to BejDEMO_. Check that this is right for every name it makes
+docs     README.md: 1 mention not changed (Markdown; edit by hand where it names a current record)
+RESULT: OK, dry run: would rename 2 distinct names (3 places), 1 kept, 1 namespace references and 1 folders in 2 files. Run again with --write to change them
+```
+
+### Moved references: `check.movedRefs`
+
+A persistent reference (a placed object a save can remember) that moves between two builds keeps its old place in a
+save made with the older build. With `"check": { "movedRefs": true }` in `sfmod.json`, `check` (and `build`) compares each
+zip with an older build of it for moved references, using sf-mod-check. The value is `false` (the default: nothing
+changes), `true`, `"spike"` or `"release"`. With `true`, a zip whose name (apart from the mod's own name) has the word
+`spike` is a spike, and any other zip is a release; `"spike"` or `"release"` says it outright. The older build is
+the zip's own folder's zip with the same name and a lower version: a spike takes the newest of its own and its release
+twin, a release only releases. A move in a spike is a WARNING with a line for the test notes; in a release it fails the
+check. No older build is a WARNING, not a failure (a first release has none). Example, a made-up mod `BejMovedDemo`
+with the key set to `true`, checking `BejMovedDemo-spike-0.1.1.zip` next to `BejMovedDemo-0.1.0.zip`:
+
+```
+moved references: comparing BejMovedDemo-spike-0.1.1.zip with BejMovedDemo-0.1.0.zip (a spike: a move is a WARNING)
+         WARNING  [moved-ref] BejMovedDemo.esm: persistent reference 000822 BejMV_ArrivalMarker (REFR) moved since BejMovedDemo-0.1.0.zip: (0.00, 0.00, 0.00) -> (5.00, 0.00, 0.00), 5.00 m. A save that has seen this reference keeps its old place; give it a new FormID, or test on a character that never loaded the mod.
+WARNING  1 persistent reference moved since BejMovedDemo-0.1.0.zip (the moved-ref lines above). For the test notes: a save made with BejMovedDemo-0.1.0.zip or an earlier build keeps its old place, so test BejMovedDemo-spike-0.1.1.zip on a save made before the mod was ever installed. Before a release, give it a new FormID.
+RESULT: OK, BejMovedDemo-spike-0.1.1.zip passed the release check
 ```
 
 ## Known limits

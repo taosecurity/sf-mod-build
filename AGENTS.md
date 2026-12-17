@@ -1,6 +1,6 @@
 # AGENTS.md: sf-mod-build for AI assistants
 
-Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.8.1. The README has the
+Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.9.0. The README has the
 background; this file has what to run.
 
 ## 1. What it is for
@@ -21,13 +21,13 @@ background; this file has what to run.
 2. Starfield on Steam with the Starfield Creation Kit installed from Steam. Needed files in the game folder:
    `Tools\Papyrus Compiler\PapyrusCompiler.exe`, `Tools\Archive2\Archive2.exe`, `Tools\ContentResources.zip`.
    A Game Pass copy has none of these.
-3. .NET SDK 9.0 or later (`dotnet --list-sdks` shows a line starting `9.` or higher).
+3. The .NET 10 SDK (`dotnet --list-sdks` shows a line starting `10.`). The tool runs on the .NET 10 runtime.
 4. Optional: the checker, sf-mod-check 0.7.0 or later (the first version with the `release` command), from
    https://github.com/taosecurity/sf-mod-check/releases (`sf-mod-check.exe`).
    Versions before it was renamed were called sfmodcheck (`sfmodcheck.exe`), and sf-mod-build finds either name.
    Put it on PATH or pass it with `--checker`.
-5. The starter project's builder pins `Taosecurity.Starfield.BuildKit` `[0.6.3]` and `Mutagen.Bethesda.Starfield`
-   `[0.54.4]` from nuget.org (the first build downloads them). sf-mod-build 0.8.1 was tested with BuildKit 0.6.3;
+5. The starter project's builder pins `Taosecurity.Starfield.BuildKit` `[0.8.1]` and `Mutagen.Bethesda.Starfield`
+   `[0.55.0]` from nuget.org (the first build downloads them). sf-mod-build 0.9.0 was tested with BuildKit 0.8.1;
    don't change the pin unless the person asks.
 
 ## 3. Install
@@ -161,6 +161,19 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   line break counts as two) it prints `RESULT: TOO LONG`, exits 1 and writes nothing: cut text, don't ignore it. A drop that
   matches nothing is exit 2. Example: `sf-mod-build description --out creations-description.txt` prints the page fields (title,
   version, short description) and `wrote ... (<n> characters of 10,000, ...)`, then `RESULT: OK`.
+- Rename a mod's record-name prefix: `sf-mod-build rename [folder] --from DEMO_ --to BejDEMO_ [--namespace DEMO=BejDEMO]
+  [--exceptions file] [--keep Name]... [--write]`. Without `--write` it only lists what would change: show the person
+  the list, and add `--write` only when they agree. It keeps every name `bej-exceptions.txt` lists, never changes
+  Markdown or built files (`.esm`, `.esp`, `.esl`, `.pex`), and lists each `in code` line (the prefix alone, a name
+  built in code) to check by hand. Then compile and build again. Example: on a made-up mod `BejDemo` it prints
+  `changed Builder\Program.cs: 2 names`, `folder Scripts\Source\User\DEMO -> ...\BejDEMO` and
+  `RESULT: OK, dry run: would rename 2 distinct names ...`. Exit 0 ok, 1 a problem (nothing written), 2 couldn't run.
+- Catch moved persistent references: set `"check": { "movedRefs": true }` in `sfmod.json` (or `"spike"` or `"release"`).
+  `check` and `build` then compare each zip with the older build of it in the zip's folder. A zip with `spike` in its
+  name is a spike (a move is a WARNING with a line for the test notes); any other zip is a release (a move fails
+  it). No older build is a WARNING. Example: `BejMovedDemo-spike-0.1.1.zip` next to `BejMovedDemo-0.1.0.zip` prints
+  `moved references: comparing ... (a spike: a move is a WARNING)` and `WARNING  1 persistent reference moved since
+  BejMovedDemo-0.1.0.zip`. Default `false`: nothing changes.
 - Help: `sf-mod-build --help`, `sf-mod-build <command> --help`, `sf-mod-build --version`.
 
 ## 6. Inputs
@@ -209,6 +222,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   `builder.prebuilt`, a part with scripts with `"xbox": true`, and (with `zip.split` on) two zips with one name
   and a `zip.archives` name that starts with no plugin's name.
 - Optional `zip.split` (default `true`): with `parts`, one zip per plugin; `false` keeps one zip for all of them.
+- Optional `check.movedRefs` (`false` default, `true`, `"spike"` or `"release"`): see Common tasks, moved references.
 - Optional `creations` (for `description`): `{ "features", "drop", "dropSentences" }`. `features` is the FEATURES Markdown
   (default `FEATURES-<name>.md`, else `FEATURES.md`); `drop` lists `##` or `###` headings to leave out with their
   content (whole heading, letter case aside); `dropSentences` lists whole sentences to leave out, each present exactly

@@ -18,6 +18,8 @@
   // "assets": { "source": "Assets" },
   // More plugins from the builder, each shipped in its own zip ({name}-<Part>-{version}.zip):
   // "parts": [ { "plugin": "MyMod-Patch.esm" } ],
+  // Compare each zip with an older build of it for moved persistent references (true, "spike" or "release"):
+  // "check": { "movedRefs": true },
   // The Creations Description box text, made with:  sf-mod-build description
   // "creations": { "features": "FEATURES.md", "drop": ["Credits"], "dropSentences": [] },
   "zip": {

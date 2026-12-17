@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.9.0 (unreleased)
+
+### What's new
+
+- **`sf-mod-build rename`** renames a mod's own record-name prefix (an EditorID prefix such as `DEMO_` to `BejDEMO_`) and, with `--namespace OLD=NEW`, its Papyrus script namespace, in the builder's code, `.psc` scripts, `ids.lock.json` keys (the FormIDs stay), lists, build scripts and `sfmod.json`. Names in `bej-exceptions.txt` (or `--exceptions <file>`) and each `--keep` stay. It is a dry run unless `--write`, never changes Markdown or built files, and lists each place where code builds a name from the prefix alone.
+- **`check.movedRefs`** in `sfmod.json` (`false` default, `true`, `"spike"` or `"release"`): `check` and `build` find the older build of each zip in the zip's folder and compare them for moved persistent references with sf-mod-check. With `true`, the zip's name says whether it is a spike (the word `spike`) or a release. A move in a spike is a WARNING with a line for the test notes, in a release it fails the check, and no older build is a WARNING.
+
+### Example
+
+`sf-mod-build rename . --from DEMO_ --to BejDEMO_ --namespace DEMO=BejDEMO` on a made-up mod prints the changes and ends `RESULT: OK, dry run: would rename 2 distinct names (3 places), 1 kept, 1 namespace references and 1 folders in 2 files. Run again with --write to change them`. `check` with `"movedRefs": true` on `BejMovedDemo-spike-0.1.1.zip` beside `BejMovedDemo-0.1.0.zip` prints `WARNING  [moved-ref] ... persistent reference 000822 BejMV_ArrivalMarker (REFR) moved since BejMovedDemo-0.1.0.zip` and `WARNING  1 persistent reference moved since BejMovedDemo-0.1.0.zip`. README has the full output of each.
+
+### Fixes
+
+- `description` without `--out` sends its PROBLEM and RESULT lines to stderr, so `description > file` no longer fills the file with error lines (stdout holds only the description). It also handles indented code, lazy list lines, loose lists and dropped subheadings.
+- `compile`'s drive-root refusal says what to give; README's Linux section names `voice`.
+- `voice` prints the Wwise version WARNING once a run, and a failed console step keeps the console cache.
+- The console step writes `voice.out\console-made.json` (the SHA-256 of the PC `.wem` each console copy stands for), and `pack` refuses console voice copies made for another PC `.wem`. A project voiced with 0.8.x needs one voice run before its first lone `pack`.
+
+### Changes
+
+- The program, its tests and the `sfmod` template target **net10.0**. README and AGENTS.md name the .NET 10 runtime and SDK. `doctor` wants the .NET 10 SDK (it asked for 9 or later).
+- The `sfmod` template's builder now needs the .NET 10 SDK and pins `Taosecurity.Starfield.BuildKit` `[0.8.1]` and `Mutagen.Bethesda.Starfield` `[0.55.0]`. BuildKit 0.8.1's plugins have a header count one lower than 0.6.3's.
+- CI and release workflows use dotnet 10, with actions pinned by commit, and the test packages are updated.
+
 ## 0.8.1 (2026-12-10)
 
 ### What's new
