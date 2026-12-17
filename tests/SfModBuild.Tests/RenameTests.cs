@@ -699,6 +699,23 @@ public class RenameTests
         foreach (var (k, v) in saved) Assert.Equal(v, File.ReadAllBytes(Path.Combine(root, k)));
     }
 
+    /// <summary>Code review round 10 (0.9.0): EditorIDs and Papyrus ignore case, so a name bej-exceptions.txt or --keep
+    /// lists is kept wherever a file spells it in another case (a script property MyMod_QUEST for the record MyMod_Quest),
+    /// and a prefix entry keeps names in any case too.</summary>
+    [Fact]
+    public void AKeptNameInAnotherCaseIsKept()
+    {
+        using var t = new TempDir();
+        t.File("Builder/Program.cs", "var q = Quests.New(mod, \"MyMod_Quest\");\nvar g = \"MyMod_Gal_Ship\";\nvar own = \"MyMod_Own\";\n");
+        t.File("Scripts/Source/MyMod/Main.psc", "ScriptName MyMod:Main\nQuest Property MyMod_QUEST Auto\nShip Property MyMod_GAL_Ship Auto\n");
+        t.File("bej-exceptions.txt", "MyMod_Quest\nMyMod_gal_*\n");
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Equal("var q = Quests.New(mod, \"MyMod_Quest\");\nvar g = \"MyMod_Gal_Ship\";\nvar own = \"BejMM_Own\";\n", Read(t.Path, "Builder/Program.cs"));
+        Assert.Equal("ScriptName MyMod:Main\nQuest Property MyMod_QUEST Auto\nShip Property MyMod_GAL_Ship Auto\n", Read(t.Path, "Scripts/Source/MyMod/Main.psc"));
+        Assert.Equal(2, RunApp(out var all, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--keep", "mymod_*"));
+        Assert.Contains("matches every name that starts with MyMod_", all);
+    }
+
     [Fact]
     public void AMissingFolderIsRefused()
     {

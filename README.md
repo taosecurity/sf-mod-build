@@ -930,7 +930,7 @@ into the script folder: change those by hand before you build. A path in `sfmod.
 space (`"dist/OLD Builds"`) may go on into another name, so it is listed and left too.
 
 Names the project's `bej-exceptions.txt` lists
-(or the file given with `--exceptions`; `Name*` is a prefix) and each `--keep` are left as they are, and a
+(or the file given with `--exceptions`; `Name*` is a prefix) and each `--keep` are left as they are, in any letter case (a script's `DEMO_QUEST` for a listed `DEMO_Quest`), and a
 `bej-exceptions.txt` itself is never changed. Markdown and
 built files (`.esm`, `.esp`, `.esl`, `.pex`) are never changed: edit the docs by hand, then compile and build again.
 A text file that holds old names but is UTF-16 (Windows PowerShell 5's `>` writes them) or isn't UTF-8 (an older

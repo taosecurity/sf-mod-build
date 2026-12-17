@@ -40,7 +40,8 @@ internal static class Rename
         "  Path.Combine(scripts, \"OLD\", ...), a path in a script) is listed with its line and left, since an asset folder\n" +
         "  named OLD isn't moved: change the ones that point into the script folder by hand\n" +
         "  a text file that holds old names but is UTF-16 or isn't UTF-8 stops it with a PROBLEM: save it as UTF-8\n" +
-        "  kept: every name the project's bej-exceptions.txt lists (or --exceptions <file>; \"Name*\" is a prefix) and each --keep\n" +
+        "  kept: every name the project's bej-exceptions.txt lists (or --exceptions <file>; \"Name*\" is a prefix) and each --keep,\n" +
+        "  in any letter case\n" +
         "  the prefix alone (a name put together in code, \"MyMod_\" + x) is renamed too and listed with its line: check\n" +
         "  each one by hand\n" +
         "  without --write nothing is written: it lists what would change. Markdown (.md) and built files (.esm, .esp, .esl,\n" +
@@ -126,7 +127,7 @@ internal static class Rename
             }
         }
         keep.AddRange(p.GetAll("--keep").Select(k => k.Trim()));
-        if (from != null && keep.FirstOrDefault(k => k.EndsWith('*') && from.StartsWith(k[..^1], StringComparison.Ordinal)) is { } all)
+        if (from != null && keep.FirstOrDefault(k => k.EndsWith('*') && from.StartsWith(k[..^1], StringComparison.OrdinalIgnoreCase)) is { } all)
             return Cannot(stdout, $"the keep entry \"{all}\" matches every name that starts with {from}, so nothing would be renamed. Name the inherited records (or a narrower prefix) instead");
 
         var write = p.Has("--write");
@@ -208,9 +209,10 @@ internal static class Rename
         return ExitCodes.BadInput;
     }
 
-    /// <summary>True when the keep list keeps this name: an exact entry, or an entry ending in * whose start it has.</summary>
+    /// <summary>True when the keep list keeps this name: an exact entry, or an entry ending in * whose start it has, in
+    /// any letter case (EditorIDs and Papyrus ignore case, so MyMod_QUEST in a script is the record MyMod_Quest).</summary>
     internal static bool Kept(string name, IReadOnlyList<string> keep) =>
-        keep.Any(k => k.EndsWith('*') ? name.StartsWith(k[..^1], StringComparison.Ordinal) : name == k);
+        keep.Any(k => k.EndsWith('*') ? name.StartsWith(k[..^1], StringComparison.OrdinalIgnoreCase) : name.Equals(k, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Works out every change without writing anything.</summary>
     internal static Plan MakePlan(string root, string? from, string? to, string? nsOld, string? nsNew, IReadOnlyList<string> keep, string? exceptionsPath)
