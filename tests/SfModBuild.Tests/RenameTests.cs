@@ -227,8 +227,8 @@ public class RenameTests
         t.File("Builder/Program.cs", "var model = @\"MyMod_Gun\\Gun.nif\";\nvar q = \"MyMod_Quest\";\n");
         var before = Snapshot(t.Path);
         Assert.Equal(1, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
-        Assert.Contains("PROBLEM  " + Path.Combine("Builder", "MyMod_Builder.csproj") + " is named MyMod_Builder, which the rename would change where the files name it, but only scripts are moved", o);
-        Assert.Contains("PROBLEM  " + Path.Combine("Data", "Meshes", "MyMod_Gun") + " is named MyMod_Gun", o);
+        Assert.Contains("PROBLEM  " + Path.Combine("Builder", "MyMod_Builder.csproj") + " has MyMod_Builder in its name, which the rename would change where the files name it, but only scripts are moved", o);
+        Assert.Contains("PROBLEM  " + Path.Combine("Data", "Meshes", "MyMod_Gun") + " has MyMod_Gun in its name", o);
         foreach (var (k, v) in before) Assert.Equal(v, File.ReadAllBytes(Path.Combine(t.Path, k)));
 
         // kept, the rename goes on; a name in a path to a file outside the project is listed with its line
@@ -236,6 +236,39 @@ public class RenameTests
         t.File("Builder/Asset.cs", "var tex = \"Textures/MyMod_Hull.dds\";\n");
         Assert.Equal(0, RunApp(out o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--keep", "MyMod_Builder", "--keep", "MyMod_Gun"));
         Assert.Contains("in code  " + Path.Combine("Builder", "Asset.cs") + ":1: MyMod_Hull in a path, renamed to BejMM_Hull", o);
+    }
+
+    /// <summary>Code review round 7 (0.9.0): a file whose name has a renamed name before a dot
+    /// (MyMod_Lines.dialogue.tsv, MyMod_Core.Builder.csproj) stops the rename too, since the files that name it change
+    /// that part.</summary>
+    [Fact]
+    public void AFileWithAnOldNameBeforeADotStopsTheRename()
+    {
+        using var t = new TempDir();
+        t.File("sfmod.json", "{ \"plugin\": \"MyMod.esm\", \"builder\": { \"project\": \"Builder/MyMod_Core.Builder.csproj\" } }\n");
+        t.File("Builder/MyMod_Core.Builder.csproj", "<Project />");
+        t.File("MyMod_Lines.dialogue.tsv", "line\ttext\n");
+        t.File("Builder/Program.cs", "var lines = File.ReadAllText(\"MyMod_Lines.dialogue.tsv\");\nvar q = \"MyMod_Quest\";\n");
+        var before = Snapshot(t.Path);
+        Assert.Equal(1, RunApp(out var o, "rename", t.Path, "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Contains("PROBLEM  " + Path.Combine("Builder", "MyMod_Core.Builder.csproj") + " has MyMod_Core in its name, which the rename would change where the files name it", o);
+        Assert.Contains("PROBLEM  MyMod_Lines.dialogue.tsv has MyMod_Lines in its name", o);
+        foreach (var (k, v) in before) Assert.Equal(v, File.ReadAllBytes(Path.Combine(t.Path, k)));
+    }
+
+    /// <summary>Code review round 7 (0.9.0): a namespace folder holding only sub-namespaces moves when its scripts were
+    /// saved as UTF-8 with a byte order mark.</summary>
+    [Fact]
+    public void ASubNamespaceScriptWithAByteOrderMarkStillMovesItsFolder()
+    {
+        using var t = new TempDir();
+        var psc = Path.Combine(t.Path, "Scripts", "Source", "MyMod", "Quests", "Foo.psc");
+        Directory.CreateDirectory(Path.GetDirectoryName(psc)!);
+        File.WriteAllBytes(psc, new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes("ScriptName MyMod:Quests:Foo Extends Quest\n")).ToArray());
+        Assert.Equal(0, RunApp(out var o, "rename", t.Path, "--namespace", "MyMod=BejMM", "--write"));
+        var moved = File.ReadAllBytes(Path.Combine(t.Path, "Scripts", "Source", "BejMM", "Quests", "Foo.psc"));
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes("ScriptName BejMM:Quests:Foo Extends Quest\n")).ToArray(), moved);
+        Assert.False(Directory.Exists(Path.Combine(t.Path, "Scripts", "Source", "MyMod")));
     }
 
     /// <summary>Code review round 2 (0.9.0): EditorIDs and Papyrus ignore case, so a new name that matches an existing

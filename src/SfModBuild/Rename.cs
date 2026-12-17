@@ -433,9 +433,14 @@ internal static class Rename
             var onDisk = Folders(root).Where(d => !IsNamespaceFolder(d, nsOld)).Select(d => (d, Path.GetFileName(d)))
                 .Concat(Files(root).Where(f => !BuiltExtensions.Contains(Path.GetExtension(f)) && !Path.GetExtension(f).Equals(".psc", StringComparison.OrdinalIgnoreCase))
                     .Select(f => (f, Path.GetFileNameWithoutExtension(f))));
-            foreach (var (item, name) in onDisk)
-                if (renamedNames.TryGetValue(name, out var renamed))
-                    plan.Problems.Add($"{Common.OneLine(Path.GetRelativePath(root, item))} is named {name}, which the rename would change where the files name it, but only scripts are moved. Rename it to {renamed} by hand first, or keep the name with --keep {name}");
+            // each name the rename finds in the file name counts (MyMod_Lines of MyMod_Lines.dialogue.tsv), in any case
+            var nameInFileRx = new Regex(nameRx!.ToString(), nameRx.Options | RegexOptions.IgnoreCase);
+            foreach (var (item, fileName) in onDisk)
+            {
+                var name = nameInFileRx.Matches(fileName).Select(m => m.Value).FirstOrDefault(renamedNames.ContainsKey);
+                if (name != null)
+                    plan.Problems.Add($"{Common.OneLine(Path.GetRelativePath(root, item))} has {name} in its name, which the rename would change where the files name it, but only scripts are moved. Rename it to {renamedNames[name]} by hand first, or keep the name with --keep {name}");
+            }
         }
 
         if (nsOld != null)
@@ -474,7 +479,8 @@ internal static class Rename
             if (!isPsc) continue;
             var expected = nsOld + ":" + sub.Replace('\\', ':').Replace('/', ':') + ":" + Path.GetFileNameWithoutExtension(f);
             var bytes = ReadBytes(f);
-            if (bytes != null && Regex.IsMatch(Encoding.UTF8.GetString(bytes), @"^\s*ScriptName\s+" + Regex.Escape(expected) + @"(?![A-Za-z0-9_:])",
+            // (a byte order mark isn't white space to \s, so it is dropped first)
+            if (bytes != null && Regex.IsMatch(Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF'), @"^\s*ScriptName\s+" + Regex.Escape(expected) + @"(?![A-Za-z0-9_:])",
                     RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Multiline))
                 return true;
         }
