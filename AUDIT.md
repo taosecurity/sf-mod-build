@@ -1,5 +1,21 @@
 # sf-mod-build: audits
 
+## Release review of 0.9.0 (2026-12-17)
+
+- Two reviews ran on the changes from v0.8.1 to the release: a code review at high effort and a security review, both on Opus. They ran after a bug hunt that found and fixed two problems first: `rename --namespace` left the namespace in `sfmod.json` and the starter builder, and `validate` didn't show `check.movedRefs`.
+- The code review took 13 rounds (6, 6, 4, 2, 2, 3, 2, 1, 1, 1, 1, 2 and 0 blocking). Almost every finding was in the new `rename` command, whose job (renaming names across many kinds of files) has many edge cases.
+  - Rounds 1 to 3 found that `rename` changed things it should leave alone or missed things it should move. It renamed a plugin's own file name and its archive and ModKey names. It moved nothing when another file or folder was named with a changed name. It missed namespace folders that held only sub-namespaces, and `.psc` files named with the prefix. It treated old names as clashes when the old prefix started with the new one. `check.movedRefs` compared a part zip with the wrong older part. Each was fixed; another file named with a changed name now stops the run with a PROBLEM.
+  - Rounds 4 to 7 found smaller cases. A name spelled in two letter cases crashed it. A non-UTF-8 or UTF-16 file holding old names was only warned about (now a PROBLEM, so nothing is half renamed). It missed a script folder in another case, a file with an old name before a dot, and a sub-namespace script saved with a byte order mark. `check.movedRefs` needed sf-mod-check 0.31.0 (the docs said 0.7.0). `"spike"` on a zip named like a release fooled a later compare.
+  - Rounds 7 and 8 found most of their findings in code earlier rounds had added, so round 8 cut `--namespace` back instead of patching it again. It now renames `OLD:Script`, moves the script folders and updates `sfmod.json`; every other namespace path is listed with its line for a hand edit.
+  - Rounds 9 to 12 found one or two cases each. A saved dry-run report or `--log` file in the project made `--write` refuse; `rename` now skips its own output. Names that `bej-exceptions.txt` or `--keep` lists are now kept in any letter case. A sub-project with its own `bej-exceptions.txt` is now left out with a WARNING to rename it on its own. A `namespaces` entry now follows `--namespace`.
+  - Round 13 (v0.8.1..e29a4ab) found nothing blocking. Its one note (a project whose only `bej-exceptions.txt` sits in a subfolder) became clearer docs and a Known limits line.
+  - Other notes the rounds judged not blocking are Known limits lines in the README.
+- The security review took one round (v0.8.1..57ef7b9) and found nothing at high confidence. It checked these and found each safe:
+  - The names `rename` moves files and folders to are built only from letters, digits and `_`, inside folders it found itself, and it skips links.
+  - `check.movedRefs` picks the older zip only by its own name pattern in the zip's folder, and passes it to sf-mod-check as a quoted argument with no shell.
+  - `console-made.json` is read as plain text pairs and is covered by the voice step's existing refusal of links.
+  - Its one candidate (`rename --write` writes its temp file without first checking for a link at that name) was judged a missing safeguard rather than a hole, since a project's `sfmod.json` can already run programs at build time. Opening the temp file as new, as `repack` and `zip` do, is a next step.
+
 ## Release review of 0.8.1 (2026-12-10)
 
 - Two reviews ran on the changes from v0.8.0 (origin/main 3a7d2d5) to the release: a code review at high effort and a security review, both on Opus.
