@@ -210,6 +210,26 @@ public class KitTests
     }
 
     [Fact]
+    public void AnArchiveNamedToLandOutsideTheKitStopsIt()
+    {
+        using var t = new TempDir();
+        MakeMod(t);
+        File.Delete(P(t.Path, "MyMod-1.1.0.zip"));
+        var zip = MakeZip(t, "MyMod-1.1.0.zip", ("MyMod.esm", "plugin"), ("..\\..\\escaped.ba2", "outside"));
+        // mark each entry as made on Unix (byte 5 of its central directory record), where a backslash is part of the name
+        var data = File.ReadAllBytes(zip);
+        for (var i = 0; i + 5 < data.Length; i++)
+            if (data.AsSpan(i, 4).SequenceEqual("PK\u0001\u0002"u8)) data[i + 5] = 3;
+        File.WriteAllBytes(zip, data);
+        var kit = P(t.Path, "a", "b", "kit");
+        Assert.Equal(1, RunApp(out var o, "kit", t.Path, "--site", "creations", "--tested", Zip.Sha256(zip), "--out", kit));
+        Assert.Contains("unsafe name", o);
+        Assert.Contains("RESULT: NO KIT", o);
+        Assert.Empty(Directory.GetFiles(t.Path, "*escaped.ba2", SearchOption.AllDirectories));
+        Assert.False(Directory.Exists(kit));
+    }
+
+    [Fact]
     public void ConsoleArchivesComeFromTheTestedBuildOnly()
     {
         using var t = new TempDir();

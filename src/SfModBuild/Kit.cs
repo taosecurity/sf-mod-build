@@ -195,6 +195,9 @@ internal static class Kit
             if (plugins.Count > 1)
                 problems.Add($"{zipName} holds {plugins.Count} plugins, and one Creation takes one. Fix: let zip write one zip for each plugin (leave zip.split out of sfmod.json), test them, and make a kit for each");
             var upload = plugins.Concat(top.Where(IsArchive)).ToList();
+            // an entry made on Unix may have a backslash in its Name, which Windows reads as a folder
+            foreach (var e in upload)
+                if (Repack.UnsafeName(e.Name) is { } bad) problems.Add($"{zipName} has an entry with an unsafe name, \"{e.Name}\" ({bad}), that could land outside the kit. Fix: rebuild the zip with sf-mod-build zip and test it");
             foreach (var e in upload) items.Add(new(e.Name, to => e.ExtractToFile(to)));
             if (project.Xbox && upload.Any(IsArchive)) AddConsole(project, project.CreationsFolder(plugin), upload, items, problems);
             var left = archive.Entries.Where(e => e.Name.Length > 0 && !upload.Contains(e)).Select(e => e.FullName).ToList();
