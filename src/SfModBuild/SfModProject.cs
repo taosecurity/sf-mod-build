@@ -106,6 +106,13 @@
 //                                                  {zip} filled in
 //         "pictures": "store/pictures"             a folder of pictures; the paths may hold {name}, {plugin} (the
 //       }                                          plugin in the zip) and {version}
+//     },
+//     "publicCopy": {                              what the public-copy command shares (leave out when unused)
+//       "files": ["README.md", "Scripts/Source"],  the files and folders to copy (required)
+//       "leaveOut": ["Scripts/Source/Draft.psc"],  what stays private inside those folders
+//       "own": ["AGENTS.md"],                      what the public folder has of its own: never written
+//       "ignored": ["release"],                    what is there but isn't published: never looked at
+//       "words": "private-words.txt"               one private word per line; a shared file that holds one stops it
 //     }
 //   }
 //
@@ -315,6 +322,13 @@ internal sealed class SfModProject
     /// <summary>One site of kit: the paths as sfmod.json has them ({plugin} is known only with the zip).</summary>
     public sealed record KitSite(IReadOnlyList<string> Texts, IReadOnlyList<string> Fields, string? Pictures);
 
+    /// <summary>publicCopy: what the public-copy command shares; null when sfmod.json has none.</summary>
+    public ShareList? PublicCopy { get; init; }
+
+    /// <summary>The publicCopy section: paths relative to the project's folder (and to the public one), and the words
+    /// file's full path.</summary>
+    public sealed record ShareList(IReadOnlyList<string> Files, IReadOnlyList<string> LeaveOut, IReadOnlyList<string> Own, IReadOnlyList<string> Ignored, string? Words);
+
     /// <summary>True for a version sfmod.json takes: up to four numbers with dots.</summary>
     public static bool IsVersion(string text) => Regex.IsMatch(text, @"^[0-9]+(\.[0-9]+){0,3}\z");
 
@@ -371,7 +385,8 @@ internal sealed class SfModProject
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return e.Message; }
     }
 
-    static readonly string[] TopFields = { "$schema", "name", "version", "plugin", "scripts", "builder", "steps", "dist", "stage", "xbox", "creationsOut", "assets", "archives", "parts", "zip", "check", "voice", "creations", "bump", "kit" };
+    static readonly string[] TopFields = { "$schema", "name", "version", "plugin", "scripts", "builder", "steps", "dist", "stage", "xbox", "creationsOut", "assets", "archives", "parts", "zip", "check", "voice", "creations", "bump", "kit", "publicCopy" };
+    static readonly string[] PublicCopyFields = { "files", "leaveOut", "own", "ignored", "words" };
     static readonly string[] KitFields = { "nexus", "creations" };
     static readonly string[] KitSiteFields = { "texts", "fields", "pictures" };
     static readonly string[] BumpFields = { "number", "places" };
@@ -583,6 +598,7 @@ internal sealed class SfModProject
             var (featuresFile, creationsDrop, creationsDropSentences) = Creations(root);
             var (bumpNumber, bumpPlaces) = Bump(root);
             var kitSites = Kit(root);
+            var share = PublicCopy(root);
 
             if (plugin == null || name == null || version == null || builder == null || steps == null || dist == null
                 || stage == null || creationsOut == null || parts == null || !assetsOk || !voiceOk || extra == null || zipName == null || zipFolder == null || zipFiles == null || zipArchives == null || checkArgs == null)
@@ -595,7 +611,7 @@ internal sealed class SfModProject
                 CreationsOut = creationsOut, Parts = parts, Archives = extra, ZipName = zipName, ZipFolder = zipFolder, ZipFiles = zipFiles, ZipArchives = zipArchives,
                 Checker = checker, CheckRequired = checkRequired, CheckArgs = checkArgs, CheckMovedRefs = movedRefs, ZipSplit = zipSplit, Voice = voice,
                 CreationsFeatures = featuresFile, CreationsDrop = creationsDrop, CreationsDropSentences = creationsDropSentences,
-                BumpNumber = bumpNumber, BumpPlaces = bumpPlaces, KitSites = kitSites,
+                BumpNumber = bumpNumber, BumpPlaces = bumpPlaces, KitSites = kitSites, PublicCopy = share,
             };
             foreach (var a in zipArchives)
                 if (extra.Any(x => string.Equals(x.Name, a, StringComparison.OrdinalIgnoreCase)))
@@ -1948,6 +1964,36 @@ internal sealed class SfModProject
                 sites[site] = new KitSite(texts, notes, pictures);
             }
             return sites;
+        }
+
+        /// <summary>The publicCopy section. Whether the files are there is the public-copy command's check, not a build's.</summary>
+        ShareList? PublicCopy(JsonElement root)
+        {
+            if (!root.TryGetProperty("publicCopy", out var c) || c.ValueKind == JsonValueKind.Null) return null;
+            const string example = "\"files\": [\"README.md\", \"Scripts/Source\"]";
+            if (c.ValueKind != JsonValueKind.Object)
+            {
+                Error("publicCopy", $"it is a {Kind(c)}, not an object.", $"write it like \"publicCopy\": {{ {example} }}, or leave it out.");
+                return null;
+            }
+            Fields(c, "publicCopy.", PublicCopyFields);
+            List<string> Paths(string name)
+            {
+                var field = $"publicCopy.{name}";
+                var paths = new List<string>();
+                foreach (var path in StringList(c, name, field, "[\"README.md\"]"))
+                {
+                    if (PathOf(path, field) is not { } full) continue;
+                    if (IsUnder(full, folder)) paths.Add(Path.GetRelativePath(folder, full));
+                    else Error(field, $"\"{path}\" isn't a file or folder inside the mod's folder.", "name each file or folder by its path from sfmod.json, for example \"Scripts/Source\".");
+                }
+                return paths;
+            }
+            var before = problems.Count;
+            var files = Paths("files");
+            if (files.Count == 0 && problems.Count == before) Error("publicCopy.files", "it names no file, so there is nothing to share.", $"list the files and folders to share, for example {example}.");
+            var words = String(c, "words", false, "\"private-words.txt\"", "publicCopy.words");
+            return new ShareList(files, Paths("leaveOut"), Paths("own"), Paths("ignored"), words == null ? null : PathOf(words, "publicCopy.words"));
         }
 
         // ---- small readers ----

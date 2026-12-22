@@ -71,7 +71,7 @@ internal static class Rename
     static readonly string[] PluginExtensions = { ".esm", ".esp", ".esl" };
     static readonly Regex NamespacesList = new("\"namespaces\"\\s*:\\s*\\[[^\\]]*\\]", RegexOptions.CultureInvariant);
     static readonly HashSet<string> BuiltExtensions = new(StringComparer.OrdinalIgnoreCase) { ".esm", ".esp", ".esl", ".pex" };
-    static readonly HashSet<string> SkippedFolders = new(StringComparer.OrdinalIgnoreCase) { "bin", "obj", "node_modules", "dist" };
+    internal static readonly HashSet<string> SkippedFolders = new(StringComparer.OrdinalIgnoreCase) { "bin", "obj", "node_modules", "dist" };
     internal const long MaxTextBytes = 16L * 1024 * 1024;
     const long MaxBuiltBytes = 256L * 1024 * 1024;
 
