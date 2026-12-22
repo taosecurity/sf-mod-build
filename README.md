@@ -978,9 +978,6 @@ The format file is JSON (comments allowed) with any of these keys, and at least 
 
 | Key | What it asks |
 |---|---|
-| `header` | The form of a header line, with `{title}` where the name goes. Needs `sections`. |
-| `sections` | The header names, all of them there once, in this order. Needs `header`. A line in the header form with any other name is read as text. |
-| `itemEnd` | The characters a list item may end with. A closing quote or `)` after one is fine. When an item ends with a `[code]` block, an image or a video, the text before it counts. |
 | `lines` | Lines that must be there, word for word. |
 | `strayBrackets` | `true`: no `[` or `]` but BBCode tags. |
 | `forbidden` | Text that may not appear, `[code]` blocks included. |
@@ -998,9 +995,6 @@ A real run on a made-up description, with this format file (folder name shortene
 
 ```jsonc
 {
-  "header": "[size=4][b]{title}[/b][/size]",
-  "sections": ["About", "Features", "Credits"],
-  "itemEnd": ".!?",
   "lines": ["Made with [b]Toast Tools[/b]."],
   "strayBrackets": true,
   "forbidden": ["`", "SecretProject"],
@@ -1011,12 +1005,11 @@ A real run on a made-up description, with this format file (folder name shortene
 ```
 > sf-mod-build description --check page.bbcode.txt --format format.json --live live.txt
 checked: C:\Mods\MyMod\page.bbcode.txt
-PROBLEM: line 6: the list item "It hums quietly" doesn't end with one of .!?. Fix: end it with one
+PROBLEM: line 5: a [ or ] that isn't a BBCode tag. Fix: use other marks, or name the bracketed word in "allowed"
 compared with: C:\Mods\MyMod\live.txt
-only in the file, line 6: It hums quietly Credits Made with Toast Tools.
+only in the file, line 6: It hums quietly.
 only in the live text, line 5: It hums loudly.
-only in the live text, line 6: Credits Made with Toast Tools.
-RESULT: PROBLEMS (1 PROBLEM(S); 1 sentence(s) only in the file, 2 only in the live text)
+RESULT: PROBLEMS (1 PROBLEM(S); 1 sentence(s) only in the file, 1 only in the live text)
 ```
 
 Exit 0 nothing found, 1 a PROBLEM or a sentence in only one text, 2 bad input.

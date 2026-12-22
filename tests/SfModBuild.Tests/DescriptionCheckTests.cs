@@ -10,9 +10,6 @@ public class DescriptionCheckTests
     const string Format = """
         // a made-up house format
         {
-          "header": "[size=4][b]{title}[/b][/size]",
-          "sections": ["About", "Features", "Credits"],
-          "itemEnd": ".!?",
           "lines": ["Made with [b]Toast Tools[/b]."],
           "strayBrackets": true,
           "forbidden": ["`", "SecretProject"],
@@ -75,54 +72,6 @@ public class DescriptionCheckTests
     }
 
     [Fact]
-    public void A_missing_section_is_named() =>
-        Finds("[size=4][b]About[/b][/size]\n", "", "the section \"About\" is missing. Fix: add [size=4][b]About[/b][/size]");
-
-    [Fact]
-    public void A_section_out_of_order_names_its_line() =>
-        Finds("[size=4][b]About[/b][/size]\n", "[size=4][b]Credits[/b][/size]\n[size=4][b]About[/b][/size]\n",
-            "line 2: the section \"About\" is out of order. Fix: move it before \"Credits\"",
-            "line 4: the section \"Features\" is out of order. Fix: move it before \"Credits\"",
-            "line 18: the section \"Credits\" is there already, at line 1.");
-
-    [Fact]
-    public void A_header_in_another_form_is_a_problem() =>
-        Finds("[size=4][b]Credits[/b][/size]", "[b]Credits[/b]", "line 17: the section \"Credits\" isn't in the header form");
-
-    [Fact]
-    public void A_misspelled_header_is_a_missing_section() =>
-        Finds("[size=4][b]Credits[/b][/size]", "[size=4][b]Credit[/b][/size]",
-            "the section \"Credits\" is missing. Fix: add [size=4][b]Credits[/b][/size]");
-
-    [Fact]
-    public void An_item_without_its_end_is_a_problem() =>
-        Finds("[*]It hums (quietly).", "[*]It hums (quietly)", "line 7: the list item \"It hums (quietly)\" doesn't end with one of .!?");
-
-    [Theory]
-    [InlineData("[*]It hums (quietly)", ".!?)")]              // an end the format allows, though it closes a bracket
-    [InlineData("[*]It says \"hum\"", ".\\\"")]
-    [InlineData("[*]Type [code]hum[/code] in the console.", ".")]
-    [InlineData("[*]Type this. [code]hum[/code]", ".")]        // a block at the end shows as it is: the text before it counts
-    [InlineData("[*]Type this.\n[code]\nhum\n[/code]\n[code]x[/code]", ".")]
-    [InlineData("[*][code]hum[/code]", ".")]
-    public void An_item_with_a_right_end_passes(string item, string ends)
-    {
-        var code = RunCheck(out var output, $"[list]\n{item}\n[/list]", $"{{ \"itemEnd\": \"{ends}\" }}");
-        Assert.True(code == 0, output);
-    }
-
-    [Theory]
-    [InlineData("[*]Do this. [code]x[/code] then that", "Do this.  then that")]
-    [InlineData("[*]Type this: [code]hum[/code]", "Type this:")]
-    public void An_item_with_code_and_a_wrong_end_is_a_problem(string item, string shown)
-    {
-        var code = RunCheck(out var output, $"[list]\n{item}\n[/list]", "{ \"itemEnd\": \".\" }");
-        Assert.Equal(1, code);
-        Assert.Contains($"PROBLEM: line 2: the list item \"{shown.Replace("  ", " ")}\" doesn't end with one of .", output);
-        Assert.Contains("RESULT: PROBLEMS (1 PROBLEM(S))", output);
-    }
-
-    [Fact]
     public void A_nested_list_is_a_problem() =>
         Finds("[*]It hums (quietly).", "[*]It hums.\n[list]\n[*]Softly.\n[/list]", "line 8: a [list] inside a list");
 
@@ -133,6 +82,20 @@ public class DescriptionCheckTests
     [Fact]
     public void A_missing_fixed_line_is_a_problem() =>
         Finds("Made with [b]Toast Tools[/b].", "Made with Toast Tools.", "a fixed line is missing: Made with [b]Toast Tools[/b].");
+
+    /// <summary>The editor's source, as the site gives it, ends each line with a &lt;br /&gt;.</summary>
+    [Theory]
+    [InlineData("<br />\n")]
+    [InlineData("<br />")]
+    public void The_editors_source_passes_like_the_file_it_came_from(string lineEnd)
+    {
+        var code = RunCheck(out var output, Good.Replace("\r\n", "\n").Replace("\n", lineEnd) + lineEnd, live: Good);
+        Assert.True(code == 0, output);
+    }
+
+    [Fact]
+    public void A_closing_list_mark_without_a_list_is_a_problem() =>
+        Finds("Add these lines", "[/list]\nAdd these lines", "line 12: [/list] closes no list");
 
     [Fact]
     public void A_stray_bracket_is_a_problem() =>
@@ -179,9 +142,7 @@ public class DescriptionCheckTests
     [Theory]
     [InlineData("{ \"itemEnds\": \".\" }", "unknown key \"itemEnds\"")]
     [InlineData("{ \"strayBrackets\": \"yes\" }", "\"strayBrackets\" must be true or false")]
-    [InlineData("{ \"sections\": [\"About\"] }", "\"sections\" needs \"header\"")]
-    [InlineData("{ \"header\": \"==\", \"strayBrackets\": true }", "must hold {title} once")]
-    [InlineData("{ \"header\": \"[b]{title}[/b]\", \"strayBrackets\": true }", "\"header\" needs \"sections\"")]
+    [InlineData("{ \"itemEnd\": \".\" }", "unknown key \"itemEnd\". The keys are lines, strayBrackets, forbidden and allowed")]
     [InlineData("{ }", "it asks for no check")]
     [InlineData("{ \"lines\": [", "it isn't valid JSON")]
     public void A_wrong_format_file_is_refused(string format, string says)
@@ -213,30 +174,16 @@ public class DescriptionCheckTests
     [Fact]
     public void Control_characters_in_the_text_are_printed_as_codes()
     {
-        RunCheck(out var output, "[list]\n[*]A bell\a\u001b[2J\n[/list]", "{ \"itemEnd\": \".\" }");
+        RunCheck(out var output, "A bell\a\u001b[2J", live: "It hums.");
         Assert.DoesNotContain("\u001b", output, StringComparison.Ordinal);
         Assert.Contains("\\u001b", output);
-    }
-
-    [Theory]
-    [InlineData("[*]It glows. [img]https://x.example/a.png[/img]")]
-    [InlineData("[*]It glows.\n[youtube]abc123XYZ[/youtube]")]
-    [InlineData("[*][img]https://x.example/a.png[/img]")]
-    [InlineData("[*]It glows.\n[img]\nhttps://x.example/a.png\n[/img]")]   // the address on a line of its own
-    public void An_item_that_ends_in_an_image_or_video_is_judged_by_its_text(string item)
-    {
-        var code = RunCheck(out var output, $"[list]\n{item}\n[/list]", "{ \"itemEnd\": \".\" }");
-        Assert.True(code == 0, output);
-        code = RunCheck(out output, "[list]\n[*]It glows [img]https://x.example/a.[/img]\n[/list]", "{ \"itemEnd\": \".\" }");
-        Assert.Equal(1, code);
-        Assert.Contains("the list item \"It glows\" doesn't end with one of .", output);
     }
 
     [Fact]
     public void A_code_block_with_a_language_is_a_code_block()
     {
         var code = RunCheck(out var output, "[list]\n[*]Type this. [code=ini]\n[Kitchen]\nx=1\n[/code]\n[/list]",
-            "{ \"strayBrackets\": true, \"itemEnd\": \".\" }");
+            "{ \"strayBrackets\": true }");
         Assert.True(code == 0, output);
     }
 
@@ -247,24 +194,6 @@ public class DescriptionCheckTests
     public void Every_allowed_name_is_allowed_whatever_the_others_are(string allowed, string text)
     {
         var code = RunCheck(out var output, text, $"{{ \"strayBrackets\": true, \"forbidden\": [\"--\"], \"allowed\": [{allowed}] }}");
-        Assert.True(code == 0, output);
-    }
-
-    [Theory]
-    [InlineData("[b]Note:[/b] back up your save [b]first[/b]")]
-    [InlineData("[b]Back up your save first.[/b]")]
-    [InlineData("[b]It does these things:[/b]\n[list]\n[*]\n[b]Fast mode[/b]\nIt runs fast.\n[/list]")]
-    public void A_line_in_the_header_form_that_names_no_section_is_text(string text)
-    {
-        var code = RunCheck(out var output, "[b]About[/b]\n" + text,
-            "{ \"header\": \"[b]{title}[/b]\", \"sections\": [\"About\"], \"itemEnd\": \".\" }");
-        Assert.True(code == 0, output);
-    }
-
-    [Fact]
-    public void A_section_name_may_have_a_tag_in_it()
-    {
-        var code = RunCheck(out var output, "[b]About [i]it[/i][/b]", "{ \"header\": \"[b]{title}[/b]\", \"sections\": [\"About [i]it[/i]\"] }");
         Assert.True(code == 0, output);
     }
 
