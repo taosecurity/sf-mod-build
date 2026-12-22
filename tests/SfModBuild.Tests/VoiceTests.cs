@@ -1436,6 +1436,45 @@ public partial class VoiceTests
         Assert.Equal("wem of a new take", r.Packed["MyMod - Main.ba2"].Files[@"Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem"]);
     }
 
+    // the same when sf-mod-check can't list the lines: a new take may be waiting
+    [Theory]
+    [InlineData("exit code", "sf-mod-check voice-lines didn't write the list (exit code 2")]
+    [InlineData("not run", "couldn't be run: it was stopped")]
+    [InlineData("bad list", "its header lacks the column(s) FILENAME")]
+    [InlineData("a master's list", "sf-mod-check voice-lines didn't write the list (exit code 2")]
+    public void AVoiceRunThatCantListTheLinesStopsPack(string how, string says)
+    {
+        using var r = new Rig(how == "a master's list" ? ReplaceJson : Json);
+        r.Masters("HelperCrew.esm");
+        var masters = r.T.Dir("masters");
+        r.T.File(Path.Combine("masters", "HelperCrew.esm"), "made-up master");
+        r.T.File(Path.Combine("mod", "Voice", "Sound", "Voice", "HelperCrew.esm", "npcfmyvoice", "0001A2B3.wav"), "a take of hers");
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        Assert.Equal(0, Pack(r, out _));
+        r.Wav("npcfmyvoice", "0001A2B3", "a new take");
+        var good = r.Env.ExecResult!;
+        r.Env.ExecResult = (exe, args, dir) =>
+        {
+            if (Path.GetFileNameWithoutExtension(exe) != "sf-mod-check" || !args.StartsWith("voice-lines", StringComparison.Ordinal)) return good(exe, args, dir);
+            if (how == "a master's list" && args.Contains("MyMod.esm\"", StringComparison.Ordinal)) return good(exe, args, dir);
+            if (how == "not run") return new ProcessResult(-1, "", "it was stopped");
+            if (how != "bad list") return new ProcessResult(2, "RESULT: CANNOT CHECK (made up)");
+            r.Tsv = "VOICE TYPE\tRESPONSE TEXT\tSEX\n";
+            return good(exe, args, dir);
+        };
+        var tsv = r.Tsv;
+        Assert.Equal(ExitCodes.BadInput, r.Run(out var o, "--masters-dir", masters));
+        Assert.Contains("RESULT: CANNOT MAKE VOICE (", o);
+        Assert.Contains(says, o);
+        Assert.Single(o.Split('\n'), x => x.StartsWith("RESULT: CANNOT MAKE", StringComparison.Ordinal));
+        RefusedByTheMark(r);
+        r.Env.ExecResult = good;
+        r.Tsv = tsv;
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        Assert.Equal(0, Pack(r, out _));
+        Assert.Equal("wem of a new take", r.Packed["MyMod - Main.ba2"].Files[@"Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem"]);
+    }
+
     [Fact]
     public void AVoiceRunThatIsRefusedOrHasNothingToDoDoesntStopPack()
     {

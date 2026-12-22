@@ -268,7 +268,8 @@ internal static class Voice
             var mine = ReadMasters(plugin, out var why);
             if (mine == null)
             {
-                stdout.WriteLine($"RESULT: CANNOT MAKE VOICE (the masters of {plugin} can't be read: {why}. Fix: build the plugin again with sf-mod-build plugin).");
+                if (MarkUnfinished(voice, stdout))
+                    stdout.WriteLine($"RESULT: CANNOT MAKE VOICE (the masters of {plugin} can't be read: {why}. Fix: build the plugin again with sf-mod-build plugin).");
                 return ExitCodes.BadInput;
             }
             foreach (var m in voice.Replace)
@@ -823,9 +824,19 @@ internal static class Voice
     }
 
     /// <summary>Runs voice-lines on a plugin (mine, or a replaced master) into the tsv and reads it. Null (with the
-    /// RESULT line) when it failed.</summary>
+    /// RESULT line) when it failed. It then leaves the mark: no line was looked at, so there may be new takes that pack
+    /// would leave out.</summary>
     static List<Line>? ListLines(SfModProject project, IHostEnv env, TextWriter stdout, string checker, string plugin, string pluginName, string tsv, string data, List<string> masters)
     {
+        var lines = ReadLines(project, env, stdout, checker, plugin, pluginName, tsv, data, masters, out var problem);
+        if (lines == null && MarkUnfinished(project.Voice!, stdout)) stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({problem}");
+        return lines;
+    }
+
+    /// <summary>ListLines without the mark and the RESULT line: null with the rest of that line in problem.</summary>
+    static List<Line>? ReadLines(SfModProject project, IHostEnv env, TextWriter stdout, string checker, string plugin, string pluginName, string tsv, string data, List<string> masters, out string problem)
+    {
+        problem = "";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(tsv)!);
@@ -833,9 +844,7 @@ internal static class Voice
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // no line was looked at, so there may be new takes that pack would leave out
-            if (MarkUnfinished(project.Voice!, stdout))
-                stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({tsv} can't be replaced: {e.Message}. Fix: close any program using it and run again).");
+            problem = $"{tsv} can't be replaced: {e.Message}. Fix: close any program using it and run again).";
             return null;
         }
         var line = $"voice-lines {Common.Quote(plugin)} --out {Common.Quote(tsv)} --utf8 --data {Common.Quote(Path.TrimEndingDirectorySeparator(Path.GetFullPath(data)))}";
@@ -846,7 +855,7 @@ internal static class Voice
         Log.Write($"voice-lines exit code {r.ExitCode}{(r.Why != null ? $" ({r.Why})" : "")}; output:\n{r.Output.TrimEnd()}");
         if (r.Why != null)
         {
-            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({checker} couldn't be run: {r.Why}). Fix: run it by hand to see why, or give another one with --checker.");
+            problem = $"{checker} couldn't be run: {r.Why}). Fix: run it by hand to see why, or give another one with --checker.";
             return null;
         }
         foreach (var l in Common.LastLines(r.Output, int.MaxValue).Where(l => l.StartsWith("WARNING", StringComparison.Ordinal) || l.StartsWith("NOTE", StringComparison.Ordinal)))
@@ -854,20 +863,20 @@ internal static class Voice
         if (r.ExitCode != 0 || !File.Exists(tsv))
         {
             Common.ShowLastLines(stdout, r.Output, 15);
-            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE (sf-mod-check voice-lines didn't write the list (exit code {r.ExitCode}; see its message above). Fix: what it says; voice-lines needs sf-mod-check 0.21.0 or later).");
+            problem = $"sf-mod-check voice-lines didn't write the list (exit code {r.ExitCode}; see its message above). Fix: what it says; voice-lines needs sf-mod-check 0.21.0 or later).";
             return null;
         }
         string text;
         try { text = File.ReadAllText(tsv, new UTF8Encoding(false)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({tsv} can't be read: {e.Message}).");
+            problem = $"{tsv} can't be read: {e.Message}. Fix: close any program using it and run again).";
             return null;
         }
         var lines = ParseList(text, out var error, out var skipped);
         if (lines == null)
         {
-            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({tsv}: {error}. Fix: use sf-mod-check 0.21.0 or later).");
+            problem = $"{tsv}: {error}. Fix: use sf-mod-check 0.21.0 or later).";
             return null;
         }
         foreach (var s in skipped) stdout.WriteLine($"WARNING  {s}");
@@ -1065,7 +1074,8 @@ internal static class Voice
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({voiceDir} can't be read: {e.Message}. Fix: check that this account can read it).");
+                if (MarkUnfinished(project.Voice!, stdout))
+                    stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({voiceDir} can't be read: {e.Message}. Fix: check that this account can read it).");
                 return null;
             }
         }
@@ -1292,7 +1302,7 @@ internal static class Voice
 
     /// <summary>voice.out\voice-unfinished.txt: there from when a run has a line to make and has found Wwise, or before it first
     /// changes a file in voice.out\data, data-xbox or data-ps, until a run ends OK. So a failed or killed run leaves it, and pack
-    /// refuses the files. So does a run that couldn't read a WAV or replace its list of lines.</summary>
+    /// refuses the files. So does a run that couldn't list the lines, or read a WAV or another file it needs.</summary>
     public static string UnfinishedMark(SfModProject.VoiceSection voice) => Path.Combine(voice.Out, "voice-unfinished.txt");
 
     /// <summary>Writes the mark, unless it is there. False (with the RESULT line) when it can't be written.</summary>

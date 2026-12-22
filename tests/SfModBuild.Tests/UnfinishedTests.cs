@@ -540,7 +540,7 @@ public partial class PluginPackTests
     }
 }
 
-// The family table (the same one is in NOTES.md, 0.12.1): each step failed and each step killed, then voice, pack, zip and
+// The family table: each step failed and each step killed, then voice, pack, zip and
 // kit by themselves. "ok" means it ended OK with nothing the stopped step left.
 public partial class VoiceTests
 {
