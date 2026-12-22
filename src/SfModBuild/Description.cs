@@ -34,9 +34,9 @@ internal static class Description
         "usage: sf-mod-build description --check <description file> --format <format file> [--live <saved text>]\n" +
         "  checks a Nexus Mods description (BBCode) against your house format, and writes nothing\n" +
         "  --format    a JSON file with any of: header (a header line with {title} in it), sections (the header names,\n" +
-        "              in order), listIntro (true: a sentence before each list), itemEnd (the characters a list item\n" +
-        "              may end with), lines (lines that must be there), strayBrackets (true: no [ or ] but tags),\n" +
-        "              forbidden (text that may not appear), allowed (names that may, though they hold such a mark)\n" +
+        "              in order), itemEnd (the characters a list item may end with), lines (lines that must be\n" +
+        "              there), strayBrackets (true: no [ or ] but tags), forbidden (text that may not appear),\n" +
+        "              allowed (names that may, though they hold such a mark)\n" +
         "  a [list] inside a list is always a PROBLEM (Nexus shows the items after it twice)\n" +
         "  --live      the live page's text as you saved it; lists the sentences in only one of the two, ignoring line\n" +
         "              breaks and BBCode tags\n" +

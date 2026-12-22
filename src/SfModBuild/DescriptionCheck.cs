@@ -2,10 +2,10 @@
 // Mods description (BBCode) against a house format the user writes in a JSON file, and compares its sentences with a
 // copy of the live page's text that the user saved. Offline and read only: it writes no file.
 // The format file's keys, all optional (but at least one): "header" (a header line with {title} where the name goes)
-// and "sections" (the header names, in order), which go together, "listIntro" (true: a sentence before each list), "itemEnd"
-// (the characters a list item may end with), "lines" (lines that must be there), "strayBrackets" (true: no [ or ]
-// but BBCode tags), "forbidden" (text that may not appear), "allowed" (names that may, though they hold a bracket or
-// a forbidden mark). A [list] inside a list is always a PROBLEM: Nexus shows the outer list's later items twice.
+// and "sections" (the header names, in order), which go together, "itemEnd" (the characters a list item may end
+// with), "lines" (lines that must be there), "strayBrackets" (true: no [ or ] but BBCode tags), "forbidden" (text that
+// may not appear), "allowed" (names that may, though they hold a bracket or a forbidden mark). A [list] inside a list
+// is always a PROBLEM: Nexus shows the outer list's later items twice.
 // Exit 0 nothing found, 1 a PROBLEM or a sentence in only one text, 2 bad input.
 using System.Net;
 using System.Text;
@@ -16,7 +16,7 @@ namespace SfModBuild;
 
 internal static class DescriptionCheck
 {
-    internal sealed record Format(string? Header, IReadOnlyList<string> Sections, bool ListIntro, string? ItemEnd,
+    internal sealed record Format(string? Header, IReadOnlyList<string> Sections, string? ItemEnd,
         IReadOnlyList<string> Lines, bool StrayBrackets, IReadOnlyList<string> Forbidden, IReadOnlyList<string> Allowed);
 
     internal sealed record Finding(int Line, string Text);
@@ -31,15 +31,10 @@ internal static class DescriptionCheck
     static readonly Regex ListTag = new(@"\[list(?:=[^\[\]\n]*)?\]|\[/list\]|\[\*\]|\[/\*\]", RegexOptions.IgnoreCase);
     static readonly Regex EmptyCode = new(@"\[code(?:=[^\[\]\n]*)?\]\n*\[/code\]", RegexOptions.IgnoreCase);
 
-    // a picture or video: what its tags hold is an address or ID, not text on the page
-    static readonly Regex Media = new(@"\[(img|youtube)(?:=[^\[\]\n]*)?\].*?\[/\1\]", RegexOptions.IgnoreCase);
+    // a picture or video: what its tags hold, on one line or more, is an address or ID, not text on the page
+    static readonly Regex Media = new(@"\[(img|youtube)(?:=[^\[\]\n]*)?\][^\[\]]*\[/\1\]", RegexOptions.IgnoreCase);
     // the tags that stay within a line; the page starts a new line at every other one
     static readonly Regex InlineTag = new(@"^\[/?(?:b|i|u|s|url|color|size|font|img)\b", RegexOptions.IgnoreCase);
-
-    // tags, pictures and videos at the end of a text, which may be on lines of their own: they say nothing themselves
-    static readonly Regex EndTags = new(
-        @"(?:\s*(?:\[/?(?:b|i|u|s|url|color|size|font|center|left|right|spoiler)(?:=[^\[\]\n]*)?\]|\[(img|youtube)(?:=[^\[\]\n]*)?\][^\[\]]*\[/\1\]))+\z",
-        RegexOptions.IgnoreCase);
 
     static string Visible(string s) => Tag.Replace(Media.Replace(s, ""), "").Trim();
 
@@ -114,7 +109,6 @@ internal static class DescriptionCheck
         error = null;
         string? header = null, itemEnd = null;
         List<string> sections = new(), lines = new(), forbidden = new(), allowed = new();
-        var listIntro = false;
         var stray = false;
         try
         {
@@ -135,14 +129,14 @@ internal static class DescriptionCheck
                     if (v.ValueKind != JsonValueKind.String || v.GetString()!.Trim().Length == 0) { error = $"\"{p.Name}\" must be a text, not empty"; return null; }
                     if (p.Name == "header") header = v.GetString()!.Trim(); else itemEnd = v.GetString()!;
                 }
-                else if (p.Name is "listIntro" or "strayBrackets")
+                else if (p.Name == "strayBrackets")
                 {
                     if (v.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) { error = $"\"{p.Name}\" must be true or false"; return null; }
-                    if (p.Name == "listIntro") listIntro = v.GetBoolean(); else stray = v.GetBoolean();
+                    stray = v.GetBoolean();
                 }
                 else
                 {
-                    error = $"unknown key \"{p.Name}\". The keys are header, sections, listIntro, itemEnd, lines, strayBrackets, forbidden and allowed";
+                    error = $"unknown key \"{p.Name}\". The keys are header, sections, itemEnd, lines, strayBrackets, forbidden and allowed";
                     return null;
                 }
             }
@@ -152,9 +146,9 @@ internal static class DescriptionCheck
         if (sections.Count > 0 && header == null) { error = "\"sections\" needs \"header\", the form of a header line"; return null; }
         if (header != null && sections.Count == 0) { error = "\"header\" needs \"sections\", the names of the headers in order"; return null; }
         if (sections.Distinct(StringComparer.Ordinal).Count() != sections.Count) { error = "\"sections\" names a section twice"; return null; }
-        if (sections.Count == 0 && !listIntro && itemEnd == null && lines.Count == 0 && !stray && forbidden.Count == 0)
-        { error = "it asks for no check. Fix: set sections, listIntro, itemEnd, lines, strayBrackets or forbidden"; return null; }
-        return new Format(header, sections, listIntro, itemEnd, lines, stray, forbidden, allowed);
+        if (sections.Count == 0 && itemEnd == null && lines.Count == 0 && !stray && forbidden.Count == 0)
+        { error = "it asks for no check. Fix: set sections, itemEnd, lines, strayBrackets or forbidden"; return null; }
+        return new Format(header, sections, itemEnd, lines, stray, forbidden, allowed);
     }
 
     internal static List<Finding> Check(string text, Format f)
@@ -167,7 +161,6 @@ internal static class DescriptionCheck
         int LineOf(int at) => 1 + masked.AsSpan(0, at).Count('\n');
 
         // headers and section order
-        var headers = new HashSet<int>();
         if (f.Sections.Count > 0)
         {
             var parts = f.Header!.Split("{title}");
@@ -196,7 +189,6 @@ internal static class DescriptionCheck
                     if (depth > 0 || line.Contains("[*]", StringComparison.Ordinal)) continue;
                     found.Add(new(i + 1, $"the section \"{name}\" isn't in the header form. Fix: write it as {f.Header.Replace("{title}", name)}"));
                 }
-                headers.Add(i + 1);
                 if (seen.TryGetValue(name, out var first))
                     found.Add(new(i + 1, $"the section \"{name}\" is there already, at line {first}. Fix: keep one"));
                 else
@@ -211,7 +203,7 @@ internal static class DescriptionCheck
                 found.Add(new(0, $"the section \"{s}\" is missing. Fix: add {f.Header.Replace("{title}", s)}"));
         }
 
-        // lists: nesting, the sentence before each, and how each item ends
+        // lists: nesting, and how each item ends
         var open = new Stack<int>();
         var itemAt = -1;
         void EndItem(int until)
@@ -239,23 +231,11 @@ internal static class DescriptionCheck
             {
                 if (open.Count > 0)
                     found.Add(new(LineOf(t.Index), "a [list] inside a list: Nexus shows the outer list's later items twice. Fix: close the outer list first and put these items in their own list after it"));
-                else if (f.ListIntro) Intro(t.Index);
                 open.Push(LineOf(t.Index));
             }
         }
         EndItem(masked.Length);
         foreach (var at in open) found.Add(new(at, "this [list] is never closed. Fix: add [/list]"));
-
-        void Intro(int at)
-        {
-            var before = EndTags.Replace(masked[..at].TrimEnd(), "").TrimEnd();
-            // a list right after another one goes on with it (sub-items get a list of their own, not a nested one)
-            if (before.EndsWith("[/list]", StringComparison.OrdinalIgnoreCase)) return;
-            var line = before[(before.LastIndexOf('\n') + 1)..];
-            var said = Visible(line).TrimEnd('"', '\'', '”', '’', ')', ' ');
-            if (said.Length > 0 && ".!?:".Contains(said[^1]) && !headers.Contains(LineOf(before.Length))) return;
-            found.Add(new(LineOf(at), "there is no sentence before this list. Fix: add one that introduces it"));
-        }
 
         foreach (var need in f.Lines.Where(need => !raw.Any(l => l.Trim() == need)))
             found.Add(new(0, $"a fixed line is missing: {need} Fix: add it, word for word, on a line of its own"));
@@ -288,7 +268,8 @@ internal static class DescriptionCheck
     /// ends at a . ! ? or … before a space; a header or other text without one goes on into the next.</summary>
     internal static List<Sentence> Sentences(string text)
     {
-        var plain = Media.Replace(text, m => InlineTag.IsMatch(m.Value) ? "" : " ");
+        // a picture's own line breaks stay, for the line numbers
+        var plain = Media.Replace(text, m => (InlineTag.IsMatch(m.Value) ? "" : " ") + new string('\n', m.Value.Count(c => c == '\n')));
         plain = Tag.Replace(plain, m => InlineTag.IsMatch(m.Value) ? "" : " ");
         plain = WebUtility.HtmlDecode(Break.Replace(plain, " "));
         var found = new List<Sentence>();

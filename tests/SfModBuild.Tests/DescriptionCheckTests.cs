@@ -12,7 +12,6 @@ public class DescriptionCheckTests
         {
           "header": "[size=4][b]{title}[/b][/size]",
           "sections": ["About", "Features", "Credits"],
-          "listIntro": true,
           "itemEnd": ".!?",
           "lines": ["Made with [b]Toast Tools[/b]."],
           "strayBrackets": true,
@@ -96,10 +95,6 @@ public class DescriptionCheckTests
             "the section \"Credits\" is missing. Fix: add [size=4][b]Credits[/b][/size]");
 
     [Fact]
-    public void A_list_with_no_sentence_before_it_is_a_problem() =>
-        Finds("The toaster does these things.\n", "", "line 4: there is no sentence before this list");
-
-    [Fact]
     public void An_item_without_its_end_is_a_problem() =>
         Finds("[*]It hums (quietly).", "[*]It hums (quietly)", "line 7: the list item \"It hums (quietly)\" doesn't end with one of .!?");
 
@@ -167,6 +162,13 @@ public class DescriptionCheckTests
     }
 
     [Fact]
+    public void An_image_on_several_lines_does_not_move_the_line_numbers()
+    {
+        RunCheck(out var output, "It talks.\n[img]\nhttps://x.example/a.png\n[/img]\nIt hums.", live: "It talks.");
+        Assert.Contains("only in the file, line 5: It hums.", output);
+    }
+
+    [Fact]
     public void The_same_words_with_other_line_breaks_are_the_same()
     {
         var code = RunCheck(out var output, Good, live: Good.Replace("\n", " \n\n "));
@@ -175,11 +177,11 @@ public class DescriptionCheckTests
     }
 
     [Theory]
-    [InlineData("{ \"listIntros\": true }", "unknown key \"listIntros\"")]
-    [InlineData("{ \"listIntro\": \"yes\" }", "\"listIntro\" must be true or false")]
+    [InlineData("{ \"itemEnds\": \".\" }", "unknown key \"itemEnds\"")]
+    [InlineData("{ \"strayBrackets\": \"yes\" }", "\"strayBrackets\" must be true or false")]
     [InlineData("{ \"sections\": [\"About\"] }", "\"sections\" needs \"header\"")]
     [InlineData("{ \"header\": \"==\", \"strayBrackets\": true }", "must hold {title} once")]
-    [InlineData("{ \"header\": \"[b]{title}[/b]\", \"listIntro\": true }", "\"header\" needs \"sections\"")]
+    [InlineData("{ \"header\": \"[b]{title}[/b]\", \"strayBrackets\": true }", "\"header\" needs \"sections\"")]
     [InlineData("{ }", "it asks for no check")]
     [InlineData("{ \"lines\": [", "it isn't valid JSON")]
     public void A_wrong_format_file_is_refused(string format, string says)
@@ -220,6 +222,7 @@ public class DescriptionCheckTests
     [InlineData("[*]It glows. [img]https://x.example/a.png[/img]")]
     [InlineData("[*]It glows.\n[youtube]abc123XYZ[/youtube]")]
     [InlineData("[*][img]https://x.example/a.png[/img]")]
+    [InlineData("[*]It glows.\n[img]\nhttps://x.example/a.png\n[/img]")]   // the address on a line of its own
     public void An_item_that_ends_in_an_image_or_video_is_judged_by_its_text(string item)
     {
         var code = RunCheck(out var output, $"[list]\n{item}\n[/list]", "{ \"itemEnd\": \".\" }");
@@ -227,45 +230,6 @@ public class DescriptionCheckTests
         code = RunCheck(out output, "[list]\n[*]It glows [img]https://x.example/a.[/img]\n[/list]", "{ \"itemEnd\": \".\" }");
         Assert.Equal(1, code);
         Assert.Contains("the list item \"It glows\" doesn't end with one of .", output);
-    }
-
-    [Theory]
-    [InlineData("It does this: [img]https://x.example/a.png[/img]\n[list]", true)]
-    [InlineData("It does this:\n[img]https://x.example/a.png[/img]\n[list]", true)]
-    [InlineData("It does this:\n\n[center][url=https://x.example][img=200x100]https://x.example/a.png[/img][/url]\n[youtube]abc123XYZ[/youtube][/center]\n[list]", true)]
-    [InlineData("It does this:\n[spoiler]\n[list]", true)]
-    [InlineData("[img]https://x.example/a.png[/img]\n[list]", false)]
-    [InlineData("Features\n[img]https://x.example/a.png[/img]\n[list]", false)]
-    public void An_image_video_or_spoiler_between_the_sentence_and_the_list_is_passed_over(string before, bool ok)
-    {
-        var code = RunCheck(out var output, $"{before}\n[*]Glow\n[/list]", "{ \"listIntro\": true }");
-        Assert.True(code == (ok ? 0 : 1), output);
-        Assert.Contains(ok ? "RESULT: OK" : "RESULT: PROBLEMS (1 PROBLEM(S))", output);
-    }
-
-    /// <summary>A tag on a line of its own, as editors write them, isn't the text before the list.</summary>
-    [Theory]
-    [InlineData("[size=3]It does this:\n[/size]\n[list]", true)]
-    [InlineData("[center][b]It does this:\n[/b]\n\n[/center]\n[list]", true)]
-    [InlineData("It does this:\n[size=3]\n[list]", true)]
-    [InlineData("It does this:\n[size=3][list]", true)]
-    [InlineData("[size=3][list]\n[*]Hum\n[/list]\n[/size]\n[list]", false)]   // one PROBLEM, for the first list only
-    [InlineData("[size=3]Features\n[/size]\n[list]", false)]
-    [InlineData("[size=3]\n[/size]\n[list]", false)]
-    public void A_tag_on_its_own_line_before_a_list_is_passed_over(string before, bool ok)
-    {
-        var code = RunCheck(out var output, $"{before}\n[*]Glow\n[/list]", "{ \"listIntro\": true }");
-        Assert.True(code == (ok ? 0 : 1), output);
-        Assert.Contains(ok ? "RESULT: OK" : "RESULT: PROBLEMS (1 PROBLEM(S))", output);
-    }
-
-    [Fact]
-    public void A_header_with_its_closing_tag_on_the_next_line_is_still_no_sentence()
-    {
-        var code = RunCheck(out var output, "[b]Why?[/b]\n[size=3]\n[list]\n[*]Glow\n[/list]",
-            "{ \"header\": \"[b]{title}[/b]\", \"sections\": [\"Why?\"], \"listIntro\": true }");
-        Assert.Equal(1, code);
-        Assert.Contains("line 3: there is no sentence before this list", output);
     }
 
     [Fact]
@@ -293,7 +257,7 @@ public class DescriptionCheckTests
     public void A_line_in_the_header_form_that_names_no_section_is_text(string text)
     {
         var code = RunCheck(out var output, "[b]About[/b]\n" + text,
-            "{ \"header\": \"[b]{title}[/b]\", \"sections\": [\"About\"], \"listIntro\": true, \"itemEnd\": \".\" }");
+            "{ \"header\": \"[b]{title}[/b]\", \"sections\": [\"About\"], \"itemEnd\": \".\" }");
         Assert.True(code == 0, output);
     }
 
@@ -309,6 +273,7 @@ public class DescriptionCheckTests
     [InlineData("[center]It talks.[/center]It hums.[line]It waits.", "It talks.\nIt hums.\nIt waits.")]
     [InlineData("[heading]About[/heading]It talks.", "About\nIt talks.")]
     [InlineData("[youtube]abc123XYZ[/youtube]\nThe toaster talks.", "The toaster talks.")]
+    [InlineData("It talks.\n[img]\nhttps://x.example/a.png\n[/img]\nIt hums.", "It talks.\nIt hums.")]
     [InlineData("It [b]ta[/b]lks to [url=https://x.example]you[/url].", "It talks to you.")]
     public void Live_text_is_compared_as_the_page_shows_it(string text, string live)
     {

@@ -414,6 +414,21 @@ public class BumpTests
         Assert.Equal(after + "\n", Read(t.Path, "README.md"));
     }
 
+    /// <summary>A shell script stays one that can be run: Windows has no such mark, so the Linux run covers it.</summary>
+    [Fact]
+    public void AChangedFileKeepsItsUnixPermissions()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var t = new TempDir();
+        t.File("sfmod.json", Project("\"places\": { \"release.sh\": [\"VERSION={version}\"] }", "1.2"));
+        var script = t.File("release.sh", "VERSION=1.2\n");
+        const UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute;
+        File.SetUnixFileMode(script, mode);
+        Assert.True(Bump(out var o, t.Path, "1.3", "--write") == 0, o);
+        Assert.Equal("VERSION=1.3\n", Read(t.Path, "release.sh"));
+        Assert.Equal(mode, File.GetUnixFileMode(script));
+    }
+
     /// <summary>A place behind a link is outside the mod's folder: a PROBLEM names the link, and nothing is written.</summary>
     [Fact]
     public void APlaceBehindALinkIsAProblem()

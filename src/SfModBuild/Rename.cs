@@ -206,6 +206,8 @@ internal static class Rename
         try
         {
             using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write)) fs.Write(bytes);
+            // the new file takes the old one's permissions, so a shell script can still be run
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, File.GetUnixFileMode(path));
             File.Move(temp, path, overwrite: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

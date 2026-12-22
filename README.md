@@ -980,7 +980,6 @@ The format file is JSON (comments allowed) with any of these keys, and at least 
 |---|---|
 | `header` | The form of a header line, with `{title}` where the name goes. Needs `sections`. |
 | `sections` | The header names, all of them there once, in this order. Needs `header`. A line in the header form with any other name is read as text. |
-| `listIntro` | `true`: a sentence before each list. An image or a video may stand between them. |
 | `itemEnd` | The characters a list item may end with. A closing quote or `)` after one is fine. When an item ends with a `[code]` block, an image or a video, the text before it counts. |
 | `lines` | Lines that must be there, word for word. |
 | `strayBrackets` | `true`: no `[` or `]` but BBCode tags. |
@@ -988,8 +987,7 @@ The format file is JSON (comments allowed) with any of these keys, and at least 
 | `allowed` | Names that may appear although they hold a bracket or a forbidden mark, such as a log tag. |
 
 A `[list]` inside a list is always a PROBLEM, because Nexus shows the outer list's later items twice. So are a
-`[list]` that is never closed and a `[/list]` that closes nothing. A list right after another one needs no sentence
-of its own.
+`[list]` that is never closed and a `[/list]` that closes nothing.
 
 `--live` takes a text file with the page's text (or the editor's source) that you saved; it doesn't fetch the page and
 doesn't read a saved `.htm` page. It drops BBCode tags, images, videos, `<br />` and HTML entities from both texts,
@@ -1002,7 +1000,6 @@ A real run on a made-up description, with this format file (folder name shortene
 {
   "header": "[size=4][b]{title}[/b][/size]",
   "sections": ["About", "Features", "Credits"],
-  "listIntro": true,
   "itemEnd": ".!?",
   "lines": ["Made with [b]Toast Tools[/b]."],
   "strayBrackets": true,
@@ -1014,13 +1011,12 @@ A real run on a made-up description, with this format file (folder name shortene
 ```
 > sf-mod-build description --check page.bbcode.txt --format format.json --live live.txt
 checked: C:\Mods\MyMod\page.bbcode.txt
-PROBLEM: line 4: there is no sentence before this list. Fix: add one that introduces it
 PROBLEM: line 6: the list item "It hums quietly" doesn't end with one of .!?. Fix: end it with one
 compared with: C:\Mods\MyMod\live.txt
 only in the file, line 6: It hums quietly Credits Made with Toast Tools.
 only in the live text, line 5: It hums loudly.
 only in the live text, line 6: Credits Made with Toast Tools.
-RESULT: PROBLEMS (2 PROBLEM(S); 1 sentence(s) only in the file, 2 only in the live text)
+RESULT: PROBLEMS (1 PROBLEM(S); 1 sentence(s) only in the file, 2 only in the live text)
 ```
 
 Exit 0 nothing found, 1 a PROBLEM or a sentence in only one text, 2 bad input.

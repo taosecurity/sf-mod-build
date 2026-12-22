@@ -179,8 +179,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 - Check a Nexus description: `sf-mod-build description --check page.bbcode.txt --format format.json [--live live.txt]`.
   The person writes the format file (README, "Check a Nexus description", lists its keys); `live.txt` is the page's text
   as they saved it. It writes nothing. Never change the text on Nexus yourself. Example: on a made-up description it
-  prints `PROBLEM: line 4: there is no sentence before this list. ...` and ends `RESULT: PROBLEMS (2 PROBLEM(S); 1
-  sentence(s) only in the file, 2 only in the live text)` (exit 1).
+  prints `PROBLEM: line 6: the list item "It hums quietly" doesn't end with one of .!?. ...` and ends `RESULT: PROBLEMS
+  (1 PROBLEM(S); 1 sentence(s) only in the file, 2 only in the live text)` (exit 1).
 - Rename a mod's record-name prefix: `sf-mod-build rename [folder] --from DEMO_ --to BejDEMO_ [--namespace DEMO=BejDEMO]
   [--exceptions file] [--keep Name]... [--write]`. Without `--write` it only lists what would change: show the person
   the list, and add `--write` only when they agree. It keeps every name the project folder's `bej-exceptions.txt` lists (or `--exceptions`; in any letter case; a subfolder with its own list is left alone with a WARNING: rename that sub-project on its own) and every plugin's
