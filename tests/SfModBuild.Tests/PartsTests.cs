@@ -709,9 +709,33 @@ public class PartsTests
             Assert.Contains("holds \"notes.txt\", which sf-mod-build didn't make", output);
             Assert.Equal("the user's", File.ReadAllText(mine));
             File.Delete(mine);
-            t.File(Path.Combine("mod", "creations-out", "MyMod", "notes.txt"), "an old copy");
             Assert.True(RunApp(env, out output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
-            Assert.Equal("the builder's", File.ReadAllText(Mod(t, "creations-out", "MyMod", "notes.txt")));
+            t.File(Path.Combine("mod", "dist", "more.txt"), "the builder's");
+            t.File(Path.Combine("mod", "creations-out", "MyMod", "more.txt"), "an old copy");
+            Assert.True(RunApp(env, out output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.Equal("the builder's", File.ReadAllText(Mod(t, "creations-out", "MyMod", "more.txt")));
+        }
+    }
+
+    /// <summary>Only creations-out's made list makes a folder a plugin's set: one of the user's with a plugin's name
+    /// (a copy of the last upload) stops pack, though its files have the mod's own names.</summary>
+    [Theory]
+    [InlineData("MyMod", "MyMod.esm")]
+    [InlineData("MyMod-Extra", "MyMod-Extra - Main_xbox.ba2")]
+    public void AFolderOfTheUsersWithAPluginsNameStopsPack(string folder, string name)
+    {
+        // the mod was packed as one set before its part got scripts
+        var (t, sfmod, game, env) = SetupOwn(Json("{ \"plugin\": \"MyMod-Extra.esm\" }, " + Patch, XboxOn));
+        using (t)
+        {
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            var before = CreationsFiles(t);
+            var mine = t.File(Path.Combine("mod", "creations-out", folder, name), "the last upload");
+            File.WriteAllText(sfmod, Json(OwnExtra + ", " + Patch, XboxOn));
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out output, "pack", sfmod, "--game", game));
+            Assert.Contains($"holds \"{folder}\" (a folder), which sf-mod-build didn't make", output);
+            Assert.Equal("the last upload", File.ReadAllText(mine));
+            Assert.Equal(before.Length + 1, CreationsFiles(t).Length);   // nothing was deleted
         }
     }
 

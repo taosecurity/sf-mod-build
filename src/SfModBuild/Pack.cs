@@ -165,12 +165,11 @@ internal static class Pack
         }
     }
 
-    /// <summary>The folders in creations-out that hold one plugin's own set: the ones this build makes, and the ones the
-    /// made list names (an earlier build's). A link is never one, so it is named as the user's.</summary>
+    /// <summary>The folders in creations-out that hold one plugin's own set: only the ones its made list names. Any other
+    /// folder is the user's, one with a plugin's name too, and so is a link.</summary>
     static List<DirectoryInfo> SetFolders(SfModProject project)
     {
         var names = Common.ReadMadeList(project.CreationsOut);
-        if (project.CreationsSplit) names.UnionWith(project.CreationsSets);
         return new DirectoryInfo(Path.TrimEndingDirectorySeparator(project.CreationsOut)).GetDirectories()
             .Where(s => s.LinkTarget == null && names.Contains(s.Name)).OrderBy(s => s.Name, StringComparer.Ordinal).ToList();
     }
