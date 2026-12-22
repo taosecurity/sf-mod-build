@@ -292,7 +292,8 @@ about to copy there from dist. Anything else, such as a Creations description dr
     RESULT: CANNOT PACK (the creations-out folder C:\Mods\MyMod\creations-out holds "CreationDescription-draft.txt", "my drafts" (a folder), which sf-mod-build didn't make, and pack deletes only the mod's own plugins and archives (the names sfmod.json gives) and what earlier builds made there, so nothing was deleted. Fix: move them out of creations-out and run again (sf-mod-build 0.4.0 and earlier left no list of what they made there, so their other files are named here once), or set "creationsOut" in C:\Mods\MyMod\sfmod.json to a folder of its own).
 
 Zips stay: when `zip.folder` is creations-out, `pack` leaves the zips there alone, and when `zip.folder` is inside
-it, `pack` leaves that folder alone. Any other zip in creations-out stops `pack` like any other file of yours. A
+it, `pack` leaves that folder alone (don't put it in a folder named like one of the mod's plugins: see
+[Known limits](#known-limits)). Any other zip in creations-out stops `pack` like any other file of yours. A
 creations-out folder that is a link or junction is refused too. When you upload, take the plugin and the
 archives; the `.sf-mod-build-made` list stays behind.
 
@@ -1187,6 +1188,7 @@ RESULT: OK, dry run: would make 1 edit in 1 file; 4 places left by hand. Run aga
 
 ## Known limits
 
+- `zip.folder` shouldn't be, or be inside, a folder in creations-out named like one of the mod's plugins (`creations-out\MyMod`). When a part has scripts or loose files, that plugin's Creations set goes there, and `pack` replaces files of the set's names in it without stopping, a file of your own included.
 - `retarget` lists a package's version only in the project file that has it, not in docs or comments, and it doesn't
   look at action versions in workflows.
 - `retarget` searches only these kinds of text file: `.csproj`, `.fsproj`, `.vbproj`, `.props`, `.targets`, `.pubxml`,

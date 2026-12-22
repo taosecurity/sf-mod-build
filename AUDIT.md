@@ -1,5 +1,26 @@
 # sf-mod-build: audits
 
+## Release review of 0.11.0 (2026-12-22)
+
+- Two reviews ran on the changes from v0.10.0 to the release: a code review at high effort and a security review, both on Opus. They ran after a bug hunt that found and fixed one small problem first: `bump` listed a wrong number (0) beside its PROBLEM when `bump.number` can't hold the new version.
+- The code review took 12 rounds (6, 8, 1, 2, 2, 1, 3, 1, 1, 1, 1 and 0 blocking). The findings were in the three new features: `bump`, a part's own files and archives, and `description --check`.
+  - Rounds 1 to 4 found places where `bump` read a version wrongly (a place such as `{version}.0`, or 1.2 found in the front of 1.2.5) or said nothing was left while a web page or a `VERSION` file held the old version. Round 7 found that `bump --write` took the execute mark off a shell script on Linux; `rename` and `retarget` have that fix too.
+  - Rounds 1 and 2 also found that a part's `"compression": "none"` was ignored in one case, that the Creations check command of a part didn't name its master's folder, and that `pack` could delete a user's own console archive that had a part's name.
+  - Rounds 4 to 8 each found a good page that `description --check` called wrong. Four of its keys (`listIntro`, `header`, `sections` and `itemEnd`) were taken out instead of being patched again, so 0.11.0 checks fixed lines, stray brackets, forbidden text and nested lists, and compares with the live text. Round 9 found that a file that isn't UTF-8 passed with a forbidden mark in it; such a file is now refused.
+  - Rounds 10 and 11 found that `pack`, with a Creations set for each plugin, deleted a user's own file at the top of creations-out, or in a folder there with a plugin's name. Both now stop `pack`, and nothing is deleted.
+  - Round 12 (v0.10.0..132fcde) found nothing blocking.
+- The findings that rounds 11 and 12 judged not blocking are left in 0.11.0:
+  - `description --check` misses a forbidden text that holds an allowed name (`"allowed": ["[TOAST]"]` with `"forbidden": ["[TOAST] internal"]`), because allowed names are taken out first.
+  - `rename`, `retarget` and `bump` might fail with `--write` on a drive that refuses a change of permissions. It wasn't reproduced: WSL's default mount of a Windows drive works, and a network share wasn't tested.
+  - `pack` replaces a user's own files in creations-out in a folder named like a plugin when `zip.folder` is that folder or inside it. It is a Known limits line in the README.
+- The security review took one round (v0.10.0..132fcde) and found nothing at high confidence. It checked these and found each safe:
+  - `bump` writes only to files inside the mod's folder that `sfmod.json` names, refuses a link on the way, and takes only digits and dots as a version.
+  - The names of parts can't hold a path, and the names in a part's `files` go through the same checks as `zip.files`, so no zip entry can point outside the folder it is unpacked in.
+  - What `pack` deletes in creations-out is only plain files, in folders that aren't links and that its own list names.
+  - `description --check` only reads the files given on the command line, and writes nothing.
+  - Archive2, the only program the new code starts, gets quoted arguments with no shell.
+  - Its two notes were judged missing safeguards rather than holes, since a project's `sfmod.json` can already run programs at build time. A plugin's folder in creations-out that is a junction isn't refused when `zip.folder` points at it. A plugin named `...esm` puts its Creations set one folder up, which is still inside the mod.
+
 ## Release review of 0.10.0 (2026-12-22)
 
 - Two reviews ran on the changes from v0.9.0 to the release: a code review at high effort and a security review, both on Opus. They ran after a bug hunt that found and fixed two small problems in the new `retarget` command first: a program whose target is set in `Directory.Build.props` got no "no RollForward" line, and the steps it printed didn't say to put the SDK version in.
