@@ -1402,6 +1402,40 @@ public partial class VoiceTests
         Assert.Equal("wem of a new take", r.Packed["MyMod - Main.ba2"].Files[@"Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem"]);
     }
 
+    // another program (an audio editor, a spreadsheet) has a file open that voice needs before it knows which lines to make:
+    // it left no mark, and pack and zip took the old take
+    [Theory]
+    [InlineData("wav")]
+    [InlineData("list")]
+    public void AVoiceRunThatCantReadAWavOrReplaceItsListStopsPack(string held)
+    {
+        // a list that is only open can be deleted on Linux, so voice doesn't stop there
+        if (held == "list" && !OperatingSystem.IsWindows()) return;
+        using var r = new Rig();
+        Assert.Equal(0, r.Run(out _));
+        Assert.Equal(0, Pack(r, out _));
+        r.Wav("npcfmyvoice", "0001A2B3", "a new take");
+        var file = held == "wav" ? r.Mod("Voice", "npcfmyvoice", "0001A2B3.wav") : r.Mod(".build", "voice", "lines.tsv");
+        FileStream? open = null;
+        if (OperatingSystem.IsWindows()) open = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None);
+        else File.SetUnixFileMode(file, UnixFileMode.None);
+        try
+        {
+            Assert.Equal(ExitCodes.BadInput, r.Run(out var o));
+            Assert.Contains($"RESULT: CANNOT MAKE VOICE ({file} can't be {(held == "wav" ? "read" : "replaced")}", o);
+            Assert.Single(o.Split('\n'), x => x.StartsWith("RESULT:", StringComparison.Ordinal));
+        }
+        finally
+        {
+            open?.Dispose();
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        RefusedByTheMark(r);
+        Assert.Equal(0, r.Run(out _));
+        Assert.Equal(0, Pack(r, out _));
+        Assert.Equal("wem of a new take", r.Packed["MyMod - Main.ba2"].Files[@"Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem"]);
+    }
+
     [Fact]
     public void AVoiceRunThatIsRefusedOrHasNothingToDoDoesntStopPack()
     {

@@ -404,7 +404,9 @@ internal static class Voice
                 try { hash = Hash(w.Wav, w.Line.Text, face, voice.Conversion); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({w.Wav} can't be read: {e.Message}. Fix: close any program using it and run again).");
+                    // it may be a new take, so pack must not go on with the old one
+                    if (MarkUnfinished(voice, stdout))
+                        stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({w.Wav} can't be read: {e.Message}. Fix: close any program using it and run again).");
                     return ExitCodes.BadInput;
                 }
                 var key = g.Owner == project.Plugin ? w.Line.Key : g.Owner.ToLowerInvariant() + "\\" + w.Line.Key;
@@ -831,7 +833,9 @@ internal static class Voice
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({tsv} can't be replaced: {e.Message}. Fix: close any program using it and run again).");
+            // no line was looked at, so there may be new takes that pack would leave out
+            if (MarkUnfinished(project.Voice!, stdout))
+                stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({tsv} can't be replaced: {e.Message}. Fix: close any program using it and run again).");
             return null;
         }
         var line = $"voice-lines {Common.Quote(plugin)} --out {Common.Quote(tsv)} --utf8 --data {Common.Quote(Path.TrimEndingDirectorySeparator(Path.GetFullPath(data)))}";
@@ -1288,7 +1292,7 @@ internal static class Voice
 
     /// <summary>voice.out\voice-unfinished.txt: there from when a run has a line to make and has found Wwise, or before it first
     /// changes a file in voice.out\data, data-xbox or data-ps, until a run ends OK. So a failed or killed run leaves it, and pack
-    /// refuses the files.</summary>
+    /// refuses the files. So does a run that couldn't read a WAV or replace its list of lines.</summary>
     public static string UnfinishedMark(SfModProject.VoiceSection voice) => Path.Combine(voice.Out, "voice-unfinished.txt");
 
     /// <summary>Writes the mark, unless it is there. False (with the RESULT line) when it can't be written.</summary>

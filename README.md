@@ -318,7 +318,7 @@ leaves a small mark file:
 |---|---|---|
 | `compile-unfinished.txt` in the stage folder | `compile` (not `--check-only`) | `pack` |
 | `dist-unfinished.txt` beside the dist folder | `plugin`, with its `steps.afterPlugin` commands | `voice`, `pack`, `zip`, `kit`, and `check` when a part has its own zip |
-| `voice-unfinished.txt` in `voice.out` | `voice`, once it has a line to make and has found Wwise (also when it then can't empty its own folders, or Wwise makes none), or before it first changes a voice file | `pack` |
+| `voice-unfinished.txt` in `voice.out` | `voice`, once it has a line to make and has found Wwise (also when it then can't empty its own folders, or Wwise makes none), or before it first changes a voice file; also when it can't read a WAV or replace its list of lines (`lines.tsv`), because another program has it open | `pack` |
 | `dist-unfinished.txt` beside the dist folder | `pack`, with its `steps.afterPack` commands | `zip` and `kit`, unless `pack` stopped before it changed dist or creations-out (they print a WARNING then); once one of the commands had started, also `voice`, `pack`, and `check` when a part has its own zip |
 
 To clear a mark, run the step it names until it ends OK and then the steps after it, or run `build`. You don't delete

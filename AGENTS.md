@@ -146,8 +146,9 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   `creations-out\<plugin name without extension>`; a `.wem` in a part's assets is refused then. Example: on a made-up
   mod `MyMod` with two parts, `sf-mod-build pack` ends `RESULT: OK, ... and a Creations set for each plugin made in
   ...\creations-out, in the folders MyMod, MyMod-Extra, MyMod-Patch`.
-- One step at a time: `sf-mod-build compile`, `sf-mod-build plugin`, `sf-mod-build pack`, `sf-mod-build zip`,
-  `sf-mod-build check` (each needs the steps before it to have run).
+- One step at a time: `sf-mod-build compile`, `sf-mod-build plugin`, `sf-mod-build voice` (only when the project has a
+  voice section; `pack` doesn't notice when it was left out), `sf-mod-build pack`, `sf-mod-build zip`, `sf-mod-build check`
+  (each needs the steps before it to have run).
 - After a step failed or was stopped, the later steps refuse what it left (exit 2) and name the step to run again:
   `pack` after `compile`, `plugin` or `voice`; `voice` after `plugin`, and so does `check` when a part has its own zip;
   `zip` and `kit` after `plugin` or `pack` (their `steps` commands included). Run the named step until it ends OK, then the steps after it, or `build`. Never delete the
