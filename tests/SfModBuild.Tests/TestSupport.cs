@@ -132,6 +132,9 @@ internal static class Fake
         return $"BTDX\u0002\0\0\0GNRL{(char)names.Count}\0\0\0{(char)32}{new string('\0', 15)}{string.Concat(names)}";
     }
 
+    /// <summary>A made-up archive as Archive2's -nostrings makes one: its header says 0 where the names would start.</summary>
+    public static string Ba2WithoutNames(string text) => $"BTDX\u0002\0\0\0GNRL\u0001{new string('\0', 19)}{text}";
+
     /// <summary>The text Ba2 put in the names.</summary>
     public static string Ba2Text(string file)
     {

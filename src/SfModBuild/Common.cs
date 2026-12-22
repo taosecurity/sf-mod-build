@@ -229,7 +229,8 @@ internal static class Common
 
     /// <summary>True when a .ba2 is all there. Archive2 writes the names of the files last, and the header says how many
     /// there are and where they start, so in a whole archive of any kind they end exactly where the file ends. The header
-    /// alone proves nothing: a cut file keeps it.</summary>
+    /// alone proves nothing: a cut file keeps it. An archive made without names (Archive2's -nostrings) says 0 there. It
+    /// can't be checked, so it counts as whole; pack never makes one, and a stopped pack doesn't leave a 0.</summary>
     public static bool WholeArchive(Stream s)
     {
         // "BTDX", version, kind, number of files (4 bytes each), then where the names start (8 bytes)
@@ -237,6 +238,7 @@ internal static class Common
         if (s.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) < header.Length || !header.AsSpan(0, 4).SequenceEqual("BTDX"u8)) return false;
         var count = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(12));
         var names = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(header.AsSpan(16));
+        if (names == 0) return true;
         if (names < (ulong)header.Length || names > long.MaxValue || !Skip(s, (long)names - header.Length)) return false;
         for (uint i = 0; i < count; i++)
         {

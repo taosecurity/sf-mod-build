@@ -284,6 +284,19 @@ public class KitTests
         Assert.False(Directory.Exists(P(t.Path, "kit")));
     }
 
+    [Theory]
+    [InlineData("nexus")]
+    [InlineData("creations")]
+    public void AZipWithAnArchiveMadeWithoutNamesGoesInTheKit(string site)
+    {
+        using var t = new TempDir();
+        MakeMod(t);
+        File.Delete(P(t.Path, "MyMod-1.1.0.zip"));
+        var zip = MakeZip(t, "MyMod-1.1.0.zip", ("MyMod.esm", "plugin"), ("MyMod - Main.ba2", Fake.Ba2WithoutNames("made-up data")));
+        Assert.Equal(0, Kit(out var o, t, site, Zip.Sha256(zip)));
+        Assert.DoesNotContain("PROBLEM", o);
+    }
+
     [Fact]
     public void AModWithoutArchivesNeedsNoCreationsOut()
     {

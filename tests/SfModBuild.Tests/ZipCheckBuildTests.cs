@@ -193,6 +193,22 @@ public partial class ZipCheckBuildTests
     }
 
     [Theory]
+    [InlineData("\"zip\": { \"archives\": [\"MyMod - Extra.ba2\"],")]
+    [InlineData("\"archives\": [ { \"suffix\": \"Extra\", \"file\": \"Ready.ba2\" } ], \"zip\": {")]
+    public void ZipTakesAnArchiveMadeWithoutNames(string json)
+    {
+        var (t, sfmod, _, env) = Setup(Json.Replace("\"zip\": {", json));
+        using (t)
+        {
+            t.File(Path.Combine("mod", "Ready.ba2"), Fake.Ba2WithoutNames("made-up data"));
+            t.File(Path.Combine("mod", "dist", "MyMod - Extra.ba2"), Fake.Ba2WithoutNames("made-up data"));
+            Assert.Equal(ExitCodes.Ok, RunApp(env, out _, "zip", sfmod));
+            using var zip = ZipFile.OpenRead(Mod(t, "MyMod-0.1.0.zip"));
+            Assert.NotNull(zip.GetEntry("MyMod - Extra.ba2"));
+        }
+    }
+
+    [Theory]
     [InlineData("\"zip\": { \"archives\": [\"MyMod - Extra.ba2\"],", "Fix: your builder writes that one, so run sf-mod-build build again")]
     [InlineData("\"archives\": [ { \"suffix\": \"Extra\", \"file\": \"Ready.ba2\" } ], \"zip\": {", "Ready.ba2 is whole, then run sf-mod-build pack again")]
     public void ZipSaysWhereAnotherCutArchiveComesFrom(string json, string fix)
