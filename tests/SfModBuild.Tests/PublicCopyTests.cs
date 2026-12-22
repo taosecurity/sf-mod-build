@@ -141,6 +141,22 @@ public class PublicCopyTests
         Assert.Empty(Files(t));
     }
 
+    [Theory]
+    [InlineData("SecretProject # the next mod\n", "SecretProject")]
+    [InlineData("  SecretProject\t#the next mod\n", "SecretProject")]
+    [InlineData("  # SecretProject is the next mod\nDoors#2\n", "Doors#2")]   // a # inside a word is part of it
+    public void ACommentAfterAWordIsNotPartOfTheWord(string words, string found)
+    {
+        using var t = new TempDir();
+        MakeMod(t);
+        t.File("mod/private-words.txt", words);
+        t.File("mod/README.md", "It grew out of SecretProject and Doors#2");
+        Assert.Equal(1, Copy(out var o, t, "--write"));
+        Assert.Contains($"README.md:1 has \"{found}\" (publicCopy.words). Fix", o);
+        Assert.Contains("RESULT: NOT COPIED (1 problem; nothing written)", o);
+        Assert.Empty(Files(t));
+    }
+
     [Fact]
     public void WordsAreFoundInNamesOwnFilesAndBinaryFiles()
     {

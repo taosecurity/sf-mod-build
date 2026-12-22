@@ -28,12 +28,13 @@ internal static class PublicCopy
         "  own        files and folders the public folder has of its own (or its own version of): never written, but\n" +
         "             searched for the words\n" +
         "  ignored    files and folders there that you don't publish, such as build output git ignores: never looked at\n" +
-        "  words      a UTF-8 text file with one private word, name or path per line (# starts a comment). One of them in a\n" +
-        "             file or its name stops the copy. Capital letters don't matter, a word is found inside longer ones\n" +
-        "             too, / or \\ in it finds both, and a space in it also finds a line end. Inside a zip, .ba2 or picture\n" +
-        "             only plain text is found. A word can be missed where it is written another way: a letter as an escape\n" +
-        "             (\\u00fc in a JSON file) or as a letter and a separate accent, a comment mark or formatting inside it, or\n" +
-        "             a file that mixes UTF-16 with another encoding. So read the changes before you publish them\n" +
+        "  words      a UTF-8 text file with one private word, name or path per line. A # at the start of a line or after a\n" +
+        "             space starts a comment. A word in a file or its name stops the copy. Capital letters don't matter, a\n" +
+        "             word is found inside longer ones too, / or \\ in it finds both, and a space in it also finds a line\n" +
+        "             end. Inside a zip, .ba2 or picture only plain text is found. A word can be missed where it is written\n" +
+        "             another way: a letter as an escape (\\u00fc in a JSON file) or as a letter and a separate accent, a\n" +
+        "             comment mark or formatting inside it, or a file that mixes UTF-16 with another encoding. So read the\n" +
+        "             changes before you publish them\n" +
         "  --to       the public folder; it is made when it isn't there\n" +
         "  without --write nothing is written: it lists what is new and what changed\n" +
         "  anything else in the public folder stops it, so a file you no longer share is named until you delete it there\n" +
@@ -220,7 +221,8 @@ internal static class PublicCopy
         try { lines = File.ReadAllLines(file, new UTF8Encoding(false, true)); }
         catch (DecoderFallbackException) { return null; }
         if (lines.Any(l => l.Contains('\0'))) return null;   // UTF-16 without its mark
-        foreach (var line in lines.Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '#').Distinct(StringComparer.OrdinalIgnoreCase))
+        // a comment may follow a word, and a # inside a word is part of it
+        foreach (var line in lines.Select(l => Regex.Replace(l, @"(^|\s)#.*", "").Trim()).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var inBytes = InFiles.Select(e => Pattern(line, s => string.Concat(s.EnumerateRunes().Select(r => AnyCase(e, r)))));
             words.Add(new(line, new(Pattern(line, Regex.Escape), RegexOptions.CultureInvariant | RegexOptions.IgnoreCase), new(string.Join('|', inBytes), RegexOptions.CultureInvariant)));
