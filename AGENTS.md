@@ -27,8 +27,9 @@ background; this file has what to run.
    Versions before it was renamed were called sfmodcheck (`sfmodcheck.exe`), and sf-mod-build finds either name.
    Put it on PATH or pass it with `--checker`. `check.movedRefs` needs sf-mod-check 0.31.0 or later.
 5. The starter project's builder pins `Taosecurity.Starfield.BuildKit` `[0.9.1]` and `Mutagen.Bethesda.Starfield`
-   `[0.55.0]` from nuget.org (the first build downloads them). sf-mod-build 0.10.0 was tested with
-   BuildKit 0.9.1; don't change the pin unless the person asks.
+   `[0.55.0]` from nuget.org (the first build downloads them). For sf-mod-build 0.10.0 a full `build` of the
+   starter with these pins was not run (restore, `doctor`, and `validate` passed); don't change the pins unless the
+   person asks.
 
 ## 3. Install
 

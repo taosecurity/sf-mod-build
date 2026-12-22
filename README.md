@@ -217,9 +217,10 @@ You get these files:
 
 - `sfmod.json`, the project file.
 - A `Builder` project that makes a small light master with one quest. It uses the nuget packages
-  `Taosecurity.Starfield.BuildKit` 0.9.1 and `Mutagen.Bethesda.Starfield` 0.55.0, both pinned exactly. sf-mod-build 0.10.0 was tested
-  with BuildKit 0.9.1, and the builder needs the .NET 10 SDK. BuildKit 0.6.0 and later have quest helpers you can use for
-  the quests you add (the starter's own quest doesn't use them).
+  `Taosecurity.Starfield.BuildKit` 0.9.1 and `Mutagen.Bethesda.Starfield` 0.55.0, both pinned exactly. For sf-mod-build 0.10.0
+  the starter with these pins was restored, and `doctor` and `validate` passed; a full `build` of it was not run.
+  The builder needs the .NET 10 SDK. BuildKit 0.6.0 and later have quest helpers you can use for the quests you add (the
+  starter's own quest doesn't use them).
 - A commented-out `"assets"` line in `sfmod.json`, for when you add meshes, textures or sounds (see
   [Loose files](#loose-files-meshes-textures-and-sounds)).
 - One starter script, `Scripts\Source\MYM\StarterQuestScript.psc`, that writes `[MyMod]` lines to the Papyrus log.
