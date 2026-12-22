@@ -1,5 +1,20 @@
 # sf-mod-build: audits
 
+## Release review of 0.10.0 (2026-12-22)
+
+- Two reviews ran on the changes from v0.9.0 to the release: a code review at high effort and a security review, both on Opus. They ran after a bug hunt that found and fixed two small problems in the new `retarget` command first: a program whose target is set in `Directory.Build.props` got no "no RollForward" line, and the steps it printed didn't say to put the SDK version in.
+- The code review took nine rounds (8, 8, 3, 2, 1, 1, 1, 1 and 0 blocking). Every blocking finding was in `retarget`; none was in `voice.spoken`, the `rename` fixes or the workflows.
+  - Rounds 1 and 2 found places that name the old .NET version and weren't listed, and edits that changed too much, so round 2 cut two options (`--package` and `--runtimeconfig`) instead of patching them again. Packages are now listed with their versions.
+  - Rounds 3 and 4 found more forms and kinds of file that weren't listed, advice about `global.json` that could stop CI or replace a tool's own settings, and a test that failed on Linux. The README now names every kind of file `retarget` searches.
+  - Rounds 5 to 7 each found a workflow that still needed the old .NET where the edit or the advice was wrong. `retarget` now never changes a workflow: it lists the SDK versions there and leaves the choice to the author.
+  - Round 8 found that naming one project file moved every other project in its folder too. `retarget` now takes only a folder and says so.
+  - Round 9 (v0.9.0..be7f97a) found nothing blocking. Of its three notes, two are a Known limits line in the README; the third is that a mistyped `--to net010.0` is accepted (the dry run shows it).
+- The security review took one round (v0.9.0..be7f97a) and found nothing. It checked these and found each safe:
+  - `retarget` starts no program, uses no network and writes only to project files and `global.json` files it found itself, skipping links. The text it writes comes only from the checked `--to` and `--sdk` values.
+  - `rename` and `retarget` now open their temporary file as new, after deleting anything at that name, so neither writes through a link planted there (the next step left from the 0.9.0 review).
+  - The words in `voice.spoken` go to LipGenerator as one quoted argument with no shell, and its keys are only looked up, never used as a path to write.
+  - The job that pushes to nuget.org now also runs `actions/setup-dotnet` beside the publishing token, to pin the .NET SDK. The action is pinned to the commit of its v6.1.0 release, the same one that already built the package in 0.9.0, and the job checks out no repo code.
+
 ## Release review of 0.9.0 (2026-12-17)
 
 - Two reviews ran on the changes from v0.8.1 to the release: a code review at high effort and a security review, both on Opus. They ran after a bug hunt that found and fixed two problems first: `rename --namespace` left the namespace in `sfmod.json` and the starter builder, and `validate` didn't show `check.movedRefs`.

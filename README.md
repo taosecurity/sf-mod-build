@@ -1031,6 +1031,10 @@ RESULT: OK, dry run: would make 1 edit in 1 file; 4 places left by hand. Run aga
   `.nuspec`, `.cs`, `.csx`, `.fs`, `.vb`, `.psc`, `.ppj`, `.py`, `.sh`, `.ps1`, `.bat`, `.cmd`, `.json`, `.jsonc`,
   `.xml`, `.yml`, `.yaml`, `.toml`, `.ini`, `.csv`, `.tsv`, `.txt`, `.md`, `.iss`, `.wxs` and Dockerfiles, up to 16 MB.
   Search any other kind (a Makefile, `.html`) for the old version yourself.
+- `retarget` doesn't list a condition that uses the short form `net9` (such as
+  `$(TargetFramework.StartsWith('net9'))`): search the project files for it yourself. The "no RollForward" line comes
+  only for a project whose own file sets `OutputType` to `Exe` or `WinExe`, so not for a web project or one that gets
+  its `OutputType` from `Directory.Build.props`.
 - `retarget` skips folders that start with "." apart from the top folder's `.github\workflows` (so `.config` and
   `.devcontainer` are not looked at).
 - The voice cache hash leaves out the Wwise project and face-set files, and the Creation Kit project copy is remade only when `Starfield.wproj` changes. Delete `.build\voice` after changing either.
