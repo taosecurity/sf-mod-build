@@ -161,6 +161,11 @@ internal static class Bump
     {
         var rel = Path.GetRelativePath(project.Folder, path);
         var shown = Common.OneLine(rel);
+        if ((new FileInfo(path).LinkTarget is { } to ? $"is a link to {to}" : Common.LinkOnTheWay(project.Folder, path)) is { } link)
+        {
+            problems.Add($"{shown} {Common.OneLine(link)}; bump changes only the mod's own files, so put the file itself there");
+            return null;
+        }
         if (!File.Exists(path)) { problems.Add($"{shown} (in bump.places) isn't there; correct its name in {SfModProject.FileName}, or take it out"); return null; }
         if (Rename.ReadBytes(path) is not { } data) { problems.Add($"{shown} couldn't be read; close the program that holds it, or check its permissions, and run again"); return null; }
         if (Retarget.Decode(data, out var utf8) is { } text && utf8) return new Retarget.Source(path, rel, text, utf8, false, false);
@@ -189,7 +194,8 @@ internal static class Bump
     static string Exact(string version) => string.Join(Dot, version.Split('.'));
 
     /// <summary>A place's text as a search, with a group (p0, p1, ...) for each placeholder. Where the place has text of
-    /// its own beside {version}, that text says where the version starts or ends ("{version}.0").</summary>
+    /// its own beside {version}, that text says where the version starts or ends ("{version}.0"). When nothing but dots
+    /// and digits follows, the version could go on after them (1.2.5 has "1.2."), so what comes next counts too.</summary>
     static Regex Search(string pattern, string version, string number)
     {
         var (sb, last, n) = (new StringBuilder(), 0, 0);
@@ -203,7 +209,9 @@ internal static class Bump
             sb.Append($"(?<p{n++}>{(m.Groups[1].Value == "version" ? $"{starts}(?:{version}){ends}" : $"(?<![0-9]){number}(?![0-9])")})");
             last = end;
         }
-        return new Regex(sb.Append(Regex.Escape(pattern[last..])).ToString(), RegexOptions.CultureInvariant);
+        sb.Append(Regex.Escape(pattern[last..]));
+        if (Regex.IsMatch(pattern[last..], @"\A[0-9.\\]+\z")) sb.Append(pattern[^1] == '.' ? "(?![0-9])" : Ends);
+        return new Regex(sb.ToString(), RegexOptions.CultureInvariant);
     }
 
     static void PlanPlace(Retarget.Source file, string pattern, string from, string to, string? number, string? newNumber, List<string> problems)

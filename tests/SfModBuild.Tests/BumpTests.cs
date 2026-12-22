@@ -324,4 +324,70 @@ public class BumpTests
         Assert.Equal(0, RunApp(out o, "rename", root, "--namespace", "MYM=MYN"));
         Assert.DoesNotContain("plan2.txt", o);
     }
+
+    /// <summary>A place that ends right after the version ("version {version}." at the end of a sentence) isn't the
+    /// front of a longer version: 1.2 isn't in 1.2.5.</summary>
+    [Theory]
+    [InlineData("version {version}.", "This is version 1.2.5. Enjoy.", "has version 1.2.5.")]
+    [InlineData("version {version}.", "This is version 1.2.5.", "has version 1.2.5.")]
+    [InlineData("(\\\"{version}.0\\\"", "(\"1.2.5.0\")", "has (\"1.2.5.0\"")]
+    [InlineData("v{version}.0", "v1.2.0.5", "isn't in the file")]
+    [InlineData("v{version}.0", "v1.2.01", "isn't in the file")]
+    [InlineData("v{version}\\\\.", "v1\\.2\\.5", "isn't in the file")]
+    public void APlaceIsNotTheFrontOfALongerVersion(string place, string text, string says)
+    {
+        using var t = new TempDir();
+        t.File("sfmod.json", Project($"\"places\": {{ \"README.md\": [\"{place}\"] }}", "1.2"));
+        t.File("README.md", text + "\n");
+        var before = Snapshot(t.Path);
+        Assert.Equal(1, Bump(out var o, t.Path, "1.3", "--write"));
+        AssertUnchanged(t.Path, before);
+        Assert.Contains("PROBLEM  README.md: ", o);
+        Assert.Contains(says, o);
+    }
+
+    [Theory]
+    [InlineData("version {version}.", "This is version 1.2. 5 doors.", "This is version 1.3. 5 doors.")]
+    [InlineData("version {version}.", "Not version 1.2.5. This is version 1.2.", "Not version 1.2.5. This is version 1.3.")]
+    [InlineData("v{version}.0", "v1.2.0.", "v1.3.0.")]
+    [InlineData("{version}, part 2", "1.2, part 2.5", "1.3, part 2.5")]
+    public void APlaceThatEndsInADotOrADigitIsStillFound(string place, string text, string after)
+    {
+        using var t = new TempDir();
+        t.File("sfmod.json", Project($"\"places\": {{ \"README.md\": [\"{place}\"] }}", "1.2"));
+        t.File("README.md", text + "\n");
+        Assert.True(Bump(out var o, t.Path, "1.3", "--write") == 0, o);
+        Assert.Equal(after + "\n", Read(t.Path, "README.md"));
+    }
+
+    /// <summary>A place behind a link is outside the mod's folder: a PROBLEM names the link, and nothing is written.</summary>
+    [Fact]
+    public void APlaceBehindALinkIsAProblem()
+    {
+        using var t = new TempDir();
+        t.File("game/Alpha.psc", "ModVersion = 1.2\n");
+        t.File("mod/sfmod.json", Project("\"places\": { \"Scripts/MYM/Alpha.psc\": [\"= {version}\"] }", "1.2"));
+        t.File("mod/Scripts/keep.txt", "");
+        AssetsTests.Link(P(t.Path, "mod", "Scripts", "MYM"), P(t.Path, "game"));
+        Assert.Equal(1, Bump(out var o, P(t.Path, "mod"), "1.3", "--write"));
+        Assert.Contains($"PROBLEM  {P("Scripts", "MYM", "Alpha.psc")} goes through ", o);
+        Assert.Contains("which is a link or junction to ", o);
+        Assert.Equal("ModVersion = 1.2\n", Read(t.Path, "game/Alpha.psc"));
+        Assert.Contains("\"version\": \"1.2\"", Read(t.Path, "mod/sfmod.json"));
+    }
+
+    [Fact]
+    public void APlaceThatIsALinkIsAProblem()
+    {
+        using var t = new TempDir();
+        t.File("shared.md", "Version: 1.2\n");
+        t.File("mod/sfmod.json", Project("\"places\": { \"README.md\": [\"Version: {version}\"] }", "1.2"));
+        var link = P(t.Path, "mod", "README.md");
+        try { File.CreateSymbolicLink(link, P(t.Path, "shared.md")); }
+        catch (IOException) when (OperatingSystem.IsWindows()) { return; }   // Windows makes a file link only for an admin or in Developer Mode; the Linux run covers it
+        Assert.Equal(1, Bump(out var o, P(t.Path, "mod"), "1.3", "--write"));
+        Assert.Contains("PROBLEM  README.md is a link to ", o);
+        Assert.NotNull(new FileInfo(link).LinkTarget);
+        Assert.Equal("Version: 1.2\n", Read(t.Path, "shared.md"));
+    }
 }

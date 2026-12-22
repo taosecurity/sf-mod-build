@@ -1101,7 +1101,8 @@ is forgotten.
   `AssemblyVersion(\"{version}.0\")`.
 - `{number}` is the version as one number: `number` says what each part counts (0.8.7 with `[1000, 100, 1]` is 807).
 - `{version}` also finds a version written for a log rule (`0\.1\.0` or `0\\.1\\.0`) and keeps that form.
-- When a place doesn't hold the version `sfmod.json` has now, `bump` says what is there and writes nothing.
+- When a place doesn't hold the version `sfmod.json` has now, `bump` says what is there and writes nothing. It also
+  stops at a place that is a link, or is behind one, since that file isn't the mod's own.
 - Every other line that names the old version is listed as `left` for you to read, and never changed. CHANGELOG,
   HISTORY and NOTES files (`.md`) get one line with a count. An old `{number}` outside the named places isn't searched
   for.

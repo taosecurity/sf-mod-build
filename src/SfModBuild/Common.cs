@@ -156,7 +156,7 @@ internal static class Common
     /// null: an existing folder on it is a symlink or junction (it has a LinkTarget), or couldn't be read. Other
     /// reparse points (OneDrive placeholders and the like) don't lead elsewhere and are allowed. The target itself
     /// may be a link: emptying it removes only the link, never what it points to.</summary>
-    static string? LinkOnTheWay(string modFolder, string target)
+    internal static string? LinkOnTheWay(string modFolder, string target)
     {
         var relative = Path.GetRelativePath(modFolder, target);
         // UnsafeToEmpty calls this only after Under (without case) found the target inside the mod's folder, so a
