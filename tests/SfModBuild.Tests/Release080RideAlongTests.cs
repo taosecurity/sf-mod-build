@@ -226,15 +226,17 @@ public partial class VoiceTests
     }
 
     // 0.7.2 review leftover: cache.json and wwise\copied-from.txt are written in place, so a file link there would
-    // make the voice step write over the file it points to
-    [Fact]
-    public void AFileLinkOnTheVoiceCacheIsRefused()
+    // make the voice step write over the file it points to (0.12.1: the mark of an unfinished run too)
+    [Theory]
+    [InlineData("cache.json")]
+    [InlineData("voice-unfinished.txt")]
+    public void AFileLinkOnAFileVoiceWritesIsRefused(string name)
     {
         using var r = new Rig();
         var p = SfModProject.Load(r.Sfmod, new List<ProjectProblem>())!;
         var outside = r.T.File(Path.Combine("outside", "keep.txt"), "the user's own file");
         Directory.CreateDirectory(p.Voice!.Out);
-        var cache = Path.Combine(p.Voice.Out, "cache.json");
+        var cache = Path.Combine(p.Voice.Out, name);
         try { File.CreateSymbolicLink(cache, outside); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; } // no file symlinks without admin or Developer Mode
         Assert.Contains("is a link to", Voice.UnsafeOut(p, p.Voice, new[] { r.Game }, out var fix));

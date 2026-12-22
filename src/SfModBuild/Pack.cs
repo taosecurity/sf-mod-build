@@ -54,6 +54,12 @@ internal static class Pack
     {
         var project = Common.LoadProject(p, stdout, "CANNOT PACK");
         if (project == null) return ExitCodes.BadInput;
+        // a voice run that failed or was killed left files in voice.out that may be a rejected recording
+        if (project.Voice is { } voice && Voice.UnfinishedMark(voice) is var mark && File.Exists(mark))
+        {
+            stdout.WriteLine($"RESULT: CANNOT PACK (the last voice run didn't end OK, so the voice files in {voice.Out} may be the wrong ones; it left {mark}). Fix: run sf-mod-build voice until it ends OK, then pack again (sf-mod-build build does both).");
+            return ExitCodes.BadInput;
+        }
         if (!project.HasMainArchive && !project.HasTexturesArchive && project.Archives.Count == 0 && !project.Parts.Any(x => x.ArchiveNames.Any()))
         {
             // archives from an earlier build that had scripts or loose files must not stay in dist and reach the zip;

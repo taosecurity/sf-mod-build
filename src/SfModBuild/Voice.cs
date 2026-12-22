@@ -169,7 +169,7 @@ internal static class Voice
                 return $"the voice.out folder {folder} couldn't be checked ({e.Message})";
             }
         // the files the step rewrites in place: a file link there would make it write over the file it points to
-        foreach (var file in new[] { Path.Combine(voice.Out, "cache.json"), Path.Combine(voice.Out, ConsoleMadeFile), Path.Combine(voice.Out, "wwise", "copied-from.txt") })
+        foreach (var file in new[] { UnfinishedMark(voice), Path.Combine(voice.Out, "cache.json"), Path.Combine(voice.Out, ConsoleMadeFile), Path.Combine(voice.Out, "wwise", "copied-from.txt") })
             try
             {
                 if (new FileInfo(file).LinkTarget is { } target)
@@ -320,6 +320,7 @@ internal static class Voice
         var reused = new List<Reused>();
         if (voice.Reuse.Count > 0 && unfilled.Count > 0)
         {
+            if (!MarkUnfinished(voice, stdout)) return ExitCodes.BadInput;
             if (!Forget(cachePath, cache, unfilled.Select(l => l.Key), stdout)) return ExitCodes.BadInput;
             var found = Reuse(project, voice, env, stdout, checker, data, masters, unfilled, (l, ext) => Path.Combine(voice.Data, Rel(project.Plugin, l, ext)));
             if (found == null) return ExitCodes.BadInput;
@@ -443,6 +444,7 @@ internal static class Voice
         }
 
         // 7. files no current line has are left from an earlier build: deleted
+        if (!MarkUnfinished(voice, stdout)) return ExitCodes.BadInput;
         var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var w in work)
         {
@@ -507,6 +509,13 @@ internal static class Voice
                     stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({folder} holds console copies from an earlier build and can't be deleted: {e.Message}. Fix: close any program using files there and run again).");
                     return ExitCodes.BadInput;
                 }
+        var mark = UnfinishedMark(voice);
+        try { File.Delete(mark); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({mark} can't be deleted: {e.Message}. Fix: close any program using it and run again).");
+            return ExitCodes.BadInput;
+        }
         var lipCount = work.Count(w => FaceOf(w.Line) != "none") + reused.Count(x => x.Ffxanim != null);
         stdout.WriteLine($"RESULT: OK, {work.Count + reused.Count} voice line(s) in {voice.Data} ({toMake} made, {work.Count - toMake} unchanged{(reused.Count > 0 ? $", {reused.Count} reused" : "")}; {lipCount} with a lip file{(removed > 0 ? $"; {removed} old file(s) deleted" : "")}){consoleNote}");
         return ExitCodes.Ok;
@@ -1264,6 +1273,27 @@ internal static class Voice
         return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>voice.out\voice-unfinished.txt: there from before a run changes the first file in voice.out\data,
+    /// data-xbox or data-ps until a run ends OK, so a failed or killed run leaves it, and pack refuses the files.</summary>
+    public static string UnfinishedMark(SfModProject.VoiceSection voice) => Path.Combine(voice.Out, "voice-unfinished.txt");
+
+    /// <summary>Writes the mark, unless it is there. False (with the RESULT line) when it can't be written.</summary>
+    static bool MarkUnfinished(SfModProject.VoiceSection voice, TextWriter stdout)
+    {
+        var mark = UnfinishedMark(voice);
+        if (File.Exists(mark)) return true;
+        try
+        {
+            File.WriteAllText(mark, "sf-mod-build voice was changing the files here and hasn't ended OK since, so pack refuses them. Run sf-mod-build voice again: it deletes this file when it ends OK.\n");
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({mark} can't be written: {e.Message}. Fix: close any program using it and run again).");
+            return false;
+        }
+    }
+
     /// <summary>Takes lines out of the cache, on disk too, before their files in voice.out are replaced. If the run
     /// then fails, the cache doesn't say those files still match the old WAVs and texts. False (with the RESULT line)
     /// when the cache can't be written.</summary>
@@ -1443,6 +1473,7 @@ internal static class Voice
         {
             var made = Path.Combine(output, "Windows", l.VoiceType, l.File + ".wem");
             if (!File.Exists(made)) { missing.Add(l.Key); continue; }
+            if (!MarkUnfinished(voice, stdout)) return ExitCodes.BadInput;
             var to = Path.Combine(voice.Data, rel(l, ".wem"));
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
             Common.CopyFile(made, to, overwrite: true);

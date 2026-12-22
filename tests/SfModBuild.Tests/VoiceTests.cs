@@ -1211,9 +1211,147 @@ public partial class VoiceTests
         Assert.NotEqual(0, r.Run(out _, "--masters-dir", masters));
         r.T.File(Path.Combine("mod", "Assets", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem"), "an old recording");
         Assert.EndsWith("XboxCreation wem of a bad take", Text(r.Console("data-xbox", "MyMod.esm", "npcfmyvoice", "0001A2B3.wem")));
+        File.Delete(Mark(r));   // as a version before 0.12.1 left it: the older check still holds
         Assert.Equal(ExitCodes.BadInput, Pack(r, out var o));
         Assert.Contains("0001A2B3.wem", o);
         Assert.Contains("doesn't name it", o);
+    }
+
+    /// <summary>The mark a voice run leaves in voice.out until it ends OK.</summary>
+    static string Mark(Rig r) => r.Mod(".build", "voice", "voice-unfinished.txt");
+
+    static void RefusedByTheMark(Rig r)
+    {
+        r.Env.Execs.Clear();
+        Assert.Equal(ExitCodes.BadInput, Pack(r, out var o));
+        Assert.Contains("RESULT: CANNOT PACK (the last voice run didn't end OK", o);
+        Assert.Contains("Fix: run sf-mod-build voice", o);
+        Assert.Equal(0, r.Ran("Archive2"));
+    }
+
+    // 0.12.1: a voice run that failed after Wwise's new .wem was in place left it in voice.out, and pack run by itself
+    // packed the rejected recording and ended OK
+    [Fact]
+    public void PackRefusesTheFilesOfAFailedVoiceRunUntilVoiceEndsOk()
+    {
+        using var r = new Rig();
+        Assert.Equal(0, r.Run(out _));
+        Assert.Equal(0, Pack(r, out _));
+        Assert.False(File.Exists(Mark(r)));
+        r.Wav("npcfmyvoice", "0001A2B3", "a bad take");
+        FailsAtTheLipsOf(r, "0001A2B3");
+        Assert.Equal("wem of a bad take", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B3.wem")));
+        RefusedByTheMark(r);
+        // nothing was deleted: the archive of the last good pack is still in dist
+        Assert.True(File.Exists(r.Mod("dist", "MyMod - Main.ba2")));
+        // the good WAV is back, but voice hasn't run again
+        r.Wav("npcfmyvoice", "0001A2B3", "wav one");
+        RefusedByTheMark(r);
+        // a run that stops early (no Wwise) doesn't clear it
+        var wwise = r.Env.Vars["WWISEROOT"];
+        r.Env.Vars.Remove("WWISEROOT");
+        Assert.Equal(ExitCodes.BadInput, r.Run(out _));
+        RefusedByTheMark(r);
+        r.Env.Vars["WWISEROOT"] = wwise;
+        Assert.Equal(0, r.Run(out _));
+        Assert.False(File.Exists(Mark(r)));
+        Assert.Equal(0, Pack(r, out _));
+        Assert.Equal("wem of wav one", r.Packed["MyMod - Main.ba2"].Files[@"Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem"]);
+    }
+
+    // a killed run prints nothing and cleans nothing up, so the mark must be there before the first file changes
+    [Fact]
+    public void TheMarkIsThereWhileVoiceChangesFilesSoAKilledRunLeavesIt()
+    {
+        using var r = ConsoleRig(out var masters);
+        var real = r.Env.ExecResult!;
+        var seen = new List<string>();
+        var unmarked = new List<string>();
+        r.Env.ExecResult = (exe, args, dir) =>
+        {
+            var name = Path.GetFileNameWithoutExtension(exe);
+            // from the first reused recording on, voice.out holds changed files
+            if (name is "LipGenerator" or "ffxc" or "vgmstream-cli" || args.StartsWith("ba2 extract", StringComparison.Ordinal) || args.Contains("XboxCreation"))
+            {
+                seen.Add(name);
+                if (!File.Exists(Mark(r))) unmarked.Add(name);
+            }
+            return real(exe, args, dir);
+        };
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        Assert.Empty(unmarked);
+        Assert.Equal(new[] { "LipGenerator", "WwiseConsole", "ffxc", "sf-mod-check", "vgmstream-cli" }, seen.Distinct().Order(StringComparer.Ordinal));
+        Assert.False(File.Exists(Mark(r)));
+        Assert.Equal(0, Pack(r, out _));
+    }
+
+    [Fact]
+    public void PackRefusesTheFilesOfAFailedConsoleStep()
+    {
+        using var r = ConsoleRig(out var masters);
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        Assert.Equal(0, Pack(r, out _));
+        r.Wav("npcfmyvoice", "0001A2B3", "a bad take");
+        r.ConsoleTag = 0xFFFF;
+        Assert.Equal(ExitCodes.Failed, r.Run(out _, "--masters-dir", masters));
+        RefusedByTheMark(r);
+        r.ConsoleTag = Voice.OpusTag;
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        Assert.Equal(0, Pack(r, out _));
+    }
+
+    [Fact]
+    public void PackRefusesTheFilesOfAVoiceRunThatFailedWhileItReused()
+    {
+        using var r = new Rig(ReuseJson);
+        r.Tsv += Row("npcfmyvoice", "0001A2B5", "An old line, said again.") + Row("npcfmyvoice", "0001A2B6", "Another old line.");
+        var masters = r.T.Dir("masters");
+        var first = Voiced("HelperCrew.esm", "npcfmyvoice", "0001A2B5", ".wem", "her recording");
+        var second = Voiced("HelperCrew.esm", "npcfmyvoice", "0001A2B6", ".wem", "her second recording");
+        var archive = r.Archive(Path.Combine("masters", "HelperCrew - Main.ba2"), first, second);
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        r.Archives[archive][first.Item1] = "another recording";
+        var real = r.Env.ExecResult!;
+        r.Env.ExecResult = (exe, args, dir) => args.StartsWith("ba2 extract", StringComparison.Ordinal) && args.Contains(second.Item1) ? new ProcessResult(2, "RESULT: CANNOT READ") : real(exe, args, dir);
+        Assert.Equal(ExitCodes.BadInput, r.Run(out _, "--masters-dir", masters));
+        Assert.Equal("another recording", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B5.wem")));
+        RefusedByTheMark(r);
+        r.Env.ExecResult = real;
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        Assert.Equal(0, Pack(r, out _));
+    }
+
+    // the files of the last good run are still a whole set, so pack takes them
+    [Fact]
+    public void AVoiceRunThatStopsBeforeItChangesAFileDoesntStopPack()
+    {
+        using var r = new Rig();
+        Assert.Equal(0, r.Run(out _));
+        r.Wav("npcfmyvoice", "0001A2B3", "a new take");
+        var wwise = r.Env.Vars["WWISEROOT"];
+        r.Env.Vars.Remove("WWISEROOT");
+        Assert.Equal(ExitCodes.BadInput, r.Run(out _));
+        Assert.Equal(0, Pack(r, out _));
+        // Wwise runs but makes nothing (its license, for example)
+        r.Env.Vars["WWISEROOT"] = wwise;
+        var real = r.Env.ExecResult!;
+        r.Env.ExecResult = (exe, args, dir) => Path.GetFileNameWithoutExtension(exe) == "WwiseConsole" ? new ProcessResult(1, "error: license") : real(exe, args, dir);
+        Assert.Equal(ExitCodes.Failed, r.Run(out _));
+        r.Env.ExecResult = real;
+        Assert.Equal(0, Pack(r, out _));
+        Assert.Equal("wem of wav one", r.Packed["MyMod - Main.ba2"].Files[@"Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem"]);
+    }
+
+    [Fact]
+    public void AMarkThatCantBeWrittenStopsVoiceBeforeAFileChanges()
+    {
+        using var r = new Rig();
+        Assert.Equal(0, r.Run(out _));
+        r.Wav("npcfmyvoice", "0001A2B3", "a new take");
+        Directory.CreateDirectory(Mark(r));   // so the file can't be written there
+        Assert.Equal(ExitCodes.BadInput, r.Run(out var o));
+        Assert.Contains($"RESULT: CANNOT MAKE VOICE ({Mark(r)} can't be written", o);
+        Assert.Equal("wem of wav one", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B3.wem")));
     }
 
     [Fact]
@@ -1289,6 +1427,7 @@ public partial class VoiceTests
         r.Wav("npcfmyvoice", "0001A2B3", "wav one, new take");
         r.T.File(Path.Combine("mod", "Assets", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem"), "a third recording");
         Assert.Equal(ExitCodes.BadInput, r.Run(out _, "--masters-dir", masters));
+        File.Delete(Mark(r));   // as a version before 0.12.1 left it: the older check still holds
         Assert.Equal(ExitCodes.BadInput, Pack(r, out o));
         Assert.Contains("0001A2B3.wem", o);
         Assert.Contains("made for another PC .wem", o);
