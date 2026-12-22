@@ -25,7 +25,8 @@ internal static class Retarget
         "  can make them), docs, scripts, output paths, conditions, TargetFrameworks, lists of SDKs, RollForward and\n" +
         "  package versions. CHANGELOG, HISTORY and NOTES files (.md) are history and get one line with a count.\n" +
         "  Only text files of the kinds the README names are searched (code, scripts, data, docs, .iss, .nuspec, Dockerfile).\n" +
-        "  A workflow that sets up .NET but makes no global.json gets a WARNING with the steps to paste.\n" +
+        "  A workflow that sets up .NET but makes no global.json gets a WARNING with the steps to paste, or, when the\n" +
+        "  folder's own global.json names no SDK version, a WARNING to add one there.\n" +
         "  without --write nothing is written: it lists what would change. It uses no network and runs no other program\n" +
         "  skipped folders: ones starting with \".\" (other than .github/workflows), bin, obj, node_modules and dist\n" +
         "  example: sf-mod-build retarget . --from net9.0 --to net10.0 --sdk 10.0.405 --write\n" +
@@ -351,8 +352,13 @@ internal static class Retarget
             PlanWorkflow(plan, f, fromMajor, toMajor, sdk);
             if (!ownPin && f.Text.Contains("actions/setup-dotnet", StringComparison.OrdinalIgnoreCase) && !f.Text.Contains("global.json", StringComparison.OrdinalIgnoreCase))
             {
-                plan.Warnings.Add($"{Common.OneLine(f.Relative)} sets up .NET but makes no global.json, so when the runner also has a newer SDK, dotnet uses that one. Paste the two steps below, the first before setup-dotnet and the second after it, and give setup-dotnet that same version (dotnet-version: {sdk ?? $"{toMajor}.0.xxx"}){(sdk == null ? $", with your SDK version in place of {toMajor}.0.xxx" : "")}");
-                plan.StepsToPaste = true;
+                // the steps make a new global.json, which would replace the settings in the tool's own one
+                var hasOwn = plan.Files.Any(g => g.IsGlobalJson && g.Relative == g.Name);
+                var pin = sdk ?? $"{toMajor}.0.xxx";
+                plan.Warnings.Add($"{Common.OneLine(f.Relative)} sets up .NET{(hasOwn ? ", but global.json names no SDK version" : " but makes no global.json")}, so when the runner also has a newer SDK, dotnet uses that one. "
+                    + (hasOwn ? $"Add \"version\": \"{pin}\" to the \"sdk\" section of global.json (make the section if it has none)" : "Paste the two steps below, the first before setup-dotnet and the second after it,")
+                    + $" and give setup-dotnet that same version (dotnet-version: {pin}){(sdk == null ? $", with your SDK version in place of {pin}" : "")}");
+                plan.StepsToPaste |= !hasOwn;
             }
         }
         PlanMentions(plan, projects, from, fromMajor, sdk);

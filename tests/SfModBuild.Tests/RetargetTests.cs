@@ -396,6 +396,7 @@ public class RetargetTests
     [Fact]
     public void AnEmptyProjectFileHeldByAnotherProgramIsAProblem()
     {
+        if (!OperatingSystem.IsWindows()) return;   // elsewhere a file open for writing can still be read
         using var t = new TempDir();
         t.File("lib/Lib.csproj", Project(""));
         var file = t.File("src/App.csproj", "");
@@ -428,7 +429,13 @@ public class RetargetTests
         t.File("global.json", json);
         t.File(".github/workflows/ci.yml", "    steps:\n      - uses: actions/setup-dotnet@v5\n");
         Assert.Equal(0, Move(out var o, t.Path, "--sdk", "10.0.405"));
-        Assert.Equal(warns, o.Contains($"WARNING  {Ci} sets up .NET but makes no global.json"));
+        Assert.Equal(warns, o.Contains($"WARNING  {Ci} sets up .NET, but global.json names no SDK version"));
+        // the steps to paste make a new global.json, which would replace the settings in this one
+        Assert.DoesNotContain("makes no global.json", o);
+        Assert.DoesNotContain("> global.json", o);
+        Assert.Equal(warns, o.Contains("Add \"version\": \"10.0.405\" to the \"sdk\" section"));
+        Assert.Equal(0, Move(out o, t.Path));
+        Assert.Equal(warns, o.Contains("with your SDK version in place of 10.0.xxx"));
     }
 
     /// <summary>A key that names dotnet may hold a runtime's or a dotnet tool's version, which --sdk isn't.</summary>

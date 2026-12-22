@@ -1005,7 +1005,8 @@ Every other place it finds that names the old version is listed with its file an
 (only a restore can make them), docs, scripts, code, output paths, conditions, `TargetFrameworks`, lists of SDKs and
 other workflow keys that name dotnet. So is each package with its version, since it may need a newer one. A workflow
 that sets up .NET but makes no `global.json` gets a WARNING with the steps to paste; they allow one exact SDK, so
-`dotnet-version` must name that same one. It is a dry run unless `--write`,
+`dotnet-version` must name that same one. When the tool's top folder has a `global.json` that names no SDK version,
+the WARNING says to add one there instead, since the steps would replace that file. It is a dry run unless `--write`,
 uses no network, runs no other program and never looks up a version. Exit codes: 0 edited (or would edit, or nothing
 to edit), 1 a problem stopped it (nothing written), 2 it couldn't run. Example, a made-up tool `MyTool` (folder name
 shortened):
