@@ -21,7 +21,7 @@ internal static class Retarget
         "  - TargetFramework in .csproj, .fsproj, .vbproj, .props and .targets files (net9.0-windows keeps -windows)\n" +
         "  - the SDK version in .github/workflows (dotnet-version, dotnet-sdk-version, DOTNET_VERSION or DOTNET_SDK_VERSION)\n" +
         "    and global.json: --sdk is the new one. Without --sdk, 9.0.x becomes 10.0.x and an exact version is listed\n" +
-        "    A workflow's version is listed, not edited, when that workflow also sets up the new .NET or a project still lists\n" +
+        "    A workflow's version is listed, not edited, when that workflow also names the new .NET or a project still lists\n" +
         "    the old one in TargetFrameworks\n" +
         "  Everything else that names the old version is listed with its line for you to change: lock files (only a restore\n" +
         "  can make them), docs, scripts, output paths, conditions, TargetFrameworks, lists of SDKs, RollForward and\n" +
@@ -68,6 +68,7 @@ internal static class Retarget
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Multiline);
     /// <summary>The keys whose value is an SDK version; another one may name a runtime's or a dotnet tool's.</summary>
     static readonly Regex SdkKey = new(@"^dotnet[-_](?:sdk[-_])?version$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex WorkflowComment = new(@"(?<=^|[ \t])#[^\r\n]*", RegexOptions.CultureInvariant | RegexOptions.Multiline);
     static readonly Regex SaysDotnet = new(@"dotnet|\.NET|FrameworkVersion", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     // docs wrap, so a space may be a line break
@@ -234,8 +235,8 @@ internal static class Retarget
             $@"|(?<![0-9A-Za-z_.])v?{major}\.0\.(?:x|[0-9]xx|[0-9]{{3}}){NumberEnds}", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
         // 9.0, 9.0.4 and 9.x may be another program's version, so the line must say dotnet, .NET or FrameworkVersion
         readonly Regex wide = new($@"(?<![0-9A-Za-z_.])v?{major}\.(?:0(?:\.[0-9]+)?|x){NumberEnds}", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-        // 9, 9.0 or 9.x in a workflow's list under a key that names dotnet: [8.0, 9.0], or lines that each hold one version
-        readonly Regex entry = new($@"(?<![0-9A-Za-z_.])(?={major})(?<=dotnet[\w-]*[ \t]*:[ \t]*(?:\[[^\]]*|[|>]?[+-]?[ \t]*(?:#[^\n]*)?\r?\n(?:{Entry}[0-9][\w.\-]*[""']?[ \t]*(?:#[^\n]*)?\r?\n)*{Entry})){major}(?:\.0|\.x)?{NumberEnds}",
+        // 9, 9.0 or 9.x in a workflow under a key that names dotnet: its value, [8.0, 9.0], or lines that each hold one version
+        readonly Regex entry = new($@"(?<![0-9A-Za-z_.])(?={major})(?<=dotnet[\w-]*[ \t]*:[ \t]*(?:[""']?|\[[^\]]*|[|>]?[+-]?[ \t]*(?:#[^\n]*)?\r?\n(?:{Entry}[0-9][\w.\-]*[""']?[ \t]*(?:#[^\n]*)?\r?\n)*{Entry})){major}(?:\.0|\.x)?{NumberEnds}",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
         const string Entry = @"[ \t]*(?:-[ \t]+)?[""']?";
 
@@ -451,9 +452,9 @@ internal static class Retarget
 
     static void PlanWorkflow(Plan plan, Source f, int fromMajor, int toMajor, string? sdk)
     {
-        // a workflow that sets up both versions, or tests a project that keeps the old one, may still need the old line
-        var needed = Regex.IsMatch(f.Text, $@"^[ \t]*(?:-[ \t]+)?dotnet[-_](?:sdk[-_])?version[ \t]*:[ \t]*[""']?{toMajor}\.", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Multiline)
-            ? $"this workflow also sets up .NET {toMajor}, so keep, replace or remove this line yourself"
+        // a workflow that names both versions (comments aside), or tests a project that keeps the old one, may still need the old line
+        var needed = new Mentions(toMajor).In(WorkflowComment.Replace(f.Text, ""), workflow: true).Any()
+            ? $"this workflow also names .NET {toMajor}, so keep, replace or remove this line yourself"
             : plan.KeepsOld ? $"a project still lists net{fromMajor}.0 in TargetFrameworks, so add .NET {toMajor} beside this version or replace it yourself" : null;
         foreach (Match m in WorkflowValue.Matches(f.Text))
         {

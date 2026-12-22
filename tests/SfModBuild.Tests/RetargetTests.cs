@@ -166,11 +166,15 @@ public class RetargetTests
 
     /// <summary>A workflow that sets up both versions, or a project that keeps the old one, still needs the old SDK line.</summary>
     [Theory]
-    [InlineData("- dotnet-version: 9.0.x\n- dotnet-version: 10.0.x\n", false, null, 1, "also sets up .NET 10")]
-    [InlineData("- dotnet-version: '10.0.*'\n- dotnet-version: 9.0.321\n", false, "10.0.405", 2, "also sets up .NET 10")]
+    [InlineData("- dotnet-version: 9.0.x\n- dotnet-version: 10.0.x\n", false, null, 1, "also names .NET 10")]
+    [InlineData("- dotnet-version: '10.0.*'\n- dotnet-version: 9.0.321\n", false, "10.0.405", 2, "also names .NET 10")]
+    [InlineData("  dotnet: ['9.0.x', '10.0.x']\n- dotnet-version: 9.0.x\n", false, null, 2, "also names .NET 10")]
+    [InlineData("- dotnet-version: 9.0.x\n- dotnet-version: |\n    9.0\n    10.0\n", false, "10.0.405", 1, "also names .NET 10")]
+    [InlineData("- with: { dotnet-version: 10.0.x }\n- dotnet-version: 9.0.x\n", false, null, 2, "also names .NET 10")]
+    [InlineData("- dotnet-version: 9.0.x\n- dotnet-version: '10'\n", false, null, 1, "also names .NET 10")]
     [InlineData("- dotnet-version: 9.0.x\n", true, null, 1, "still lists net9.0 in TargetFrameworks")]
     [InlineData("- dotnet-version: 9.0.321\n", true, null, 1, "still lists net9.0 in TargetFrameworks")]
-    [InlineData("- dotnet-version: 9.0.x\n- dotnet-version: 8.0.x\n# dotnet-version: 10.0.x\n", false, null, 0, "")]
+    [InlineData("- dotnet-version: 9.0.x\n- dotnet-version: 8.0.x # not 10.0.x\n# dotnet-version: 10.0.x\n", false, null, 0, "")]
     public void AnSdkVersionThatIsStillNeededIsListedAndStays(string yml, bool keeps, string? sdk, int line, string says)
     {
         using var t = new TempDir();
