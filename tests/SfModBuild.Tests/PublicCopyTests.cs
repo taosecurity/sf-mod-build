@@ -125,6 +125,22 @@ public class PublicCopyTests
         Assert.False(Directory.Exists(P(t.Path, "pub")));
     }
 
+    [Theory]
+    [InlineData("utf-8", "", "It grew out of the Secret\nProject build")]
+    [InlineData("utf-8", "", "It grew out of the secret\r\n  project build")]
+    [InlineData("utf-8", "", "the Secret  Project, the Secret\u00A0Project")]
+    [InlineData("utf-16", "\u0001", "the Secret\r\nProject build")]
+    public void AWordOfTwoWordsIsFoundAcrossALineEnd(string encoding, string before, string text)
+    {
+        using var t = new TempDir();
+        MakeMod(t);
+        t.File("mod/private-words.txt", "Secret Project\n");
+        File.WriteAllBytes(P(t.Path, "mod", "README.md"), Encoding.GetEncoding(encoding).GetBytes(before + text));
+        Assert.Equal(1, Copy(out var o, t, "--write"));
+        Assert.Contains("has \"Secret Project\" (publicCopy.words)", o);
+        Assert.Empty(Files(t));
+    }
+
     [Fact]
     public void WordsAreFoundInNamesOwnFilesAndBinaryFiles()
     {

@@ -1277,9 +1277,10 @@ shows where the two differ. `sfmod.json` says what is shared (`files` is require
   there but isn't published, such as build output (never looked at).
 - `words` is a UTF-8 text file with one private word, name or path per line (`#` starts a comment). One in a shared file,
   in one of the public folder's own files or in a name stops the copy. Letter case doesn't matter, a word is found
-  inside longer ones, and `/` or `\` finds both. Inside a zip, `.ba2` or picture only plain text is found.
-  A word can be missed where it is written another way: a letter as an escape (`\u00fc` in a JSON file) or as a letter
-  and a separate accent, or a file that mixes UTF-16 with another encoding. So read the changes before you publish them.
+  inside longer ones, `/` or `\` finds both, and a space also finds a line end. Inside a zip, `.ba2` or picture only
+  plain text is found. A word can be missed where it is written another way: a letter as an escape (`\u00fc` in a JSON
+  file) or as a letter and a separate accent, a comment mark or formatting inside it (a name split over two comment
+  lines), or a file that mixes UTF-16 with another encoding. So read the changes before you publish them.
 - Any other file in the public folder stops it, so a file you no longer share is named until you delete it there.
 - Files are taken as they are on disk, uncommitted changes too. It deletes nothing, runs no git and publishes nothing.
   It doesn't know game files: check that you share no game code yourself.

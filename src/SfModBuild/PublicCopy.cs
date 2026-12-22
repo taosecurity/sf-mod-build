@@ -30,10 +30,10 @@ internal static class PublicCopy
         "  ignored    files and folders there that you don't publish, such as build output git ignores: never looked at\n" +
         "  words      a UTF-8 text file with one private word, name or path per line (# starts a comment). One of them in a\n" +
         "             file or its name stops the copy. Capital letters don't matter, a word is found inside longer ones\n" +
-        "             too, and / or \\ in it finds both. Inside a zip, .ba2 or picture only plain text is found. A word\n" +
-        "             can be missed where it is written another way: a letter as an escape (\\u00fc in a JSON file) or as a\n" +
-        "             letter and a separate accent, or a file that mixes UTF-16 with another encoding. So read the changes\n" +
-        "             before you publish them\n" +
+        "             too, / or \\ in it finds both, and a space in it also finds a line end. Inside a zip, .ba2 or picture\n" +
+        "             only plain text is found. A word can be missed where it is written another way: a letter as an escape\n" +
+        "             (\\u00fc in a JSON file) or as a letter and a separate accent, a comment mark or formatting inside it, or\n" +
+        "             a file that mixes UTF-16 with another encoding. So read the changes before you publish them\n" +
         "  --to       the public folder; it is made when it isn't there\n" +
         "  without --write nothing is written: it lists what is new and what changed\n" +
         "  anything else in the public folder stops it, so a file you no longer share is named until you delete it there\n" +
@@ -227,9 +227,13 @@ internal static class PublicCopy
         }
         return words;
 
-        // C:\Mods also finds C:/Mods and the C:\\Mods of a JSON file
-        static string Pattern(string word, Func<string, string> written) =>
-            string.Join($"(?:{written("\\")}|{written("/")})+", Regex.Split(word, @"[\\/]+").Select(written));
+        // C:\Mods also finds C:/Mods and the C:\\Mods of a JSON file, and a space also finds the line end of wrapped text
+        static string Pattern(string word, Func<string, string> written)
+        {
+            string AnyOf(params string[] these) => $"(?:{string.Join('|', these.Select(written))})+";
+            var (slash, space) = (AnyOf("\\", "/"), AnyOf(" ", "\t", "\r", "\n", "\u00A0"));
+            return string.Join(slash, Regex.Split(word, @"[\\/]+").Select(part => string.Join(space, Regex.Split(part, @"\s+").Select(written))));
+        }
         // a capital letter's bytes aren't its small letter's bytes with another case, so both are spelled out
         static string AnyCase(Encoding e, Rune r)
         {
