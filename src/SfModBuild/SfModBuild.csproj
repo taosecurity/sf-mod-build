@@ -38,4 +38,14 @@
     <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 
+  <!-- art draws with SkiaSharp. Its license and notices go beside the program, in the zip and in the tool package. -->
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="[4.159.0]" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="[4.159.0]" GeneratePathProperty="true" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="[4.159.0]" />
+    <None Include="$(PkgSkiaSharp_NativeAssets_Win32)\LICENSE.txt" Link="SkiaSharp-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(PkgSkiaSharp_NativeAssets_Win32)\THIRD-PARTY-NOTICES.txt" Link="SkiaSharp-THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <Import Project="TrimNative.targets" />
+
 </Project>

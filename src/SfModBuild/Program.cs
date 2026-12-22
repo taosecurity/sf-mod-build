@@ -18,6 +18,7 @@
 //   sf-mod-build kit [sfmod.json] --site nexus|creations --tested <sha256 or checksum file> --out <new folder> [--zip <zip>] [--update <folder>]
 //   sf-mod-build kit --archive <kit folder> --to <new folder> --uploaded "<date and link>"
 //   sf-mod-build public-copy [sfmod.json] --to <folder> [--write]
+//   sf-mod-build art [sfmod.json] [--write]
 //   sf-mod-build --help | --version
 // Exit codes: 0 OK, 1 the build or the check failed, 2 bad input or setup (a wrong option, a missing tool).
 using SfModBuild;
@@ -80,6 +81,9 @@ namespace SfModBuild
             "              it away after your upload\n" +
             "  public-copy copy the files a mod shares from its private project to the folder you publish, and stop on a\n" +
             "              file that isn't shared or holds a private word; a dry run unless --write\n" +
+            "  art         make the store pictures (Nexus, Creations) from your snapshots: crop, paint over, title and\n" +
+            "              caption, at each site's size, and stop on a title outside the area the site keeps visible;\n" +
+            "              a dry run unless --write\n" +
             "options for every command:\n" +
             "  --verbose       troubleshooting log on stderr (lines start \"log: \")\n" +
             "  --log <file>    the same log, with times, written to a file\n" +
@@ -123,6 +127,7 @@ namespace SfModBuild
                     "bump" => RunCommand(args, Bump.Spec, Bump.Usage, p => Bump.Run(p, stdout), stdout),
                     "kit" => RunCommand(args, Kit.Spec, Kit.Usage, p => Description.WithUtf8Console(stdout, w => Kit.Run(p, w)), stdout),
                     "public-copy" => RunCommand(args, PublicCopy.Spec, PublicCopy.Usage, p => Description.WithUtf8Console(stdout, w => PublicCopy.Run(p, w)), stdout),
+                    "art" => RunCommand(args, Art.Spec, Art.Usage, p => Description.WithUtf8Console(stdout, w => Art.Run(p, w)), stdout),
                     "build" => Compile.ReleaseAsked(args[1..], Build.Spec) is { } buildWhy
                         ? Refuse(buildWhy)
                         : RunCommand(args, Build.Spec, Build.Usage, p => Build.Run(p, env, stdout), stdout),

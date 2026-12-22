@@ -1,0 +1,10 @@
+<Project>
+  <!-- Keeps only SkiaSharp's native files for 64-bit Windows and Linux: without this the dotnet tool package holds every
+       platform's, and a publish adds a debug file of about 100 MB. -->
+  <Target Name="TrimNative" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(Extension)' == '.pdb'" />
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)" Condition="'%(Extension)' == '.pdb' or ('%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != 'win-x64' and '%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != 'linux-x64')" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -113,6 +113,26 @@
 //       "own": ["AGENTS.md"],                      what the public folder has of its own: never written
 //       "ignored": ["release"],                    what is there but isn't published: never looked at
 //       "words": "private-words.txt"               one private word per line; a shared file that holds one stops it
+//     },
+//     "art": {                                     the store pictures the art command makes (leave out when unused)
+//       "font": "store/fonts/Title.ttf",           the title's font file (required for a title or a caption)
+//       "textFont": "store/fonts/Text.ttf",        the subtitle's and captions' font file (default: font)
+//       "out": "store/pictures",                   where they go, in a folder for each site
+//       "accent": "#d98f40",                       the color of the rule, the subtitle and the tag
+//       "tag": "MY MOD",                           a short name at the right of each caption bar
+//       "pictures": [{                             one picture for each entry (required)
+//         "size": "nexus-banner",                  the site's size (art --help lists them)
+//         "file": "banner.png",                    its file name, .png or .jpg
+//         "source": "store/shots/ship.png",        the snapshot
+//         "crop": [0, 40, 2560],                   left, top and width in it; the height follows from the size
+//         "cover": [[0, 0, 900, 26, "#101418"]],   rectangles to paint over in it: left, top, width, height, color
+//         "title": {
+//           "lines": ["MY MOD"], "subtitle": "OPENS DOORS",
+//           "height": 72, "center": [990, 140],    a capital letter's height and the title's middle, in the picture
+//           "bar": "right"                         darkens that side behind it: left, right, top, bottom or none
+//         },
+//         "caption": "The new door"                a caption bar along the bottom
+//       }]
 //     }
 //   }
 //
@@ -329,6 +349,18 @@ internal sealed class SfModProject
     /// file's full path.</summary>
     public sealed record ShareList(IReadOnlyList<string> Files, IReadOnlyList<string> LeaveOut, IReadOnlyList<string> Own, IReadOnlyList<string> Ignored, string? Words);
 
+    /// <summary>art: the store pictures the art command makes; null when sfmod.json has none.</summary>
+    public ArtSection? Art { get; init; }
+
+    /// <summary>The art section. Paths are full; colors are "#rrggbb".</summary>
+    public sealed record ArtSection(string Out, string? Font, string? TextFont, string Accent, string? Tag, IReadOnlyList<ArtPicture> Pictures);
+
+    /// <summary>One picture: Crop is left, top and width in the snapshot (null: as much of its middle as fits).</summary>
+    public sealed record ArtPicture(ArtSize Size, string File, string Source, IReadOnlyList<int>? Crop, IReadOnlyList<(IReadOnlyList<int> Box, string Color)> Cover, ArtTitle? Title, string? Caption);
+
+    /// <summary>A picture's title: Height is a capital letter's; Center is null for the middle of the visible area.</summary>
+    public sealed record ArtTitle(IReadOnlyList<string> Lines, string? Subtitle, int Height, IReadOnlyList<int>? Center, string Bar);
+
     /// <summary>True for a version sfmod.json takes: up to four numbers with dots.</summary>
     public static bool IsVersion(string text) => Regex.IsMatch(text, @"^[0-9]+(\.[0-9]+){0,3}\z");
 
@@ -385,7 +417,11 @@ internal sealed class SfModProject
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return e.Message; }
     }
 
-    static readonly string[] TopFields = { "$schema", "name", "version", "plugin", "scripts", "builder", "steps", "dist", "stage", "xbox", "creationsOut", "assets", "archives", "parts", "zip", "check", "voice", "creations", "bump", "kit", "publicCopy" };
+    static readonly string[] TopFields = { "$schema", "name", "version", "plugin", "scripts", "builder", "steps", "dist", "stage", "xbox", "creationsOut", "assets", "archives", "parts", "zip", "check", "voice", "creations", "bump", "kit", "publicCopy", "art" };
+    static readonly string[] ArtFields = { "font", "textFont", "out", "accent", "tag", "pictures" };
+    static readonly string[] ArtPictureFields = { "size", "file", "source", "crop", "cover", "title", "caption" };
+    static readonly string[] ArtTitleFields = { "lines", "subtitle", "height", "center", "bar" };
+    static readonly string[] ArtBars = { "left", "right", "top", "bottom", "none" };
     static readonly string[] PublicCopyFields = { "files", "leaveOut", "own", "ignored", "words" };
     static readonly string[] KitFields = { "nexus", "creations" };
     static readonly string[] KitSiteFields = { "texts", "fields", "pictures" };
@@ -599,6 +635,7 @@ internal sealed class SfModProject
             var (bumpNumber, bumpPlaces) = Bump(root);
             var kitSites = Kit(root);
             var share = PublicCopy(root);
+            var art = Art(root);
 
             if (plugin == null || name == null || version == null || builder == null || steps == null || dist == null
                 || stage == null || creationsOut == null || parts == null || !assetsOk || !voiceOk || extra == null || zipName == null || zipFolder == null || zipFiles == null || zipArchives == null || checkArgs == null)
@@ -611,7 +648,7 @@ internal sealed class SfModProject
                 CreationsOut = creationsOut, Parts = parts, Archives = extra, ZipName = zipName, ZipFolder = zipFolder, ZipFiles = zipFiles, ZipArchives = zipArchives,
                 Checker = checker, CheckRequired = checkRequired, CheckArgs = checkArgs, CheckMovedRefs = movedRefs, ZipSplit = zipSplit, Voice = voice,
                 CreationsFeatures = featuresFile, CreationsDrop = creationsDrop, CreationsDropSentences = creationsDropSentences,
-                BumpNumber = bumpNumber, BumpPlaces = bumpPlaces, KitSites = kitSites, PublicCopy = share,
+                BumpNumber = bumpNumber, BumpPlaces = bumpPlaces, KitSites = kitSites, PublicCopy = share, Art = art,
             };
             foreach (var a in zipArchives)
                 if (extra.Any(x => string.Equals(x.Name, a, StringComparison.OrdinalIgnoreCase)))
@@ -1996,7 +2033,120 @@ internal sealed class SfModProject
             return new ShareList(files, Paths("leaveOut"), Paths("own"), Paths("ignored"), words == null ? null : PathOf(words, "publicCopy.words"));
         }
 
+        /// <summary>The art section. Whether the snapshots and fonts are there is the art command's check, not a build's.</summary>
+        ArtSection? Art(JsonElement root)
+        {
+            if (!root.TryGetProperty("art", out var a) || a.ValueKind == JsonValueKind.Null) return null;
+            const string example = "{ \"size\": \"nexus-main\", \"file\": \"main.png\", \"source\": \"store/shots/ship.png\" }";
+            if (a.ValueKind != JsonValueKind.Object)
+            {
+                Error("art", $"it is a {Kind(a)}, not an object.", $"write it like \"art\": {{ \"pictures\": [{example}] }}, or leave it out.");
+                return null;
+            }
+            Fields(a, "art.", ArtFields);
+            string? FileOf(JsonElement obj, string name, string field, bool required, string text)
+            {
+                if (String(obj, name, required, text, field) is not { } value) return null;
+                if (!NamesFolder(value)) return PathOf(value, field);
+                Error(field, $"\"{value}\" names a folder, not a file.", $"give the file's path relative to sfmod.json, for example {text}.");
+                return null;
+            }
+            var font = FileOf(a, "font", "art.font", false, "\"store/fonts/Title.ttf\"");
+            var textFont = FileOf(a, "textFont", "art.textFont", false, "\"store/fonts/Text.ttf\"");
+            var output = Folder(a, "out", "store/pictures", "art.out");
+            if (output != null && !IsUnder(output, folder)) Error("art.out", $"{output} isn't a folder inside the mod's folder.", "give a folder of its own there, for example \"store/pictures\".");
+            var accent = String(a, "accent", false, "\"#d98f40\"", "art.accent") ?? "#d98f40";
+            Color(accent, "art.accent");
+            var tag = String(a, "tag", false, "\"MY MOD\"", "art.tag");
+            var pictures = new List<ArtPicture>();
+            if (!a.TryGetProperty("pictures", out var list) || list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
+                Error("art.pictures", "it isn't a list with at least one picture.", $"write it like \"pictures\": [{example}].");
+            else
+                for (var i = 0; i < list.GetArrayLength(); i++)
+                    if (ArtPicture(list[i], $"art.pictures[{i}]", example, FileOf) is { } picture) pictures.Add(picture);
+            foreach (var twice in pictures.GroupBy(p => $"{p.Size.Site}/{p.File}", StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+                Error("art.pictures", $"{twice.Count()} pictures would be {twice.Key}.", "give each its own file name.");
+            return output == null ? null : new ArtSection(output, font, textFont ?? font, accent, tag, pictures);
+        }
+
+        ArtPicture? ArtPicture(JsonElement e, string field, string example, Func<JsonElement, string, string, bool, string, string?> fileOf)
+        {
+            if (e.ValueKind != JsonValueKind.Object)
+            {
+                Error(field, $"it is a {Kind(e)}, not an object.", $"write it like {example}.");
+                return null;
+            }
+            Fields(e, field + ".", ArtPictureFields);
+            var sizeName = String(e, "size", true, "\"nexus-main\"", field + ".size");
+            var size = SfModBuild.Art.Sizes.FirstOrDefault(s => s.Name == sizeName);
+            if (sizeName != null && size == null) Error(field + ".size", $"\"{sizeName}\" isn't a size art knows.", $"use one of {string.Join(", ", SfModBuild.Art.Sizes.Select(s => s.Name))}.");
+            var file = String(e, "file", true, "\"main.png\"", field + ".file");
+            if (file != null && (!GoodFileName(file) || file.IndexOfAny(new[] { '/', '\\' }) >= 0 || !SfModBuild.Art.Types.Contains(Path.GetExtension(file).ToLowerInvariant())))
+            {
+                Error(field + ".file", $"\"{file}\" isn't a plain file name ending in {string.Join(" or ", SfModBuild.Art.Types)}.", "give only the name, for example \"main.png\"; art.out says where it goes.");
+                file = null;
+            }
+            var source = fileOf(e, "source", field + ".source", true, "\"store/shots/ship.png\"");
+            var crop = Numbers(e, "crop", 3, field + ".crop", "[0, 40, 2560] (left, top, width)");
+            if (crop is [_, _, < 1]) Error(field + ".crop", "its width is less than 1.", "give left, top and width in the snapshot's pixels, for example [0, 40, 2560].");
+            var cover = new List<(IReadOnlyList<int>, string)>();
+            const string rectangle = "[0, 0, 900, 26] or [0, 0, 900, 26, \"#101418\"] (left, top, width, height, color)";
+            if (e.TryGetProperty("cover", out var c) && c.ValueKind != JsonValueKind.Null)
+            {
+                if (c.ValueKind != JsonValueKind.Array) Error(field + ".cover", $"it is a {Kind(c)}, not a list.", $"write it as a list of rectangles, each {rectangle}.");
+                else
+                    for (var i = 0; i < c.GetArrayLength(); i++)
+                    {
+                        var (r, at) = (c[i], $"{field}.cover[{i}]");
+                        var parts = r.ValueKind == JsonValueKind.Array ? r.EnumerateArray().ToList() : new List<JsonElement>();
+                        var color = parts.Count == 5 && parts[4].ValueKind == JsonValueKind.String ? parts[4].GetString()! : "#080c10";
+                        var box = parts.Take(4).Select(Whole).ToList();
+                        if (parts.Count is not (4 or 5) || (parts.Count == 5 && parts[4].ValueKind != JsonValueKind.String) || box.Contains(null) || box[2] < 1 || box[3] < 1)
+                            Error(at, "it isn't a rectangle.", $"write {rectangle}.");
+                        else if (Color(color, at)) cover.Add((box.Select(n => n!.Value).ToList(), color));
+                    }
+            }
+            ArtTitle? title = null;
+            if (e.TryGetProperty("title", out var t) && t.ValueKind != JsonValueKind.Null)
+            {
+                if (t.ValueKind != JsonValueKind.Object) Error(field + ".title", $"it is a {Kind(t)}, not an object.", "write it like \"title\": { \"lines\": [\"MY MOD\"], \"height\": 72 }.");
+                else
+                {
+                    Fields(t, field + ".title.", ArtTitleFields);
+                    var lines = StringList(t, "lines", field + ".title.lines", "[\"MY MOD\"]");
+                    if (lines.Count == 0) Error(field + ".title.lines", "it has no text.", "write each line of the title, for example [\"MY MOD\"].");
+                    var height = t.TryGetProperty("height", out var h) ? Whole(h) : null;
+                    if (height is not >= 8 || height > size?.Height) Error(field + ".title.height", "it isn't a whole number from 8 to the picture's height.", "give a capital letter's height in the finished picture, for example \"height\": 72.");
+                    var bar = String(t, "bar", false, "\"right\"", field + ".title.bar") ?? "none";
+                    if (!ArtBars.Contains(bar)) Error(field + ".title.bar", $"\"{bar}\" isn't a side.", $"use one of {string.Join(", ", ArtBars)}.");
+                    title = new(lines, String(t, "subtitle", false, "\"OPENS DOORS\"", field + ".title.subtitle"), height ?? 8,
+                        Numbers(t, "center", 2, field + ".title.center", "[990, 140] (across, down)"), bar);
+                }
+            }
+            var caption = String(e, "caption", false, "\"The new door\"", field + ".caption");
+            return size == null || file == null || source == null ? null : new ArtPicture(size, file, source, crop, cover, title, caption);
+        }
+
         // ---- small readers ----
+
+        /// <summary>A whole number a picture can use, else null.</summary>
+        static int? Whole(JsonElement e) => e.ValueKind == JsonValueKind.Number && e.TryGetInt32(out var n) && n is >= -100_000 and <= 100_000 ? n : null;
+
+        List<int>? Numbers(JsonElement obj, string name, int count, string field, string example)
+        {
+            if (!obj.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null) return null;
+            var numbers = v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(Whole).ToList() : new List<int?>();
+            if (numbers.Count == count && !numbers.Contains(null)) return numbers.Select(n => n!.Value).ToList();
+            Error(field, $"it isn't a list of {count} whole numbers.", $"write it like \"{name}\": {example}.");
+            return null;
+        }
+
+        bool Color(string text, string field)
+        {
+            if (Regex.IsMatch(text, @"^#[0-9a-fA-F]{6}\z")) return true;
+            Error(field, $"\"{text}\" isn't a color.", "write # and six digits, for example \"#d98f40\".");
+            return false;
+        }
 
         void Fields(JsonElement obj, string prefix, string[] known)
         {

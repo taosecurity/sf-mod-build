@@ -50,8 +50,9 @@ internal static class PublicCopy
     /// <summary>One word of the words file, as a search in text and in the bytes of a file that isn't text.</summary>
     sealed record Word(string Text, Regex InText, Regex InBytes);
 
-    /// <summary>A file to write: what is there now (null when it is new) and what goes there.</summary>
-    sealed record Change(string Relative, string From, string To, byte[]? Old, byte[] New);
+    /// <summary>A file to write: what is there now (null when it is new) and what goes there. A new file takes the
+    /// permissions of From (null when it isn't a copy). art uses it too.</summary>
+    internal sealed record Change(string Relative, string? From, string To, byte[]? Old, byte[] New);
 
     public static int Run(ParsedArgs p, TextWriter stdout)
     {
@@ -139,7 +140,7 @@ internal static class PublicCopy
         var made = $"{Count(changes.Count, "file")} ({changes.Count(c => c.Old == null)} new, {changes.Count(c => c.Old != null)} changed)";
         if (changes.Count == 0) stdout.WriteLine($"RESULT: OK, nothing to copy: {Common.OneLine(target)} matches the {Count(files.Count, "file")} you share");
         else if (!write) stdout.WriteLine($"RESULT: OK, dry run: would copy {made}; {files.Count - changes.Count} already match. Run again with --write to copy them");
-        else if (WriteAll(changes) is { } failed) return Cannot(stdout, failed);
+        else if (WriteAll(changes, "The public folder") is { } failed) return Cannot(stdout, failed);
         else stdout.WriteLine($"RESULT: OK, copied {made} to {Common.OneLine(target)}; {files.Count - changes.Count} already matched. Next: read the changes there, then commit and publish them yourself");
         return ExitCodes.Ok;
     }
@@ -243,8 +244,9 @@ internal static class PublicCopy
         return Plain(a) == Plain(b);
     }
 
-    /// <summary>Writes every change, or none: when one fails, the ones before it are undone. Null when done, else why.</summary>
-    static string? WriteAll(List<Change> changes)
+    /// <summary>Writes every change, or none: when one fails, the ones before it are undone. Null when done, else why;
+    /// <paramref name="folder"/> is what the message calls the place written to.</summary>
+    internal static string? WriteAll(List<Change> changes, string folder)
     {
         const string temp = ".sfmb-copy.tmp";
         var done = new List<Change>();
@@ -267,7 +269,7 @@ internal static class PublicCopy
                     done.Add(c);   // from here on it is this run's file, so an undo deletes it
                     fs.Write(c.New);
                 }
-                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(c.To, File.GetUnixFileMode(c.From));
+                if (c.From != null && !OperatingSystem.IsWindows()) File.SetUnixFileMode(c.To, File.GetUnixFileMode(c.From));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -279,7 +281,7 @@ internal static class PublicCopy
                 foreach (var d in Enumerable.Reverse(folders))
                     try { Directory.Delete(d); } catch (Exception e2) when (e2 is IOException or UnauthorizedAccessException) { Log.Write($"public-copy: {d}: {e2.Message}"); }
                 return $"{Shown(c.Relative)} couldn't be written: {e.Message} "
-                    + (stuck.Count == 0 ? "The public folder is as it was. Fix: close the program that holds the file, or clear its read-only mark, then run again"
+                    + (stuck.Count == 0 ? $"{folder} is as it was. Fix: close the program that holds the file, or clear its read-only mark, then run again"
                         : $"These files have the new text and couldn't be put back: {string.Join(", ", stuck)}. Fix: restore them from git or your copy, then run again");
             }
         }

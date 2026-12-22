@@ -19,6 +19,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\SfModBuild\SfModBuild.csproj" />
   </ItemGroup>
+  <Import Project="..\..\src\SfModBuild\TrimNative.targets" />
 
   <ItemGroup>
     <None Include="samples\**" CopyToOutputDirectory="PreserveNewest" />
