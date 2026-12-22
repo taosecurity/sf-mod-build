@@ -196,9 +196,9 @@ public partial class ZipCheckBuildTests
 
     // ---- check
 
-    /// <summary>A fake checker: OK unless the zip name has "bad" in it; records nothing itself (env.Execs does).</summary>
+    /// <summary>A fake checker: OK unless the zip name has "-bad-" in it (a temp folder's random name can hold "bad"); records nothing itself (env.Execs does).</summary>
     static ProcessResult FakeChecker(string exe, string args, string workDir) =>
-        args.Contains("bad")
+        args.Contains("-bad-")
             ? new ProcessResult(1, "PROBLEM  plugin-name: made-up problem\nRESULT: FAIL (1 problems, 0 to review, 0 warnings)\n")
             : new ProcessResult(0, "WARNING  made-up warning\nRESULT: OK (0 problems, 0 to review, 1 warnings)\n");
 
