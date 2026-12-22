@@ -312,11 +312,15 @@ internal static class Voice
             return ExitCodes.BadInput;
         }
 
+        var cachePath = Path.Combine(voice.Out, "cache.json");
+        var cache = ReadCache(cachePath);
+
         // 4. lines with no WAV and nothing shipped take the recording of the same voice type and number from a
         // voice.reuse plugin, copied as it is
         var reused = new List<Reused>();
         if (voice.Reuse.Count > 0 && unfilled.Count > 0)
         {
+            if (!Forget(cachePath, cache, unfilled.Select(l => l.Key), stdout)) return ExitCodes.BadInput;
             var found = Reuse(project, voice, env, stdout, checker, data, masters, unfilled, (l, ext) => Path.Combine(voice.Data, Rel(project.Plugin, l, ext)));
             if (found == null) return ExitCodes.BadInput;
             reused = found;
@@ -376,11 +380,10 @@ internal static class Voice
 
         // 6. which lines need making (the cache key is the line's whole target, so a master's line and my own line
         // with the same number never share an entry; my own lines keep their 0.6.0 keys)
-        var cachePath = Path.Combine(voice.Out, "cache.json");
-        var cache = ReadCache(cachePath);
         var wwiseChoice = new WwiseChoice(p.Get("--wwise"));
         var newCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var todo = new Dictionary<Group, List<(Line Line, string Wav, string Face)>>();
+        var todoKeys = new List<string>();
         foreach (var g in groups)
         {
             todo[g] = new List<(Line, string, string)>();
@@ -397,7 +400,11 @@ internal static class Voice
                 var key = g.Owner == project.Plugin ? w.Line.Key : g.Owner.ToLowerInvariant() + "\\" + w.Line.Key;
                 newCache[key] = hash;
                 var made = File.Exists(Path.Combine(voice.Data, Rel(g.Owner, w.Line, ".wem"))) && (face == "none" || File.Exists(Path.Combine(voice.Data, Rel(g.Owner, w.Line, ".ffxanim"))));
-                if (!(made && cache.TryGetValue(key, out var old) && old == hash)) todo[g].Add((w.Line, w.Wav, face));
+                if (!(made && cache.TryGetValue(key, out var old) && old == hash))
+                {
+                    todo[g].Add((w.Line, w.Wav, face));
+                    todoKeys.Add(key);
+                }
             }
         }
         var ownTodo = todo[groups[0]].Count;
@@ -417,6 +424,7 @@ internal static class Voice
                 stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({why}).");
                 return ExitCodes.BadInput;
             }
+            if (!Forget(cachePath, cache, todoKeys, stdout)) return ExitCodes.BadInput;
             var tools = Path.Combine(game.Folder, "Tools");
             // one Wwise run and one lip pass per plugin folder: my own lines as in 0.6.0, each replaced master in
             // work\replace\<master>, so lines with the same voice type and number never meet
@@ -1249,6 +1257,24 @@ internal static class Voice
             Log.Write($"voice: the cache {path} can't be read ({e.Message}); every line is made again");
         }
         return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Takes lines out of the cache, on disk too, before their files in voice.out\data are replaced. If the run
+    /// then fails, the cache doesn't say those files still match the old WAVs and texts. False (with the RESULT line)
+    /// when the cache can't be written.</summary>
+    static bool Forget(string path, Dictionary<string, string> cache, IEnumerable<string> keys, TextWriter stdout)
+    {
+        if (keys.Count(cache.Remove) == 0) return true;
+        try
+        {
+            WriteCache(path, cache);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({path} can't be written: {e.Message}. Fix: close any program using it and run again).");
+            return false;
+        }
     }
 
     static void WriteCache(string path, Dictionary<string, string> cache) =>

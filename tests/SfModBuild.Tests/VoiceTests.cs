@@ -190,7 +190,7 @@ public partial class VoiceTests
                 case "LipGenerator":
                     LipArgs.Add(args);
                     var name = Regex.Match(args, "-OutputFileName:(\\S+)").Groups[1].Value;
-                    File.WriteAllText(Path.Combine(workDir, name), "animset");
+                    File.WriteAllText(Path.Combine(workDir, name), "lips of " + a[1]);
                     return new ProcessResult(0, "");
                 case "ffxc":
                     var outDir = a.First(x => x.StartsWith("-o=", StringComparison.Ordinal))[3..];
@@ -198,7 +198,7 @@ public partial class VoiceTests
                     {
                         var to = Path.Combine(outDir, "StarfieldHumanFemale", "x86", m.Groups[1].Value + "_group", m.Groups[1].Value + ".ffxanim");
                         Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                        File.WriteAllText(to, "ffxanim");
+                        File.WriteAllText(to, File.ReadAllText(Path.Combine(workDir, m.Groups[1].Value + ".animset")));
                     }
                     return new ProcessResult(0, "1 succeeded");
                 case "Archive2":
@@ -268,6 +268,72 @@ public partial class VoiceTests
         Assert.Contains("1 to make, 1 unchanged", o);
         Assert.Single(Regex.Matches(r.WwiseSources[1], "<Source "));
         Assert.Equal("wem of wav one, new take", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B3.wem")));
+    }
+
+    /// <summary>Runs the step with a LipGenerator that fails for one line, then puts the working one back.</summary>
+    static void FailsAtTheLipsOf(Rig r, string file, params string[] more)
+    {
+        var real = r.Env.ExecResult!;
+        r.Env.ExecResult = (exe, args, dir) =>
+            Path.GetFileNameWithoutExtension(exe) == "LipGenerator" && args.Contains(file) ? new ProcessResult(1, "can't read the wav") : real(exe, args, dir);
+        Assert.Equal(ExitCodes.Failed, r.Run(out var o, more));
+        Assert.Contains("RESULT: FAILED, LipGenerator made no animation set for", o);
+        r.Env.ExecResult = real;
+    }
+
+    // 0.12.0 (the voice cache CRIT): a failed run had already put new files in voice.out\data while cache.json still
+    // named the old ones, so undoing the change made the next run call the line unchanged and ship the rejected file
+    [Fact]
+    public void AWavPutBackAfterAFailedLipRunIsMadeAgain()
+    {
+        using var r = new Rig();
+        Assert.Equal(0, r.Run(out _));
+        r.Wav("npcfmyvoice", "0001A2B3", "a bad take");
+        FailsAtTheLipsOf(r, "0001A2B3");
+        r.Wav("npcfmyvoice", "0001A2B3", "wav one");
+        Assert.Equal(0, r.Run(out var o));
+        Assert.Equal("wem of wav one", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B3.wem")));
+        // only that line: the failed run didn't touch the other one
+        Assert.Contains("1 to make, 1 unchanged", o);
+    }
+
+    [Fact]
+    public void ASpokenTextTakenOutAfterAFailedRunLeavesNoLipFileOfItsWords()
+    {
+        // two voice types: the first one's lip files are in place when the second one's fail
+        using var r = new Rig(SpokenJson("{ }"));
+        r.Tsv += Row("npcfother", "0001A2B5", "Goodbye.");
+        r.Wav("npcfother", "0001A2B5", "wav three");
+        Assert.Equal(0, r.Run(out _));
+        File.WriteAllText(r.Sfmod, SpokenJson("""{ "npcfmyvoice/0001A2B3": "The wrong words." }"""));
+        r.Wav("npcfother", "0001A2B5", "a bad take");
+        FailsAtTheLipsOf(r, "0001A2B5");
+        Assert.Equal("lips of The wrong words.", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B3.ffxanim")));
+        File.WriteAllText(r.Sfmod, SpokenJson("{ }"));
+        r.Wav("npcfother", "0001A2B5", "wav three");
+        Assert.Equal(0, r.Run(out var o));
+        Assert.Equal("lips of Hello there.", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B3.ffxanim")));
+        Assert.Equal("wem of wav three", File.ReadAllText(r.Data("npcfother", "0001A2B5.wem")));
+        Assert.Contains("2 to make, 1 unchanged", o);
+    }
+
+    [Fact]
+    public void AWavPutBackAfterAFailedRunReplacesTheReusedCopy()
+    {
+        using var r = new Rig(ReuseJson);
+        var masters = r.T.Dir("masters");
+        r.Archive(Path.Combine("masters", "HelperCrew - Main.ba2"),
+            Voiced("HelperCrew.esm", "npcfmyvoice", "0001A2B3", ".wem", "her recording"), Voiced("HelperCrew.esm", "npcfmyvoice", "0001A2B3", ".ffxanim", "her lips"));
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        File.Delete(r.Mod("Voice", "npcfmyvoice", "0001A2B3.wav"));
+        r.Wav("npcfmyvoice", "0001A2B4", "a bad take");
+        FailsAtTheLipsOf(r, "0001A2B4", "--masters-dir", masters);
+        Assert.Equal("her recording", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B3.wem")));
+        r.Wav("npcfmyvoice", "0001A2B3", "wav one");
+        r.Wav("npcfmyvoice", "0001A2B4", "wav two");
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        Assert.Equal("wem of wav one", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B3.wem")));
+        Assert.Equal("lips of Hello there.", File.ReadAllText(r.Data("npcfmyvoice", "0001A2B3.ffxanim")));
     }
 
     [Fact]

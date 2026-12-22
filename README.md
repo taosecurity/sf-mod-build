@@ -1227,7 +1227,6 @@ RESULT: OK, dry run: would make 1 edit in 1 file; 4 places left by hand. Run aga
 - `rename` reads `bej-exceptions.txt` only from the project folder (or `--exceptions`). A project whose only list sits in a subfolder (`Data\bej-exceptions.txt` beside the plugin) keeps nothing (the run says `kept: no bej-exceptions.txt in the project folder` and `0 kept`), and that subfolder is left out as a sub-project with a WARNING: move the list to the project folder, or give it with `--exceptions Data\bej-exceptions.txt`.
 - A voice section whose step makes no files still blocks your own `Main` archive suffix, and a reuse-only section that sets `wwiseProject` or `faces` gets no note that they are unused.
 - A `builder.prebuilt` build checks dist against the game installs found, not against `--game`.
-- If a `voice` run fails after `voice.reuse` copied a recording over a line that used to have a WAV, putting that WAV back can leave the copy in place. Delete `.build\voice` after a failed run that changed which lines have WAVs.
 
 ## Setup checks in doctor
 
