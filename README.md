@@ -993,7 +993,7 @@ RESULT: OK, BejMovedDemo-spike-0.1.1.zip passed the release check
 ### Move a tool to the next .NET version: `retarget`
 
 `sf-mod-build retarget` moves a .NET tool's folder, such as a mod's builder, from one .NET version to the next. It
-edits only two kinds of place:
+takes a folder, not a project file, and moves every project in it and below. It edits only two kinds of place:
 
 - `TargetFramework` in `.csproj`, `.fsproj`, `.vbproj`, `.props` and `.targets` files, when its whole value is
   `--from` (`net9.0-windows` keeps `-windows`);

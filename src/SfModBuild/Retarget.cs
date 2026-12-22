@@ -17,7 +17,8 @@ internal static class Retarget
     public const string Usage =
         "usage: sf-mod-build retarget [folder] --from <netN.0> --to <netN.0> [--sdk <version>] [--write] [--verbose]\n" +
         "                             [--log <file>]\n" +
-        "  moves a .NET tool's folder (such as a mod's builder) from one .NET version to the next. It edits only:\n" +
+        "  moves a .NET tool's folder (such as a mod's builder) from one .NET version to the next. It takes a\n" +
+        "  folder, not a project file, and moves every project in it and below. It edits only:\n" +
         "  - TargetFramework in .csproj, .fsproj, .vbproj, .props and .targets files (net9.0-windows keeps -windows)\n" +
         "  - the SDK version in global.json: --sdk is the new one. Without --sdk that version is listed\n" +
         "  Everything else that names the old version is listed with its line for you to change: the SDK versions in\n" +
@@ -129,9 +130,8 @@ internal static class Retarget
         if (Major(to) is not { } toMajor) return Cannot(stdout, NotATarget("--to", to, "net10.0"));
         if (from == null) return Cannot(stdout, "say which .NET version the tool is on now with --from, for example: --from net9.0");
 
-        var target = Path.GetFullPath(p.Positionals.Count > 0 ? p.Positionals[0] : ".");
-        var root = File.Exists(target) ? Path.GetDirectoryName(target)! : target;
-        if (!Directory.Exists(root)) return Cannot(stdout, $"{Common.OneLine(root)} isn't a folder. Give the tool's folder (the one with its project, README and .github)");
+        var root = Path.GetFullPath(p.Positionals.Count > 0 ? p.Positionals[0] : ".");
+        if (!Directory.Exists(root)) return Cannot(stdout, $"{Common.OneLine(root)} isn't a folder. Give the tool's folder (the one with its project, README and .github): every project in it and below is moved");
         if (Major(from) is not { } fromMajor) return Cannot(stdout, NotATarget("--from", from, "net9.0"));
         if (toMajor <= fromMajor) return Cannot(stdout, $"--to {to} must be higher than --from {from}");
         if (sdk != null && (FullSdk.Match(sdk) is not { Success: true } s || int.Parse(s.Groups[1].Value) != toMajor))

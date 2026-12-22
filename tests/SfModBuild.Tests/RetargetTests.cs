@@ -621,6 +621,23 @@ public class RetargetTests
         Assert.Contains("holds no .NET project file", o);
     }
 
+    /// <summary>Every project in the folder is moved, so naming one project must not quietly move the others.</summary>
+    [Theory]
+    [InlineData("App.csproj")]
+    [InlineData("global.json")]
+    public void AFileInPlaceOfTheFolderIsRefusedAndNothingIsWritten(string named)
+    {
+        using var t = new TempDir();
+        t.File("App.csproj", Project(""));
+        t.File("lib/Lib.csproj", Project(""));
+        t.File("global.json", "{ \"sdk\": { \"version\": \"9.0.321\" } }\n");
+        var before = Snapshot(t.Path);
+        Assert.Equal(2, Move(out var o, P(t.Path, named), "--sdk", "10.0.405", "--write"));
+        Assert.Contains($"RESULT: CANNOT RETARGET ({P(t.Path, named)} isn't a folder. Give the tool's folder", o);
+        Assert.Contains("every project in it and below is moved", o);
+        AssertUnchanged(t.Path, before);
+    }
+
     /// <summary>--from and --to are rename's options too; a missing value is explained for the command that was run.</summary>
     [Fact]
     public void AMissingValueIsExplainedForThisCommand()

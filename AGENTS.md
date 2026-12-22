@@ -188,7 +188,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 - Move a .NET tool's folder (such as a mod's builder) to the next .NET version: `sf-mod-build retarget [folder]
   --from net9.0 --to net10.0 [--sdk 10.0.405] [--write]`. Ask the person for the SDK version; the command never looks
   it up. Without `--write` it only lists what would change: show the person the list, and add `--write` only when they
-  agree. It edits TargetFramework and the SDK version in global.json. The SDK versions in workflows are listed,
+  agree. It takes a folder, not a project file, and moves every project in it and below.
+  It edits TargetFramework and the SDK version in global.json. The SDK versions in workflows are listed,
   not changed: ask the person whether a workflow still needs the old .NET. Every `by hand` line is left for you: a lock
   file is remade with `dotnet restore <project> --force-evaluate`, never by hand, and each package is listed with its
   version, so ask the person which version to use. Example: on a made-up tool `MyTool` the dry run ends
