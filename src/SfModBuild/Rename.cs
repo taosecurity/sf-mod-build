@@ -197,7 +197,7 @@ internal static class Rename
     }
 
     /// <summary>Writes a file by way of a new one beside it (its name and the ending given), so a write that fails leaves
-    /// the old file whole. retarget uses it too.</summary>
+    /// the old file whole. retarget and bump use it too.</summary>
     internal static void ReplaceFile(string path, byte[] bytes, string tempEnding)
     {
         var temp = path + tempEnding;

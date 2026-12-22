@@ -4,7 +4,8 @@
 //                              (meshes, materials, terrain, sounds ...); packed with -compression=None when it holds a
 //                              .wem or .ffxanim, which play silent when stored compressed
 //   "<plugin> - Textures.ba2"  the loose .dds files from assets.source, packed with -format=DDS
-//   "<part> - Main.ba2"        each part's compiled scripts (<stage>/parts/<part>/Scripts), for a part with scripts
+//   "<part> - Main.ba2"        each part's compiled scripts (<stage>/parts/<part>/Scripts) and its own general loose files
+//                              (assets in its parts entry); "<part> - Textures.ba2" holds the part's own .dds files
 //   "<plugin> - <suffix>.ba2"  each entry of the top-level archives list: its source folder packed as it is (with
 //                              -compression=None and -format=DDS when asked), or its ready file copied (not with xbox)
 // With "xbox": true it also makes the Creations upload set: what earlier builds made in creations-out is deleted (anything else there stops it), dist's files are copied into it,
@@ -17,6 +18,10 @@
 // archives from dist (names match without case), and with "xbox" on it refuses any other .ba2 in dist (sf-mod-build
 // ships only the archives it builds; zip.archives can't be used with "xbox"), so the Creations set never silently lacks an archive. With nothing to pack and "xbox" on, it deletes
 // the mod's own old archives from creations-out too.
+// Once a part has archives, each plugin is a Creation of its own: its set (the plugin, its PC archives and their _xbox and
+// _ps ones, made the same way) goes in creations-out\<plugin base>, and the main plugin's set also takes the rest of
+// dist. Without such a part, creations-out is the one set, part plugins included. A part's assets may hold no .wem with
+// "xbox" on (the loader refuses it).
 // A scripts-only mod is packed straight from <stage>/Scripts, as before loose files were supported. With loose files,
 // each archive's files are first copied into <stage>/pack/<archive>, so every archive has one root.
 // Exit 0 when every archive was made (or there is nothing to pack), 1 when Archive2 failed, 2 bad input or setup.
@@ -27,11 +32,13 @@ internal static class Pack
     public const string Usage =
         "usage: sf-mod-build pack [<sfmod.json or its folder>] [--game <game folder>] [--verbose] [--log <file>]\n" +
         "  packs the compiled scripts and the loose files (assets) into \"<plugin> - Main.ba2\" and \"<plugin> - Textures.ba2\"\n" +
-        "  in dist with the Creation Kit's Archive2, packs each part's scripts into \"<part> - Main.ba2\", and makes each\n" +
-        "  archive in the archives list (packed from its source folder, or copied from its file); with \"xbox\": true\n" +
+        "  in dist with the Creation Kit's Archive2, packs each part's scripts and loose files the same way into\n" +
+        "  \"<part> - Main.ba2\" and \"<part> - Textures.ba2\", and makes each archive in the archives list\n" +
+        "  (packed from its source folder, or copied from its file); with \"xbox\": true\n" +
         "  also makes creations-out (dist's files plus the \"_xbox\" and \"_ps\" archives, with the voice step's console\n" +
         "  copies of every .wem in Main_xbox and Main_ps), first deleting what earlier builds made there (it stops if\n" +
-        "  creations-out holds anything else); then runs steps.afterPack";
+        "  creations-out holds anything else); once a part has archives, each plugin's set goes in creations-out\\<plugin>;\n" +
+        "  then runs steps.afterPack";
 
     public static readonly ArgSpec Spec = new(new[] { "--game" }, Array.Empty<string>(), MaxPositionals: 1);
 
@@ -47,7 +54,7 @@ internal static class Pack
     {
         var project = Common.LoadProject(p, stdout, "CANNOT PACK");
         if (project == null) return ExitCodes.BadInput;
-        if (!project.HasMainArchive && !project.HasTexturesArchive && project.Archives.Count == 0 && !project.Parts.Any(x => x.Scripts != null))
+        if (!project.HasMainArchive && !project.HasTexturesArchive && project.Archives.Count == 0 && !project.Parts.Any(x => x.ArchiveNames.Any()))
         {
             // archives from an earlier build that had scripts or loose files must not stay in dist and reach the zip;
             // the game folders are looked up once, and only when there is something to delete
@@ -78,7 +85,7 @@ internal static class Pack
         }
         // only ready archives to copy (archives entries with "file"): Archive2 never runs, so it isn't needed, and a game that
         // can't be found doesn't stop the copy (a --game that is wrong still does)
-        var needsArchive2 = project.HasMainArchive || project.HasTexturesArchive || project.Parts.Any(x => x.Scripts != null) || project.Archives.Any(a => a.File == null);
+        var needsArchive2 = project.HasMainArchive || project.HasTexturesArchive || project.Parts.Any(x => x.ArchiveNames.Any()) || project.Archives.Any(a => a.File == null);
         var game = Common.FindGame(p.Get("--game"), env, out var error);
         if (game == null && (needsArchive2 || p.Get("--game") != null))
         {
@@ -120,9 +127,10 @@ internal static class Pack
     /// <summary>Before the Creations set is made: finds what an earlier build made in creations-out, which pack then
     /// deletes. That is the names its made list gives, the mod's own plugins and archives (<see cref="Common.OwnNames"/>)
     /// and the files about to be copied there from dist. Any other entry (a folder, a file the user keeps there such
-    /// as a description draft, another plugin) stops pack, naming each one, before anything is deleted. Null when
-    /// pack may go on (<paramref name="delete"/> then holds the files), else why not, with the fix.</summary>
-    static string? CheckCreationsOut(SfModProject project, List<FileInfo> delete)
+    /// as a description draft, another plugin) stops pack, naming each one, before anything is deleted. The folder of
+    /// a plugin's own set is checked the same way. Null when pack may go on (<paramref name="delete"/> then holds the
+    /// files, in the order to delete them), else why not, with the fix.</summary>
+    static string? CheckCreationsOut(SfModProject project, List<FileSystemInfo> delete)
     {
         var folder = project.CreationsOut;
         if (Log.FilePath is { } log && Path.GetFullPath(log).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
@@ -134,23 +142,16 @@ internal static class Pack
             // deleting files through a link would delete them wherever it points
             if (d.LinkTarget is { } to)
                 return $"the creations-out folder {folder} is a link or junction to {to}, so pack would delete files wherever it points. Fix: in {project.File}, set \"creationsOut\" to a real folder of its own, for example \"creations-out\"";
-            var mine = Common.OwnNames(project);
-            mine.Add(Common.MadeList);
-            mine.UnionWith(Common.ReadMadeList(folder));
-            if (Directory.Exists(project.Dist))
-                mine.UnionWith(Directory.GetFiles(project.Dist).Where(Common.Shippable).Select(f => Path.GetFileName(f)));
             var foreign = new List<string>();
-            // zip.folder is creations-out itself: its zips stay; anywhere else, a zip here is the user's and is named
-            var zipsHere = Common.IsZipFolder(project, folder);
-            foreach (var e in d.EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0 }).OrderBy(e => e.Name, StringComparer.Ordinal))
+            var sets = SetFolders(project);
+            foreach (var set in sets)
             {
-                // zip.folder at or inside creations-out: the zips (or the folder holding them) stay, as in dist
-                if (zipsHere && e is FileInfo z && (z.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || z.Name.EndsWith(".zip" + Zip.SumsSuffix, StringComparison.OrdinalIgnoreCase) || z.Name.EndsWith(Zip.PartialSuffix, StringComparison.OrdinalIgnoreCase))) continue;
-                if (e is DirectoryInfo && Common.HoldsZipFolder(project, e.FullName)) continue;
-                // only plain files are ever deleted here: a folder (or a link) is always the user's
-                if (e is FileInfo f && f.LinkTarget == null && mine.Contains(f.Name)) delete.Add(f);
-                else foreign.Add(e is FileInfo ? $"\"{e.Name}\"" : $"\"{e.Name}\" (a folder)");
+                SortCreations(project, set, set.Name + Path.DirectorySeparatorChar, Array.Empty<string>(), Array.Empty<string>(), delete, foreign);
+                // a plugin that has no folder any more: it goes after its files
+                if (!project.CreationsSplit || !project.CreationsSets.Contains(set.Name, StringComparer.OrdinalIgnoreCase)) delete.Add(set);
             }
+            var fromDist = Directory.Exists(project.Dist) ? Directory.GetFiles(project.Dist).Where(Common.Shippable).Select(f => Path.GetFileName(f)) : Array.Empty<string>();
+            SortCreations(project, d, "", fromDist, sets.Select(s => s.Name), delete, foreign);
             if (foreign.Count == 0) return null;
             delete.Clear();
             return $"the creations-out folder {folder} holds {string.Join(", ", foreign)}, which sf-mod-build didn't make, and pack deletes only the mod's own plugins and archives (the names sfmod.json gives) and what earlier builds made there, so nothing was deleted. "
@@ -160,6 +161,41 @@ internal static class Pack
         {
             return $"the creations-out folder {folder} can't be checked ({e.Message}). Fix: check that this account can read it and run again";
         }
+    }
+
+    /// <summary>The folders in creations-out that hold one plugin's own set: the ones this build makes, and the ones the
+    /// made list names (an earlier build's). A link is never one, so it is named as the user's.</summary>
+    static List<DirectoryInfo> SetFolders(SfModProject project)
+    {
+        var names = Common.ReadMadeList(project.CreationsOut);
+        if (project.CreationsSplit) names.UnionWith(project.CreationsSets);
+        return new DirectoryInfo(Path.TrimEndingDirectorySeparator(project.CreationsOut)).GetDirectories()
+            .Where(s => s.LinkTarget == null && names.Contains(s.Name)).OrderBy(s => s.Name, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Sorts one folder of the Creations set into the files to delete (by name: the mod's own, the folder's
+    /// made list's and <paramref name="also"/>; the made list itself last) and the user's entries, except the
+    /// folders in <paramref name="skip"/>. shown goes before each name in the message.</summary>
+    static void SortCreations(SfModProject project, DirectoryInfo d, string shown, IEnumerable<string> also, IEnumerable<string> skip, List<FileSystemInfo> delete, List<string> foreign)
+    {
+        var mine = Common.OwnNames(project);
+        mine.UnionWith(Common.ReadMadeList(d.FullName));
+        mine.UnionWith(also);
+        FileInfo? list = null;
+        // zip.folder is this folder itself: its zips stay; anywhere else, a zip here is the user's and is named
+        var zipsHere = Common.IsZipFolder(project, d.FullName);
+        foreach (var e in d.EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0 }).OrderBy(e => e.Name, StringComparer.Ordinal))
+        {
+            // zip.folder at or inside creations-out: the zips (or the folder holding them) stay, as in dist
+            if (zipsHere && e is FileInfo z && (z.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || z.Name.EndsWith(".zip" + Zip.SumsSuffix, StringComparison.OrdinalIgnoreCase) || z.Name.EndsWith(Zip.PartialSuffix, StringComparison.OrdinalIgnoreCase))) continue;
+            if (e is DirectoryInfo && (skip.Contains(e.Name) || Common.HoldsZipFolder(project, e.FullName))) continue;
+            // only plain files are ever deleted here: a folder (or a link) is always the user's
+            if (e is FileInfo f && f.LinkTarget == null && Common.Same(f.Name, Common.MadeList)) list = f;
+            else if (e is FileInfo own && own.LinkTarget == null && mine.Contains(own.Name)) delete.Add(own);
+            else foreign.Add($"\"{shown}{e.Name}\"{(e is FileInfo ? "" : " (a folder)")}");
+        }
+        // last, so a delete that fails (an archive open in another program) leaves it for the next run
+        if (list != null) delete.Add(list);
     }
 
     /// <summary>The folders no emptied folder may be or hold: the mod, the stage, dist, the builder, the script
@@ -175,6 +211,7 @@ internal static class Pack
             keep.Add(project.Assets.Source);
             if (project.Assets.XboxTextures != null) keep.Add(project.Assets.XboxTextures);
         }
+        keep.AddRange(project.Parts.Where(x => x.Assets != null).Select(x => x.Assets!.Source));
         keep.AddRange(project.Archives.Where(a => a.Source != null).Select(a => a.Source!));
         if (project.Voice != null)
         {
@@ -188,8 +225,16 @@ internal static class Pack
     /// <summary>The folder loose files are copied into before packing: &lt;stage&gt;/pack.</summary>
     public static string PackFolder(SfModProject project) => Path.Combine(project.Stage, "pack");
 
+    /// <summary>The folder a part's own loose files are copied into before packing: &lt;stage&gt;/pack/parts/&lt;part&gt;.</summary>
+    static string PartPackFolder(SfModProject project, SfModProject.Part part) => Path.Combine(PackFolder(project), "parts", part.PluginBase);
+
     /// <summary>One archive to make: its file, its source folder and root, and Archive2's format and compression.</summary>
     sealed record Job(string Ba2, string Source, string Root, string? Format, string? Compression);
+
+    /// <summary>One Creations set to make in Folder: files of dist copied there, archives of dist copied there under
+    /// their PlayStation names, and the archives packed there.</summary>
+    sealed record CreationsSet(string Folder, List<string> Copies, List<(string From, string To, string What)> PsCopies, List<Job> Jobs);
+    const string PsMain = "PS5 reads the PC archive", PsTextures = "PS5 takes PC-format textures";
 
     public static int PackAll(SfModProject project, string? gameFolder, string archive2, IHostEnv env, TextWriter stdout)
     {
@@ -215,11 +260,12 @@ internal static class Pack
             stdout.WriteLine($"RESULT: CANNOT PACK ({voiceWhy}). Fix: {voiceFix}.");
             return ExitCodes.BadInput;
         }
-        if (project.Assets != null && gameFolder != null && AssetsInGame(project.Assets, gameFolder) is { } inGame)
-        {
-            stdout.WriteLine($"RESULT: CANNOT PACK ({inGame}). Fix: copy the mod's own loose files into a folder of the mod, for example \"Assets\", and point assets.source at it.");
-            return ExitCodes.BadInput;
-        }
+        foreach (var (sf, section) in new[] { ("assets", project.Assets) }.Concat(project.Parts.Select((x, i) => ($"parts[{i}].assets", x.Assets))))
+            if (section != null && gameFolder != null && AssetsInGame(sf, section, gameFolder) is { } inGame)
+            {
+                stdout.WriteLine($"RESULT: CANNOT PACK ({inGame}). Fix: copy the mod's own loose files into a folder of the mod, for example \"Assets\", and point {sf}.source at it.");
+                return ExitCodes.BadInput;
+            }
         // checked before any archive is made, so a missing or empty folder stops pack before Archive2 runs
         if (ExtraProblem(project, gameFolder) is { } extraWhy)
         {
@@ -233,7 +279,7 @@ internal static class Pack
             return ExitCodes.BadInput;
         }
         // creations-out is checked before anything is deleted anywhere: a file or folder of the user's there stops pack
-        var creationsDelete = new List<FileInfo>();
+        var creationsDelete = new List<FileSystemInfo>();
         if (project.Xbox && CheckCreationsOut(project, creationsDelete) is { } creationsWhy)
         {
             stdout.WriteLine($"RESULT: CANNOT PACK ({creationsWhy}).");
@@ -264,7 +310,8 @@ internal static class Pack
         string? mainSource = null, mainRoot = null, texSource = null, xboxTexSource = null;
         var assets = project.Assets;
         var voiceFiles = project.Voice?.Files ?? Array.Empty<SfModProject.AssetFile>();
-        var staged = (assets != null && (assets.General.Count > 0 || assets.Textures.Count > 0)) || voiceFiles.Count > 0;
+        var staged = (assets != null && (assets.General.Count > 0 || assets.Textures.Count > 0)) || voiceFiles.Count > 0
+            || project.Parts.Any(x => x.Assets is { } own && own.General.Count + own.Textures.Count > 0);
         if (project.HasMainArchive && !(assets is { General.Count: > 0 }) && voiceFiles.Count == 0)
         {
             mainRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(project.Stage));
@@ -280,7 +327,7 @@ internal static class Pack
                 stdout.WriteLine($"RESULT: CANNOT PACK ({why}).");
                 return ExitCodes.BadInput;
             }
-            var stagedError = Stage(project, pack, out var stagedMain, out texSource, out xboxTexSource, stdout);
+            var stagedError = Stage(project, pack, out var stagedMain, out texSource, out xboxTexSource, stdout) ?? StageParts(project, stdout);
             if (stagedError != null)
             {
                 stdout.WriteLine($"RESULT: CANNOT PACK ({stagedError}).");
@@ -307,11 +354,38 @@ internal static class Pack
         var pcJobs = new List<Job>();
         if (project.HasMainArchive) pcJobs.Add(new Job(Path.Combine(project.Dist, project.Ba2Name), mainSource!, mainRoot!, null, mainCompression));
         if (project.HasTexturesArchive) pcJobs.Add(new Job(Path.Combine(project.Dist, project.TexturesBa2Name), texSource!, texSource!, "DDS", null));
-        // each part's compiled scripts (refused with xbox, so PC only)
-        foreach (var part in project.Parts.Where(x => x.Scripts != null))
+        // each part's compiled scripts and loose files, and with xbox its own Creations set (once any part has archives)
+        var partSets = new List<CreationsSet>();
+        foreach (var part in project.Parts)
         {
-            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(part.StageIn(project.Stage)));
-            pcJobs.Add(new Job(Path.Combine(project.Dist, part.Ba2Name), Path.Combine(root, "Scripts"), root, null, null));
+            var before = pcJobs.Count;
+            if (part.Assets is { General.Count: > 0 })
+            {
+                var staging = Path.Combine(PartPackFolder(project, part), "main");
+                pcJobs.Add(new Job(Path.Combine(project.Dist, part.Ba2Name), staging, staging, null, part.Assets.UncompressedMain || part.Assets.Stored ? "None" : null));
+                if (part.Assets.UncompressedMain)
+                    stdout.WriteLine($"note     \"{part.Ba2Name}\" holds .wem or .ffxanim files, which play silent when stored compressed, so it is packed with -compression=None");
+            }
+            else if (part.Scripts != null)
+            {
+                var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(part.StageIn(project.Stage)));
+                pcJobs.Add(new Job(Path.Combine(project.Dist, part.Ba2Name), Path.Combine(root, "Scripts"), root, null, null));
+            }
+            if (part.HasTexturesArchive)
+            {
+                var staging = Path.Combine(PartPackFolder(project, part), "textures");
+                pcJobs.Add(new Job(Path.Combine(project.Dist, part.TexturesBa2Name), staging, staging, "DDS", null));
+            }
+            if (!project.CreationsSplit) continue;
+            var set = new CreationsSet(project.CreationsFolder(part.PluginBase), new(), new(), new());
+            foreach (var pc in pcJobs.Skip(before))
+            {
+                var textures = pc.Format == "DDS";
+                set.PsCopies.Add(textures ? (part.TexturesBa2Name, part.PsTexturesBa2Name, PsTextures) : (part.Ba2Name, part.PsBa2Name, PsMain));
+                // the same files, packed for Xbox (an archive stored uncompressed stays so)
+                set.Jobs.Add(pc with { Ba2 = Path.Combine(set.Folder, textures ? part.XboxTexturesBa2Name : part.XboxBa2Name), Compression = pc.Compression ?? "XBox" });
+            }
+            partSets.Add(set);
         }
         foreach (var job in pcJobs)
             if (Archive(project, archive2, job, env, stdout) is { } code) return code;
@@ -347,24 +421,28 @@ internal static class Pack
             stdout.WriteLine(madeNames.Count == 1 ? $"RESULT: OK, {made} made" : $"RESULT: OK, {made}");
             return ExitCodes.Ok;
         }
+        var mainSet = project.CreationsFolder(project.PluginBase);
         var xboxJobs = new List<Job>();
         if (project.HasMainArchive)
-            xboxJobs.Add(new Job(Path.Combine(project.CreationsOut, project.XboxBa2Name), xboxMain ?? mainSource!, xboxMain ?? mainRoot!, null, mainCompression ?? "XBox"));
+            xboxJobs.Add(new Job(Path.Combine(mainSet, project.XboxBa2Name), xboxMain ?? mainSource!, xboxMain ?? mainRoot!, null, mainCompression ?? "XBox"));
         // PlayStation reads PC-format archives, so with no voice its Main is a copy of the PC one; with voice it is
         // packed like the PC Main from its own stage (the PS5 copies of the .wem)
         if (psMain != null)
-            xboxJobs.Add(new Job(Path.Combine(project.CreationsOut, project.PsBa2Name), psMain, psMain, null, mainCompression));
+            xboxJobs.Add(new Job(Path.Combine(mainSet, project.PsBa2Name), psMain, psMain, null, mainCompression));
         if (project.HasTexturesArchive)
-            xboxJobs.Add(new Job(Path.Combine(project.CreationsOut, project.XboxTexturesBa2Name), xboxTexSource ?? texSource!, xboxTexSource ?? texSource!, "DDS", "XBox"));
+            xboxJobs.Add(new Job(Path.Combine(mainSet, project.XboxTexturesBa2Name), xboxTexSource ?? texSource!, xboxTexSource ?? texSource!, "DDS", "XBox"));
         // dist's archive copied under its PlayStation name
         var psCopies = new List<(string From, string To, string What)>();
-        if (project.HasMainArchive && psMain == null) psCopies.Add((project.Ba2Name, project.PsBa2Name, "PS5 reads the PC archive"));
-        if (project.HasTexturesArchive) psCopies.Add((project.TexturesBa2Name, project.PsTexturesBa2Name, "PS5 takes PC-format textures"));
-        // only what CheckCreationsOut found to be an earlier build's (0.4.0 and earlier emptied the folder); the made
-        // list goes last, so a delete that fails (an archive open in another program) leaves it for the next run
-        foreach (var f in creationsDelete.OrderBy(f => string.Equals(f.Name, Common.MadeList, StringComparison.OrdinalIgnoreCase)))
+        if (project.HasMainArchive && psMain == null) psCopies.Add((project.Ba2Name, project.PsBa2Name, PsMain));
+        if (project.HasTexturesArchive) psCopies.Add((project.TexturesBa2Name, project.PsTexturesBa2Name, PsTextures));
+        // only what CheckCreationsOut found to be an earlier build's (0.4.0 and earlier emptied the folder)
+        foreach (var f in creationsDelete)
         {
-            try { f.Delete(); }
+            try
+            {
+                if (f is DirectoryInfo old && old.EnumerateFileSystemInfos().Any()) continue; // zip.folder is in it
+                f.Delete();
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 stdout.WriteLine($"RESULT: CANNOT PACK (\"{f.Name}\", an earlier build's file in {project.CreationsOut}, couldn't be deleted: {e.Message}). Fix: {Common.DeleteFix(e)}.");
@@ -372,26 +450,42 @@ internal static class Pack
             }
             Log.Write($"deleted from creations-out (made by an earlier build): {f.FullName}");
         }
+        var sets = new List<CreationsSet>();
         try
         {
-            Directory.CreateDirectory(project.CreationsOut);
             // dist's own files (the plugin, the PC archives, anything else the builder wrote): the same ones the zip
             // takes, so never zips, Papyrus source, half-written zips or the log (archives this build doesn't make
-            // were refused above)
-            var copies = Directory.GetFiles(project.Dist).Order(StringComparer.OrdinalIgnoreCase).Where(Common.Shippable).ToList();
-            // listed before anything is written, so a copy or Archive2 run that fails still leaves its file listed
-            Common.RecordMade(project.CreationsOut, copies.Concat(xboxJobs.Select(j => j.Ba2)).Select(Path.GetFileName).Select(n => n!).Concat(psCopies.Select(c => c.To)), add: false);
-            foreach (var f in copies)
+            // were refused above); a part with a set of its own takes its plugin and archives
+            sets.Add(new CreationsSet(mainSet, new(), psCopies, xboxJobs));
+            sets.AddRange(partSets);
+            foreach (var f in Directory.GetFiles(project.Dist).Order(StringComparer.OrdinalIgnoreCase).Where(Common.Shippable))
             {
-                Common.CopyFile(f, Path.Combine(project.CreationsOut, Path.GetFileName(f)), overwrite: true);
-                Log.Write($"copied {f} into {project.CreationsOut}");
+                var name = Path.GetFileName(f);
+                var owner = partSets.Count == 0 ? -1 : project.Parts.ToList().FindIndex(x => x.ArchiveNames.Append(x.Plugin).Contains(name, StringComparer.OrdinalIgnoreCase));
+                sets[owner + 1].Copies.Add(f);
             }
-            // PS5 reads PC-format archives (audio apart)
-            foreach (var (from, to, what) in psCopies)
+            if (project.CreationsSplit)
             {
-                Common.CopyFile(Path.Combine(project.Dist, from), Path.Combine(project.CreationsOut, to), overwrite: true);
-                Log.Write($"copied {from} into {project.CreationsOut} as {to}");
-                stdout.WriteLine(Common.OneLine($"copied   {from} as {to} ({what})"));
+                Directory.CreateDirectory(project.CreationsOut);
+                Common.RecordMade(project.CreationsOut, project.CreationsSets, add: false);
+            }
+            foreach (var set in sets)
+            {
+                Directory.CreateDirectory(set.Folder);
+                // listed before anything is written, so a copy or Archive2 run that fails still leaves its file listed
+                Common.RecordMade(set.Folder, set.Copies.Concat(set.Jobs.Select(j => j.Ba2)).Select(f => Path.GetFileName(f)).Concat(set.PsCopies.Select(c => c.To)), add: false);
+                foreach (var f in set.Copies)
+                {
+                    Common.CopyFile(f, Path.Combine(set.Folder, Path.GetFileName(f)), overwrite: true);
+                    Log.Write($"copied {f} into {set.Folder}");
+                }
+                // PS5 reads PC-format archives (audio apart)
+                foreach (var (from, to, what) in set.PsCopies)
+                {
+                    Common.CopyFile(Path.Combine(project.Dist, from), Path.Combine(set.Folder, to), overwrite: true);
+                    Log.Write($"copied {from} into {set.Folder} as {to}");
+                    stdout.WriteLine(Common.OneLine($"copied   {from} as {to} ({what})"));
+                }
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -399,20 +493,25 @@ internal static class Pack
             stdout.WriteLine($"RESULT: CANNOT PACK (dist's files couldn't be copied into {project.CreationsOut}: {e.Message}). Fix: {Common.DeleteFix(e)}.");
             return ExitCodes.BadInput;
         }
-        foreach (var job in xboxJobs)
+        foreach (var job in sets.SelectMany(s => s.Jobs))
             if (Archive(project, archive2, job, env, stdout) is { } code) return code;
         if (project.HasTexturesArchive && assets!.XboxTextures == null)
             stdout.WriteLine($"note     \"{project.XboxTexturesBa2Name}\" holds the PC-format textures (no assets.xboxTextures given); a console test is the only proof they look right on Xbox");
-        stdout.WriteLine(madeNames.Count == 1 ? $"RESULT: OK, {made} and the Creations set in {project.CreationsOut} made" : $"RESULT: OK, {made}, and the Creations set made in {project.CreationsOut}");
+        foreach (var part in project.Parts.Where(x => x.HasTexturesArchive))
+            stdout.WriteLine($"note     \"{part.XboxTexturesBa2Name}\" holds the PC-format textures; a console test is the only proof they look right on Xbox");
+        if (project.CreationsSplit)
+            stdout.WriteLine($"RESULT: OK, {made}{(madeNames.Count == 1 ? " made" : "")}, and a Creations set for each plugin made in {project.CreationsOut}, in the folders {string.Join(", ", project.CreationsSets)}");
+        else
+            stdout.WriteLine(madeNames.Count == 1 ? $"RESULT: OK, {made} and the Creations set in {project.CreationsOut} made" : $"RESULT: OK, {made}, and the Creations set made in {project.CreationsOut}");
         return ExitCodes.Ok;
     }
 
     /// <summary>Why the assets can't be packed from where they are, or null: a folder in the game (or holding it)
     /// would pack the game's own files.</summary>
-    static string? AssetsInGame(SfModProject.AssetsSection assets, string gameFolder)
+    static string? AssetsInGame(string sf, SfModProject.AssetsSection assets, string gameFolder)
     {
         var game = Path.TrimEndingDirectorySeparator(Path.GetFullPath(gameFolder));
-        foreach (var (field, folder) in new[] { ("assets.source", assets.Source), ("assets.xboxTextures", assets.XboxTextures) })
+        foreach (var (field, folder) in new[] { (sf + ".source", assets.Source), (sf + ".xboxTextures", assets.XboxTextures) })
         {
             if (folder == null) continue;
             var f = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
@@ -496,27 +595,7 @@ internal static class Pack
             if (assets.General.Count > 0 || voiceFiles.Count > 0)
             {
                 main = Path.Combine(pack, "main");
-                // Paths compare without case: the game and Windows treat Meshes\Box.nif and meshes\box.nif as one file
-                var taken = new Dictionary<string, (string Full, bool Script)>(StringComparer.OrdinalIgnoreCase);
-                if (project.Scripts != null)
-                {
-                    var compiled = Path.Combine(project.Stage, "Scripts");
-                    foreach (var pex in Directory.GetFiles(compiled, "*", SearchOption.AllDirectories).Order(StringComparer.OrdinalIgnoreCase))
-                    {
-                        var rel = Path.Combine("Scripts", Path.GetRelativePath(compiled, pex));
-                        Copy(pex, Path.Combine(main, rel));
-                        taken[rel] = (pex, true);
-                    }
-                }
-                foreach (var f in assets.General)
-                {
-                    if (taken.TryGetValue(f.Relative, out var other))
-                        return other.Script
-                            ? $"{f.Full} in assets.source would be {f.Relative} in the archive, which is also the compiled script {other.Full}. Fix: remove the loose copy from the assets folder; the script is compiled from its source"
-                            : CaseTwin("assets.source", f.Full, other.Full);
-                    Copy(f.Full, Path.Combine(main, f.Relative));
-                    taken[f.Relative] = (f.Full, false);
-                }
+                if (StageMain(project.Scripts != null ? project.Stage : null, assets.General, main, "assets.source", out var taken) is { } twice) return twice;
                 // the voice step's .wem and .ffxanim files; one that assets.source also has would ship twice
                 foreach (var f in voiceFiles)
                 {
@@ -551,6 +630,59 @@ internal static class Pack
             stdout.WriteLine($"staged   {assets.General.Count} general and {assets.Textures.Count} texture file(s) from {assets.Source}");
         if (voiceFiles.Count > 0)
             stdout.WriteLine($"staged   {voiceFiles.Count} voice and lip file(s) from {project.Voice!.Data}");
+        return null;
+    }
+
+    /// <summary>Copies the compiled scripts (from scriptStage\Scripts, when given) and the general loose files into the
+    /// folder of one Main archive. Null when done, else why not. taken: what is there now, by path in the archive.</summary>
+    static string? StageMain(string? scriptStage, IReadOnlyList<SfModProject.AssetFile> general, string main, string field, out Dictionary<string, (string Full, bool Script)> taken)
+    {
+        // Paths compare without case: the game and Windows treat Meshes\Box.nif and meshes\box.nif as one file
+        taken = new Dictionary<string, (string Full, bool Script)>(StringComparer.OrdinalIgnoreCase);
+        if (scriptStage != null)
+        {
+            var compiled = Path.Combine(scriptStage, "Scripts");
+            foreach (var pex in Directory.GetFiles(compiled, "*", SearchOption.AllDirectories).Order(StringComparer.OrdinalIgnoreCase))
+            {
+                var rel = Path.Combine("Scripts", Path.GetRelativePath(compiled, pex));
+                Copy(pex, Path.Combine(main, rel));
+                taken[rel] = (pex, true);
+            }
+        }
+        foreach (var f in general)
+        {
+            if (taken.TryGetValue(f.Relative, out var other))
+                return other.Script
+                    ? $"{f.Full} in {field} would be {f.Relative} in the archive, which is also the compiled script {other.Full}. Fix: remove the loose copy from the assets folder; the script is compiled from its source"
+                    : CaseTwin(field, f.Full, other.Full);
+            Copy(f.Full, Path.Combine(main, f.Relative));
+            taken[f.Relative] = (f.Full, false);
+        }
+        return null;
+    }
+
+    /// <summary>Copies each part's loose files (with its compiled scripts, when it has general files) into its own
+    /// folder under pack. Null when done, else why not.</summary>
+    static string? StageParts(SfModProject project, TextWriter stdout)
+    {
+        for (var i = 0; i < project.Parts.Count; i++)
+        {
+            var part = project.Parts[i];
+            if (part.Assets is not { } own) continue;
+            var into = PartPackFolder(project, part);
+            var field = $"parts[{i}].assets.source";
+            try
+            {
+                if (own.General.Count > 0
+                    && StageMain(part.Scripts != null ? part.StageIn(project.Stage) : null, own.General, Path.Combine(into, "main"), field, out _) is { } why) return why;
+                if (own.Textures.Count > 0 && StageTextures(own.Textures, Path.Combine(into, "textures"), field) is { } twin) return twin;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return $"the loose files of the part {part.Plugin} couldn't be copied into {into}: {e.Message}. Fix: check that every file in {own.Source} is there and readable, and run again";
+            }
+            stdout.WriteLine($"staged   {own.General.Count} general and {own.Textures.Count} texture file(s) from {own.Source} for {part.Plugin}");
+        }
         return null;
     }
 
@@ -653,6 +785,7 @@ internal static class Pack
             {
                 // an archive zip.archives lists is the builder's own (a records-only part's, say): never deleted here
                 foreach (var name in new[] { project.Ba2Name, project.TexturesBa2Name }.Concat(project.Parts.Select(x => x.Ba2Name))
+                             .Concat(project.Parts.Where(x => x.Assets != null).Select(x => x.TexturesBa2Name))
                              .Concat(project.Archives.Select(a => a.Name)).Distinct()
                              .Where(n => !project.ZipArchives.Contains(n, StringComparer.OrdinalIgnoreCase)))
                     foreach (var path in Common.FilesNamed(project.Dist, name))
@@ -762,7 +895,10 @@ internal static class Pack
                 : null;
             if (why == null)
                 files = new[] { project.XboxBa2Name, project.XboxTexturesBa2Name, project.PsBa2Name, project.PsTexturesBa2Name, project.Ba2Name, project.TexturesBa2Name }
-                    .SelectMany(n => Common.FilesNamed(project.CreationsOut, n)).ToList();
+                    .SelectMany(n => Common.FilesNamed(project.CreationsOut, n))
+                    // and the archives an earlier build put in each plugin's own set
+                    .Concat(SetFolders(project).SelectMany(s => Common.ReadMadeList(s.FullName).Where(n => n.EndsWith(".ba2", StringComparison.OrdinalIgnoreCase)).SelectMany(n => Common.FilesNamed(s.FullName, n))))
+                    .ToList();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

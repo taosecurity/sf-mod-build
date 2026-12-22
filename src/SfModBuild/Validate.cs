@@ -93,13 +93,17 @@ internal static class Validate
         else ScriptLines(p.Scripts, "scripts:  ", o);
         foreach (var part in p.Parts)
         {
-            if (part.Scripts == null)
+            var own = part.ArchiveNames.Select(a => $"\"{a}\"").ToList();
+            o.WriteLine($"part:     {part.Plugin} " + own.Count switch
             {
-                o.WriteLine($"part:     {part.Plugin} (no scripts, so no archive)");
-                continue;
-            }
-            o.WriteLine($"part:     {part.Plugin} (archive \"{part.Ba2Name}\")");
-            ScriptLines(part.Scripts, "          scripts ", o);
+                0 => part.Assets == null ? "(no scripts, so no archive)" : "(no archive: no scripts or loose files)",
+                1 => $"(archive {own[0]})",
+                _ => $"(archives {string.Join(" and ", own)})",
+            });
+            if (part.Assets != null)
+                o.WriteLine($"          assets from {part.Assets.Source}: {part.Assets.General.Count} general file(s), {part.Assets.Textures.Count} texture(s)"
+                    + (part.Assets.UncompressedMain ? " (sound or lip files, so Main is packed uncompressed)" : part.Assets.Stored ? " (Main is packed uncompressed)" : ""));
+            if (part.Scripts != null) ScriptLines(part.Scripts, "          scripts ", o);
         }
         if (p.BuilderPrebuilt != null)
             o.WriteLine($"builder:  prebuilt {p.BuilderPrebuilt}, copied into dist as {p.Plugin}");
@@ -117,17 +121,23 @@ internal static class Validate
         o.WriteLine($"stage:    {p.Stage}");
         var xboxArchives = (p.HasMainArchive || mainLater ? new[] { p.XboxBa2Name, p.PsBa2Name } : Array.Empty<string>())
             .Concat(p.HasTexturesArchive ? new[] { p.XboxTexturesBa2Name, p.PsTexturesBa2Name } : Array.Empty<string>()).ToList();
-        o.WriteLine($"xbox:     {(!p.Xbox ? "no" : xboxArchives.Count == 0 ? $"yes, but there is nothing to pack for it; {p.CreationsOut} isn't made" : $"yes, {string.Join(", ", xboxArchives.Select(a => $"\"{a}\""))} in {p.CreationsOut}")}"
+        o.WriteLine($"xbox:     {(!p.Xbox ? "no" : xboxArchives.Count == 0 ? p.CreationsSplit ? $"yes, {p.Plugin} without archives in {p.CreationsFolder(p.PluginBase)}" : $"yes, but there is nothing to pack for it; {p.CreationsOut} isn't made" : $"yes, {string.Join(", ", xboxArchives.Select(a => $"\"{a}\""))} in {p.CreationsFolder(p.PluginBase)}")}"
             + (p.Xbox && p.Voice != null ? $"; console voice: yes ({ConsoleWems(p.Voice.DataXbox)} file(s) in {p.Voice.DataXbox})" : ""));
+        foreach (var x in p.CreationsSplit ? p.Parts : Array.Empty<SfModProject.Part>())
+        {
+            var console = (x.HasMainArchive ? new[] { x.XboxBa2Name, x.PsBa2Name } : Array.Empty<string>())
+                .Concat(x.HasTexturesArchive ? new[] { x.XboxTexturesBa2Name, x.PsTexturesBa2Name } : Array.Empty<string>()).ToList();
+            o.WriteLine($"          {(console.Count == 0 ? $"{x.Plugin} without archives" : string.Join(", ", console.Select(a => $"\"{a}\"")))} in {p.CreationsFolder(x.PluginBase)}");
+        }
         if (!Zip.Splits(p))
         {
             o.WriteLine($"zip:      {p.ZipPath}");
-            o.WriteLine($"          holds {p.Plugin}" + string.Concat(p.Parts.Select(x => $", {x.Plugin}")) + string.Concat(archives.Concat(p.ZipArchives).Select(a => $", {a}")) + string.Concat(p.ZipFiles.Select(f => $", {f.NameInZip}")));
+            o.WriteLine($"          holds {p.Plugin}" + string.Concat(p.Parts.Select(x => $", {x.Plugin}")) + string.Concat(archives.Concat(p.ZipArchives).Select(a => $", {a}")) + string.Concat(p.ZipFiles.Concat(p.Parts.SelectMany(x => x.ZipFiles)).Select(f => $", {f.NameInZip}")));
         }
         else
         {
             // one zip per plugin: the main zip holds what no part owns, each part zip its plugin and its own archive
-            var mine = archives.Where(a => !p.Parts.Any(x => x.Scripts != null && string.Equals(x.Ba2Name, a, StringComparison.OrdinalIgnoreCase)))
+            var mine = archives.Where(a => !p.Parts.Any(x => x.ArchiveNames.Contains(a, StringComparer.OrdinalIgnoreCase)))
                 .Concat(p.ZipArchives.Where(a => Zip.ArchiveOwner(p, a) == -1));
             o.WriteLine($"zip:      {p.ZipPath}");
             o.WriteLine($"          holds {p.Plugin}" + string.Concat(mine.Select(a => $", {a}")) + string.Concat(p.ZipFiles.Select(f => $", {f.NameInZip}")) + ", and the other top-level files in dist");
@@ -137,7 +147,7 @@ internal static class Validate
                 var z = Zip.PartZipPath(p, x);
                 var own = p.ZipArchives.Where(a => Zip.ArchiveOwner(p, a) == k);
                 o.WriteLine($"zip:      {(z ?? "(no name: set zipPart on " + x.Plugin + ")")}");
-                o.WriteLine($"          holds {x.Plugin}" + (x.Scripts != null ? $", {x.Ba2Name}" : "") + string.Concat(own.Select(a => $", {a}")) + ", and a copy of each LICENSE or COPYING file");
+                o.WriteLine($"          holds {x.Plugin}" + string.Concat(x.ArchiveNames.Concat(own).Select(a => $", {a}")) + string.Concat(x.ZipFiles.Select(f => $", {f.NameInZip}")) + ", and a copy of each LICENSE or COPYING file");
             }
         }
         // check.checker is a program a build runs and check.args go to it, so this line is escaped like the runs: lines

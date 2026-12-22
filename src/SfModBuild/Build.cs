@@ -9,7 +9,7 @@ internal static class Build
         "usage: sf-mod-build build [<sfmod.json or its folder>] [--game <game folder>] [--checker <exe>] [--masters-dir <folder>]... [--wwise <folder>] [--vgmstream <folder>] [--source-date <time>] [--require-check] [--verbose] [--log <file>]\n" +
         "  compile, plugin, voice (only with a voice section in sfmod.json), pack, zip and check in order; stops at the first step that fails\n" +
         "  the plugin step shows BuildKit's gap check result (--verbose shows the builder's other lines)\n" +
-        "  the check step checks the PC zip (each zip, for a mod with parts); the Creations check runs on the creationsOut folder (default creations-out): sf-mod-check release <creationsOut folder> --profile creations";
+        "  the check step checks the PC zip (each zip, for a mod with parts); the Creations check runs on the creationsOut folder (default creations-out), or on each plugin's folder in it when a part has archives: sf-mod-check release <folder> --profile creations";
 
     public static readonly ArgSpec Spec = new(Check.Spec.ValueOptions.Append("--wwise").Append("--vgmstream").Append("--source-date").ToArray(), Check.Spec.Flags, Check.Spec.MaxPositionals, Check.Spec.Repeatable);
 
@@ -48,8 +48,9 @@ internal static class Build
                 var project = Common.LoadProject(p, TextWriter.Null, "");
                 zipPaths = project == null ? new() : Zip.ZipPaths(project);
                 if (project is { Xbox: true })
-                    creationsNote = project.HasMainArchive || project.HasTexturesArchive
-                        ? $"note: the Creations check runs on the creations-out folder, not on the PC zip, and build does not run it. Run: sf-mod-check release \"{Path.GetFullPath(project.CreationsOut)}\" --profile creations"
+                    creationsNote = project.ArchiveNames.Any()
+                        ? $"note: the Creations check runs on the creations-out folder{(project.CreationsSplit ? " of each plugin" : "")}, not on the PC zip, and build does not run it. Run: "
+                          + string.Join(" and ", project.CreationsSets.Select(x => $"sf-mod-check release \"{Path.GetFullPath(project.CreationsFolder(x))}\" --profile creations"))
                         : $"note: this mod has nothing to pack, so no creations-out folder is made; the Creations check runs on the plugin in dist, and build does not run it. Run: sf-mod-check release \"{Path.GetFullPath(project.Dist)}\" --profile creations";
             }
         }

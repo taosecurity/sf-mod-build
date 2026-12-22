@@ -122,7 +122,6 @@ public class PartsTests
     [InlineData("{ \"scripts\": { \"namespaces\": [\"MYMX\"] } }", "", "parts[0].plugin", "it is missing")]
     [InlineData("{ \"plugin\": \"MyMod-Extra.esm\", \"scripts\": { \"files\": [\"MYM/Alpha\"] } }", "", "parts[0].scripts", "also in the top-level scripts")]
     [InlineData(Extra + ", { \"plugin\": \"MyMod-More.esm\", \"scripts\": { \"files\": [\"MYMX/Gamma\"] } }", "", "parts[1].scripts", "also in parts[0].scripts")]
-    [InlineData(Extra, " \"xbox\": true,", "parts[0].scripts", "can't be used with \"xbox\"")]
     [InlineData("{ \"plugin\": \"MyMod-Extra.esm\", \"scripts\": { \"namespaces\": [\"NOPE\"] } }", "", "parts[0].scripts.namespaces[0]", "there is no folder")]
     [InlineData("{ \"plugin\": \"MyMod-Extra.esm\", \"script\": {} }", "", "parts[0].script", "isn't a field")]
     [InlineData("\"MyMod-Extra.esm\"", "", "parts[0]", "not an object")]
@@ -382,6 +381,324 @@ public class PartsTests
             Assert.Equal(new[] { "MyMod-Extra - Main.ba2", "MyMod-Extra.esm" }, extra.Entries.Select(e => e.FullName));
             using var patch = ZipFile.OpenRead(Mod(t, "MyMod-Patch-0.1.0.zip"));
             Assert.Equal(new[] { "MyMod-Patch.esm" }, patch.Entries.Select(e => e.FullName));
+        }
+    }
+
+    // ---- a part's own files and loose files (0.11.0)
+
+    const string OwnExtra = "{ \"plugin\": \"MyMod-Extra.esm\", \"scripts\": { \"namespaces\": [\"MYMX\"] }, \"assets\": { \"source\": \"Assets-Extra\" }, \"files\": { \"Docs/Extra.md\": \"README-{plugin}.md\" } }";
+    const string OwnPatch = "{ \"plugin\": \"MyMod-Patch.esm\", \"assets\": { \"source\": \"Assets-Patch\" }, \"files\": { \"Docs/Patch.md\": \"Docs/{name}-{version}.md\" } }";
+
+    /// <summary>The made-up mod with a README and loose files for each part, ready for pack.</summary>
+    static (TempDir t, string sfmod, string game, FakeHostEnv env) SetupOwn(string json)
+    {
+        var s = Setup(json);
+        void Put(string text, params string[] path) => s.t.File(Path.Combine(path.Prepend("mod").ToArray()), text);
+        Put("extra readme", "Docs", "Extra.md");
+        Put("patch readme", "Docs", "Patch.md");
+        Put("mesh", "Assets-Extra", "Meshes", "X", "Lamp.nif");
+        Put("texture", "Assets-Extra", "Textures", "X", "Lamp.dds");
+        Put("sound", "Assets-Patch", "Sound", "FX", "Click.wem");
+        Put("pex", ".build", "stage", "Scripts", "MYM", "Alpha.pex");
+        Put("pex", ".build", "stage", "parts", "MyMod-Extra", "Scripts", "MYMX", "Gamma.pex");
+        foreach (var name in new[] { "MyMod.esm", "MyMod-Extra.esm", "MyMod-Patch.esm" }) Put("made-up plugin", "dist", name);
+        return s;
+    }
+
+    static string[] Names(string zip)
+    {
+        using var z = ZipFile.OpenRead(zip);
+        return z.Entries.Select(e => e.FullName).ToArray();
+    }
+
+    [Fact]
+    public void PackPutsAPartsLooseFilesInItsOwnArchives()
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra + ", " + OwnPatch));
+        using (t)
+        {
+            var code = RunApp(env, out var output, "pack", sfmod, "--game", game);
+            Assert.True(code == ExitCodes.Ok, output);
+            string Held(string name) => File.ReadAllText(Mod(t, "dist", name)).Replace('\\', '/');
+            Assert.Equal("MYM/Alpha.pex", Held("MyMod - Main.ba2"));
+            Assert.Equal("Meshes/X/Lamp.nif\nScripts/MYMX/Gamma.pex", Held("MyMod-Extra - Main.ba2"));
+            Assert.Equal("Textures/X/Lamp.dds", Held("MyMod-Extra - Textures.ba2"));
+            Assert.Equal("Sound/FX/Click.wem", Held("MyMod-Patch - Main.ba2"));
+            string Line(string archive) => env.Execs.Single(e => e.Arguments.Contains(archive)).Arguments;
+            Assert.DoesNotContain("-compression", Line("MyMod-Extra - Main.ba2"));
+            Assert.Contains("-format=DDS", Line("MyMod-Extra - Textures.ba2"));
+            Assert.Contains("-compression=None", Line("MyMod-Patch - Main.ba2"));   // a .wem plays silent when compressed
+            Assert.Contains("for MyMod-Extra.esm", output);
+        }
+    }
+
+    [Fact]
+    public void APartsMainIsStoredUncompressedWhenAsked()
+    {
+        // terrain (.btd), say: the modder's choice, as in the archives list
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra.Replace("\"Assets-Extra\"", "\"Assets-Extra\", \"compression\": \"none\"")));
+        using (t)
+        {
+            File.Delete(Mod(t, "dist", "MyMod-Patch.esm"));
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.Contains("-compression=None", env.Execs.Single(e => e.Arguments.Contains("MyMod-Extra - Main.ba2")).Arguments);
+            Assert.DoesNotContain("-compression", env.Execs.Single(e => e.Arguments.Contains("MyMod-Extra - Textures.ba2")).Arguments);
+            Assert.True(RunApp(env, out output, "validate", sfmod) == ExitCodes.Ok, output);
+            Assert.Contains("1 texture(s) (Main is packed uncompressed)", output);
+        }
+    }
+
+    [Fact]
+    public void EachPartsZipHoldsItsOwnFilesAndArchives()
+    {
+        var json = Json(OwnExtra + ", " + OwnPatch, "\n  \"zip\": { \"files\": { \"README.md\": \"README-{name}.md\" } },");
+        var (t, sfmod, game, env) = SetupOwn(json);
+        using (t)
+        {
+            t.File(Path.Combine("mod", "README.md"), "main readme");
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "zip", sfmod));
+            Assert.Contains("there is no \"MyMod-Extra - Main.ba2\"", output);
+            Assert.True(RunApp(env, out output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            File.Delete(Mod(t, "dist", "MyMod-Extra - Textures.ba2"));
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out output, "zip", sfmod));
+            Assert.Contains("there is no \"MyMod-Extra - Textures.ba2\"", output);
+            Assert.Contains("has loose textures", output);
+            Assert.True(RunApp(env, out output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.True(RunApp(env, out output, "zip", sfmod) == ExitCodes.Ok, output);
+            Assert.Equal(new[] { "MyMod - Main.ba2", "MyMod.esm", "README-MyMod.md" }, Names(Mod(t, "MyMod-0.1.0.zip")));
+            Assert.Equal(new[] { "MyMod-Extra - Main.ba2", "MyMod-Extra - Textures.ba2", "MyMod-Extra.esm", "README-MyMod-Extra.md" }, Names(Mod(t, "MyMod-Extra-0.1.0.zip")));
+            Assert.Equal(new[] { "Docs/MyMod-0.1.0.md", "MyMod-Patch - Main.ba2", "MyMod-Patch.esm" }, Names(Mod(t, "MyMod-Patch-0.1.0.zip")));
+
+            Assert.True(RunApp(env, out output, "validate", sfmod) == ExitCodes.Ok, output);
+            Assert.Contains("part:     MyMod-Extra.esm (archives \"MyMod-Extra - Main.ba2\" and \"MyMod-Extra - Textures.ba2\")", output);
+            Assert.Contains($"          assets from {Mod(t, "Assets-Extra")}: 1 general file(s), 1 texture(s)", output);
+            Assert.Contains("holds MyMod.esm, MyMod - Main.ba2, README-MyMod.md, and the other", output);
+            Assert.Contains("holds MyMod-Extra.esm, MyMod-Extra - Main.ba2, MyMod-Extra - Textures.ba2, README-MyMod-Extra.md, and a copy", output);
+
+            File.Delete(Mod(t, "Docs", "Extra.md"));
+            Assert.Contains(Load(sfmod, out _), x => x.Field == "parts[0].files[\"Docs/Extra.md\"]" && x.Problem.Contains("isn't there"));
+        }
+    }
+
+    [Fact]
+    public void OneZipForAllHoldsThePartsFilesToo()
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra, "\n  \"zip\": { \"split\": false },"));
+        using (t)
+        {
+            File.Delete(Mod(t, "dist", "MyMod-Patch.esm"));
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.True(RunApp(env, out output, "zip", sfmod) == ExitCodes.Ok, output);
+            Assert.Equal(new[] { "MyMod - Main.ba2", "MyMod-Extra - Main.ba2", "MyMod-Extra - Textures.ba2", "MyMod-Extra.esm", "MyMod.esm", "README-MyMod-Extra.md" }, Names(Mod(t, "MyMod-0.1.0.zip")));
+        }
+    }
+
+    [Fact]
+    public void APartsOwnLicenseReplacesTheCopyOfThatName()
+    {
+        var part = OwnPatch.Replace("\"Docs/Patch.md\": ", "\"Docs/LICENSE\": \"LICENSE-{plugin}.txt\", \"Docs/Patch.md\": ");
+        var (t, sfmod, game, env) = SetupOwn(Json(part, "\n  \"zip\": { \"files\": { \"LICENSE\": \"LICENSE-{name}.txt\" } },"));
+        using (t)
+        {
+            t.File(Path.Combine("mod", "LICENSE"), "the mod's license");
+            t.File(Path.Combine("mod", "Docs", "LICENSE"), "the part's license");
+            File.Delete(Mod(t, "dist", "MyMod-Extra.esm"));
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.True(RunApp(env, out output, "zip", sfmod) == ExitCodes.Ok, output);
+            using var z = ZipFile.OpenRead(Mod(t, "MyMod-Patch-0.1.0.zip"));
+            using var r = new StreamReader(z.GetEntry("LICENSE-MyMod-Patch.txt")!.Open());
+            Assert.Equal("the part's license", r.ReadToEnd());
+        }
+    }
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public void OneNameInTwoListsIsReported(string split, bool warningOnly)
+    {
+        // README-{name}.md copied from zip.files into a part's files names the main README again
+        var part = "{ \"plugin\": \"MyMod-Patch.esm\", \"files\": { \"Docs/Patch.md\": \"README-{name}.md\" } }";
+        var (t, sfmod, _, _) = SetupOwn(Json(part, $"\n  \"zip\": {{ \"split\": {split}, \"files\": {{ \"Docs/Extra.md\": \"README-{{name}}.md\" }} }},"));
+        using (t)
+        {
+            var x = Assert.Single(Load(sfmod, out _));
+            Assert.Equal("parts[0].files", x.Field);
+            Assert.Equal(warningOnly, x.IsWarning);
+            Assert.Contains("\"README-MyMod.md\" is also in zip.files", x.Problem);
+            Assert.Contains("README-{plugin}.md", x.Fix);
+        }
+    }
+
+    [Theory]
+    [InlineData("\"assets\": { \"source\": \"Nope\" }", "", "parts[0].assets.source", "isn't there")]
+    [InlineData("\"assets\": { \"source\": \"dist\" }", "", "parts[0].assets.source", "is, holds or is inside dist")]
+    [InlineData("\"assets\": { \"source\": \"Scripts\" }", "", "parts[0].assets.source", "script source folder")]
+    [InlineData("\"assets\": { \"source\": \"Assets-Extra\" }", "\n \"assets\": { \"source\": \"Assets-Extra\" },", "parts[0].assets.source", "is, holds or is inside assets.source")]
+    [InlineData("\"assets\": { \"source\": \"Assets-Patch\" }", "\n \"xbox\": true,", "parts[0].assets.source (Sound/FX/Click.wem)", "play silent on Xbox")]
+    [InlineData("\"assets\": { \"source\": \"Docs\" }", "", "parts[0].assets.source (Extra.md)", "at the top of the assets folder")]
+    [InlineData("\"assets\": { \"source\": \"Assets-Extra\", \"xboxTextures\": \"X\" }", "", "parts[0].assets.xboxTextures", "isn't a field")]
+    [InlineData("\"assets\": { \"source\": \"Assets-Extra\", \"compression\": \"zip\" }", "", "parts[0].assets.compression", "isn't a compression pack knows")]
+    [InlineData("\"files\": [\"Docs/Extra.md\"]", "", "parts[0].files", "not an object")]
+    [InlineData("\"files\": { \"Docs/Extra.md\": \"MyMod-Extra.esm\" }", "", "parts[0].files", "the build itself puts in the zip")]
+    [InlineData("\"files\": { \"Docs/Extra.md\": \"Extra.ba2\" }", "", "parts[0].files[\"Docs/Extra.md\"]", "parts[0].files takes other files only")]
+    public void BadPartFilesAreRefused(string more, string top, string field, string expected)
+    {
+        var (t, sfmod, _, _) = SetupOwn(Json("{ \"plugin\": \"MyMod-Extra.esm\", " + more + " }", top));
+        using (t)
+        {
+            var problems = Load(sfmod, out var p);
+            Assert.Null(p);
+            Assert.True(problems.Any(x => !x.IsWarning && x.Field.Replace('\\', '/') == field && x.Problem.Contains(expected)), string.Join("\n", problems.Select(x => x.Format(sfmod))));
+        }
+    }
+
+    [Fact]
+    public void ATexturesArchiveAPartDoesntMakeIsNeverDeleted()
+    {
+        // without assets in the part, a builder's textures archive that zip.archives doesn't list stops zip, as before
+        var (t, sfmod, game, env) = SetupOwn(Json(Patch));
+        using (t)
+        {
+            File.Delete(Mod(t, "dist", "MyMod-Extra.esm"));
+            t.File(Path.Combine("mod", "dist", "MyMod-Patch - Textures.ba2"), "the builder's own archive");
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.True(File.Exists(Mod(t, "dist", "MyMod-Patch - Textures.ba2")));
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out output, "zip", sfmod));
+            Assert.Contains("doesn't make", output);
+        }
+    }
+
+    // ---- a Creations set for each plugin (0.11.0)
+
+    const string XboxOn = "\n  \"xbox\": true,";
+
+    /// <summary>Everything in creations-out, with / between folders, without the made lists.</summary>
+    static string[] CreationsFiles(TempDir t) =>
+        Directory.GetFiles(Mod(t, "creations-out"), "*", SearchOption.AllDirectories).Where(f => Path.GetFileName(f) != Common.MadeList)
+            .Select(f => Path.GetRelativePath(Mod(t, "creations-out"), f).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
+
+    [Fact]
+    public void OnceAPartHasArchivesEachPluginGetsItsOwnCreationsSet()
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra + ", " + Patch, XboxOn));
+        using (t)
+        {
+            // twice: the second pack replaces what the first one made
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.True(RunApp(env, out output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.Equal(new[]
+            {
+                "MyMod-Extra/MyMod-Extra - Main.ba2", "MyMod-Extra/MyMod-Extra - Main_ps.ba2", "MyMod-Extra/MyMod-Extra - Main_xbox.ba2",
+                "MyMod-Extra/MyMod-Extra - Textures.ba2", "MyMod-Extra/MyMod-Extra - Textures_ps.ba2", "MyMod-Extra/MyMod-Extra - Textures_xbox.ba2",
+                "MyMod-Extra/MyMod-Extra.esm",
+                "MyMod-Patch/MyMod-Patch.esm",
+                "MyMod/MyMod - Main.ba2", "MyMod/MyMod - Main_ps.ba2", "MyMod/MyMod - Main_xbox.ba2", "MyMod/MyMod.esm",
+            }, CreationsFiles(t));
+            string Set(string name) => File.ReadAllText(Mod(t, "creations-out", "MyMod-Extra", name)).Replace('\\', '/');
+            foreach (var kind in new[] { "", "_xbox", "_ps" })
+            {
+                Assert.Equal("Meshes/X/Lamp.nif\nScripts/MYMX/Gamma.pex", Set($"MyMod-Extra - Main{kind}.ba2"));
+                Assert.Equal("Textures/X/Lamp.dds", Set($"MyMod-Extra - Textures{kind}.ba2"));
+            }
+            string Line(string archive) => env.Execs.Last(e => e.Arguments.Contains(archive)).Arguments;
+            Assert.EndsWith(" -compression=XBox -q", Line("MyMod-Extra - Main_xbox.ba2"));
+            Assert.EndsWith(" -format=DDS -compression=XBox -q", Line("MyMod-Extra - Textures_xbox.ba2"));
+            Assert.Contains("copied   MyMod-Extra - Main.ba2 as MyMod-Extra - Main_ps.ba2", output);
+            Assert.Contains("\"MyMod-Extra - Textures_xbox.ba2\" holds the PC-format textures", output);
+            Assert.Contains("in the folders MyMod, MyMod-Extra, MyMod-Patch", output);
+
+            // the zips never hold the console archives
+            Assert.True(RunApp(env, out output, "zip", sfmod) == ExitCodes.Ok, output);
+            Assert.Equal(new[] { "MyMod-Extra - Main.ba2", "MyMod-Extra - Textures.ba2", "MyMod-Extra.esm", "README-MyMod-Extra.md" }, Names(Mod(t, "MyMod-Extra-0.1.0.zip")));
+
+            Assert.True(RunApp(env, out output, "validate", sfmod) == ExitCodes.Ok, output);
+            Assert.Contains($"xbox:     yes, \"MyMod - Main_xbox.ba2\", \"MyMod - Main_ps.ba2\" in {Mod(t, "creations-out", "MyMod")}", output);
+            Assert.Contains($"          \"MyMod-Extra - Main_xbox.ba2\", \"MyMod-Extra - Main_ps.ba2\", \"MyMod-Extra - Textures_xbox.ba2\", \"MyMod-Extra - Textures_ps.ba2\" in {Mod(t, "creations-out", "MyMod-Extra")}", output);
+            Assert.Contains($"          MyMod-Patch.esm without archives in {Mod(t, "creations-out", "MyMod-Patch")}", output);
+        }
+    }
+
+    [Fact]
+    public void APartsMainStoredUncompressedStaysSoOnXbox()
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra.Replace("\"Assets-Extra\"", "\"Assets-Extra\", \"compression\": \"none\""), XboxOn));
+        using (t)
+        {
+            File.Delete(Mod(t, "dist", "MyMod-Patch.esm"));
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.EndsWith(" -compression=None -q", env.Execs.Single(e => e.Arguments.Contains("MyMod-Extra - Main_xbox.ba2")).Arguments);
+            Assert.EndsWith(" -compression=XBox -q", env.Execs.Single(e => e.Arguments.Contains("MyMod - Main_xbox.ba2")).Arguments);
+        }
+    }
+
+    [Fact]
+    public void AFileOfTheUsersInAPluginsSetStopsPack()
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra + ", " + Patch, XboxOn));
+        using (t)
+        {
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            var mine = t.File(Path.Combine("mod", "creations-out", "MyMod-Extra", "description draft.txt"), "the user's");
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out output, "pack", sfmod, "--game", game));
+            Assert.Contains($"holds \"MyMod-Extra{Path.DirectorySeparatorChar}description draft.txt\", which sf-mod-build didn't make", output);
+            Assert.True(File.Exists(mine));
+            Assert.Equal(13, CreationsFiles(t).Length);   // nothing was deleted
+            File.Delete(mine);
+            // a folder that no build made is the user's, as before
+            t.Dir(Path.Combine("mod", "creations-out", "Notes"));
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out output, "pack", sfmod, "--game", game));
+            Assert.Contains("holds \"Notes\" (a folder), which sf-mod-build didn't make", output);
+        }
+    }
+
+    [Fact]
+    public void TheSetsFoldersComeAndGoWithThePartsArchives()
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra + ", " + Patch, XboxOn));
+        using (t)
+        {
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            var split = CreationsFiles(t);
+            File.WriteAllText(sfmod, Json("{ \"plugin\": \"MyMod-Extra.esm\" }, " + Patch, XboxOn));
+            foreach (var old in Directory.GetFiles(Mod(t, "dist"), "MyMod-Extra - *.ba2")) File.Delete(old);
+            Assert.True(RunApp(env, out output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.Empty(Directory.GetDirectories(Mod(t, "creations-out")));
+            Assert.Equal(new[] { "MyMod - Main.ba2", "MyMod - Main_ps.ba2", "MyMod - Main_xbox.ba2", "MyMod-Extra.esm", "MyMod-Patch.esm", "MyMod.esm" }, CreationsFiles(t));
+            // and back: the one set's files at the top go
+            File.WriteAllText(sfmod, Json(OwnExtra + ", " + Patch, XboxOn));
+            Assert.True(RunApp(env, out output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.Equal(split, CreationsFiles(t));
+        }
+    }
+
+    [Fact]
+    public void WithNothingToPackThePartsOldCreationsArchivesGo()
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra + ", " + Patch, XboxOn));
+        using (t)
+        {
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            var json = Json("{ \"plugin\": \"MyMod-Extra.esm\" }, " + Patch, XboxOn);
+            File.WriteAllText(sfmod, Regex.Replace(json, " *\"scripts\": \\{ \"source\".*\n", ""));
+            Assert.True(RunApp(env, out output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.Contains("nothing to pack", output);
+            Assert.Equal(new[] { "MyMod-Extra/MyMod-Extra.esm", "MyMod-Patch/MyMod-Patch.esm", "MyMod/MyMod.esm" }, CreationsFiles(t));
+        }
+    }
+
+    [Fact]
+    public void OnlyThePartsHaveArchives()
+    {
+        var json = Regex.Replace(Json(OwnExtra.Replace("[\"MYMX\"]", "[\"MYMX\"], \"source\": \"Scripts/Source\""), XboxOn), " *\"scripts\": \\{ \"source\".*\n", "");
+        var (t, sfmod, game, env) = SetupOwn(json);
+        using (t)
+        {
+            File.Delete(Mod(t, "dist", "MyMod-Patch.esm"));
+            Assert.True(RunApp(env, out var output, "validate", sfmod) == ExitCodes.Ok, output);
+            Assert.Contains($"xbox:     yes, MyMod.esm without archives in {Mod(t, "creations-out", "MyMod")}", output);
+            Assert.True(RunApp(env, out output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.Equal(7, CreationsFiles(t).Count(f => f.StartsWith("MyMod-Extra/", StringComparison.Ordinal)));
+            Assert.Equal("MyMod/MyMod.esm", Assert.Single(CreationsFiles(t), f => !f.StartsWith("MyMod-Extra/", StringComparison.Ordinal)));
         }
     }
 }

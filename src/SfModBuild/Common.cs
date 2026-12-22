@@ -244,7 +244,13 @@ internal static class Common
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             { project.Plugin, project.Ba2Name, project.TexturesBa2Name, project.XboxBa2Name, project.XboxTexturesBa2Name, project.PsBa2Name, project.PsTexturesBa2Name };
-        foreach (var part in project.Parts) { names.Add(part.Plugin); names.Add(part.Ba2Name); }
+        foreach (var part in project.Parts)
+        {
+            names.Add(part.Plugin);
+            names.Add(part.Ba2Name);
+            if (part.Assets != null) names.Add(part.TexturesBa2Name);
+            if (project.Xbox) names.UnionWith(new[] { part.XboxBa2Name, part.XboxTexturesBa2Name, part.PsBa2Name, part.PsTexturesBa2Name });
+        }
         names.UnionWith(project.Archives.Select(a => a.Name));
         names.UnionWith(project.ZipArchives);
         return names;

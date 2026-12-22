@@ -1,0 +1,193 @@
+using Xunit;
+
+namespace SfModBuild.Tests;
+
+/// <summary>0.11.0: sf-mod-build description --check tests a Nexus description against a format file the user writes,
+/// and --live lists the sentences that only one of the description and the live page's saved text has. Every mod,
+/// format and text here is made up.</summary>
+public class DescriptionCheckTests
+{
+    const string Format = """
+        // a made-up house format
+        {
+          "header": "[size=4][b]{title}[/b][/size]",
+          "sections": ["About", "Features", "Credits"],
+          "listIntro": true,
+          "itemEnd": ".!?",
+          "lines": ["Made with [b]Toast Tools[/b]."],
+          "strayBrackets": true,
+          "forbidden": ["`", "SecretProject"],
+          "allowed": ["[TOAST]"],
+        }
+        """;
+
+    const string Good = """
+        [size=4][b]About[/b][/size]
+        A made-up toaster that talks. Its log lines start with [TOAST].
+        [size=4][b]Features[/b][/size]
+        The toaster does these things.
+        [list]
+        [*][b]It talks.[/b] It says "toast."
+        [*]It hums (quietly).
+        [/list]
+        [list]
+        [*]It also waits.[/*]
+        [/list]
+        Add these lines to the file.
+        [code]
+        [Kitchen]
+        x=1
+        [/code]
+        [size=4][b]Credits[/b][/size]
+        Made with [b]Toast Tools[/b].
+        """;
+
+    static int RunCheck(out string output, string description, string format = Format, string? live = null)
+    {
+        using var t = new TempDir();
+        var args = new List<string> { "description", "--check", t.File("page.bbcode.txt", description), "--format", t.File("format.json", format) };
+        if (live != null) args.AddRange(["--live", t.File("live.txt", live)]);
+        var sw = new StringWriter();
+        var code = App.Run(args.ToArray(), new FakeHostEnv(), sw);
+        output = sw.ToString();
+        return code;
+    }
+
+    /// <summary>One change to the good text gives exactly the expected PROBLEM rows, and the result line counts them.</summary>
+    static void Finds(string old, string @new, params string[] rows)
+    {
+        var good = Good.Replace("\r\n", "\n");
+        old = old.Replace("\r\n", "\n");
+        Assert.Contains(old, good);
+        var code = RunCheck(out var output, good.Replace(old, @new));
+        var problems = output.Split('\n').Where(l => l.StartsWith("PROBLEM:")).Select(l => l.TrimEnd()).ToList();
+        Assert.True(problems.Count == rows.Length, output);
+        for (var i = 0; i < rows.Length; i++) Assert.Contains(rows[i], problems[i]);
+        Assert.Contains($"RESULT: PROBLEMS ({rows.Length} PROBLEM(S))", output);
+        Assert.Equal(1, code);
+    }
+
+    [Fact]
+    public void A_text_in_the_format_passes()
+    {
+        var code = RunCheck(out var output, Good);
+        Assert.True(code == 0, output);
+        Assert.Contains("RESULT: OK (0 PROBLEM(S))", output);
+    }
+
+    [Fact]
+    public void A_missing_section_is_named() =>
+        Finds("[size=4][b]About[/b][/size]\n", "", "the section \"About\" is missing. Fix: add [size=4][b]About[/b][/size]");
+
+    [Fact]
+    public void A_section_out_of_order_names_its_line() =>
+        Finds("[size=4][b]About[/b][/size]\n", "[size=4][b]Credits[/b][/size]\n[size=4][b]About[/b][/size]\n",
+            "line 2: the section \"About\" is out of order. Fix: move it before \"Credits\"",
+            "line 4: the section \"Features\" is out of order. Fix: move it before \"Credits\"",
+            "line 18: the section \"Credits\" is there already, at line 1.");
+
+    [Fact]
+    public void A_header_in_another_form_is_a_problem() =>
+        Finds("[size=4][b]Credits[/b][/size]", "[b]Credits[/b]", "line 17: the section \"Credits\" isn't in the header form");
+
+    [Fact]
+    public void A_header_the_format_does_not_name_is_a_problem() =>
+        Finds("[size=4][b]Credits[/b][/size]", "[size=4][b]Extras[/b][/size]\n[size=4][b]Credits[/b][/size]",
+            "line 17: the header \"Extras\" isn't one of the format's sections");
+
+    [Fact]
+    public void A_list_with_no_sentence_before_it_is_a_problem() =>
+        Finds("The toaster does these things.\n", "", "line 4: there is no sentence before this list");
+
+    [Fact]
+    public void An_item_without_its_end_is_a_problem() =>
+        Finds("[*]It hums (quietly).", "[*]It hums (quietly)", "line 7: the list item \"It hums (quietly)\" doesn't end with one of .!?");
+
+    [Fact]
+    public void A_nested_list_is_a_problem() =>
+        Finds("[*]It hums (quietly).", "[*]It hums.\n[list]\n[*]Softly.\n[/list]", "line 8: a [list] inside a list");
+
+    [Fact]
+    public void An_unclosed_list_is_a_problem() =>
+        Finds("[*]It also waits.[/*]\n[/list]\n", "[*]It also waits.[/*]\n", "line 9: this [list] is never closed");
+
+    [Fact]
+    public void A_missing_fixed_line_is_a_problem() =>
+        Finds("Made with [b]Toast Tools[/b].", "Made with Toast Tools.", "a fixed line is missing: Made with [b]Toast Tools[/b].");
+
+    [Fact]
+    public void A_stray_bracket_is_a_problem() =>
+        Finds("talks. Its", "talks [sic]. Its", "line 2: a [ or ] that isn't a BBCode tag");
+
+    [Fact]
+    public void A_forbidden_text_is_found_whatever_its_case_and_in_code() =>
+        Finds("x=1", "x=secretproject", "line 15: \"SecretProject\" is forbidden");
+
+    [Fact]
+    public void A_backtick_is_a_problem() =>
+        Finds("that talks.", "that `talks`.", "line 2: \"`\" is forbidden");
+
+    [Fact]
+    public void Live_text_differences_are_listed_both_ways_and_count()
+    {
+        // the live copy: no tags, other line breaks, <br /> and [/*] as the site writes them, one sentence changed
+        var live = "About<br />A made-up toaster that talks.<br />Its log lines start with [TOAST]. Features The toaster\n" +
+            "does these things.[list][*]It talks. It says &quot;toast.&quot;[/*][*]It sings (quietly).[/*][/list]\n" +
+            "It also waits. Add these lines to the file. [Kitchen] x=1 Credits Made with Toast Tools.";
+        var code = RunCheck(out var output, Good, live: live);
+        Assert.Contains("only in the file, line 7: It hums (quietly).", output);
+        Assert.Contains("only in the live text, line 2: It sings (quietly).", output);
+        Assert.Equal(2, output.Split('\n').Count(l => l.StartsWith("only in")));
+        Assert.Contains("RESULT: DIFFERENT (0 PROBLEM(S); 1 sentence(s) only in the file, 1 only in the live text)", output);
+        Assert.Equal(1, code);
+    }
+
+    [Fact]
+    public void The_same_words_with_other_line_breaks_are_the_same()
+    {
+        var code = RunCheck(out var output, Good, live: Good.Replace("\n", " \n\n "));
+        Assert.True(code == 0, output);
+        Assert.Contains("0 sentence(s) only in the file, 0 only in the live text", output);
+    }
+
+    [Theory]
+    [InlineData("{ \"listIntros\": true }", "unknown key \"listIntros\"")]
+    [InlineData("{ \"listIntro\": \"yes\" }", "\"listIntro\" must be true or false")]
+    [InlineData("{ \"sections\": [\"About\"] }", "\"sections\" needs \"header\"")]
+    [InlineData("{ \"header\": \"==\", \"strayBrackets\": true }", "must hold {title} once")]
+    [InlineData("{ }", "it asks for no check")]
+    [InlineData("{ \"lines\": [", "it isn't valid JSON")]
+    public void A_wrong_format_file_is_refused(string format, string says)
+    {
+        var code = RunCheck(out var output, Good, format);
+        Assert.Equal(2, code);
+        Assert.Contains("RESULT: CANNOT CHECK", output);
+        Assert.Contains("format.json", output);
+        Assert.Contains(says, output);
+    }
+
+    [Theory]
+    [InlineData("--check no-such-file.txt --format {f}", "there is no file at")]
+    [InlineData("--check {d}", "add --format")]
+    [InlineData("--format {f}", "go with --check")]
+    [InlineData("--check {d} --format {f} --out {d}", "takes no sfmod.json, --features or --out")]
+    public void Wrong_options_are_refused_and_nothing_is_written(string line, string says)
+    {
+        using var t = new TempDir();
+        var page = t.File("page.bbcode.txt", Good);
+        var format = t.File("format.json", Format);
+        var args = line.Split(' ').Select(a => a.Replace("{d}", page).Replace("{f}", format)).Prepend("description").ToArray();
+        var sw = new StringWriter();
+        Assert.Equal(2, App.Run(args, new FakeHostEnv(), sw));
+        Assert.Contains(says, sw.ToString());
+        Assert.Equal(Good, File.ReadAllText(page));
+    }
+
+    [Fact]
+    public void Control_characters_in_the_text_are_printed_as_codes()
+    {
+        RunCheck(out var output, "[list]\n[*]A bell\a\u001b[2J\n[/list]", "{ \"itemEnd\": \".\" }");
+        Assert.DoesNotContain("\u001b", output, StringComparison.Ordinal);
+        Assert.Contains("\\u001b", output);
+    }
+}

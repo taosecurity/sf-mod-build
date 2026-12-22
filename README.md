@@ -105,7 +105,8 @@ output) show with `--verbose`, or in the file you give `--log`.
 The Creations check is a separate run, on the `creations-out` folder (made with `"xbox": true`), not on the PC zip:
 `sf-mod-check release creations-out --profile creations` (if `sfmod.json` sets `"creationsOut"`, use that folder instead). The `check` step in `build` runs sf-mod-check on the PC
 zip only, so `build` doesn't run the Creations check; with `"xbox": true` it ends by printing that command with your
-creations-out folder in it.
+creations-out folder in it. When a plugin in `parts` has scripts or loose files, each plugin has its own folder in
+creations-out, and `build` prints one command for each.
 
 If you still have a copy of the checker from before its rename, called `sfmodcheck.exe`, sf-mod-build finds and runs
 it the same way.
@@ -157,7 +158,7 @@ and press Enter. A Command Prompt window opens in that folder, ready for the com
 
 Pick one way to install the tool:
 
-- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.10.0.nupkg` from the
+- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.11.0.nupkg` from the
   [release](https://github.com/taosecurity/sf-mod-build/releases) into a folder of its own, open a Command Prompt
   in that folder, and run:
 
@@ -166,14 +167,14 @@ Pick one way to install the tool:
   ```
 
   Update later with `dotnet tool update --global sf-mod-build --add-source <that folder>`.
-- **As a program**: download `sf-mod-build-0.10.0-win-x64.zip` from the release and check it against
-  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.10.0-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
+- **As a program**: download `sf-mod-build-0.11.0-win-x64.zip` from the release and check it against
+  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.11.0-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
   `sha256sum -c SHA256SUMS` in the download folder checks every file, from 0.2.1 on). Right-click the zip,
   choose **Extract All...**, and put that folder on PATH (or call `sf-mod-build.exe` by its full path).
 - **From source**: `dotnet build src\SfModBuild -c Release`; the program is
   `src\SfModBuild\bin\Release\net10.0\sf-mod-build.exe`.
 
-Then install the starter template. Unzip `sf-mod-build-template-0.10.0.zip` from the release into a folder of its
+Then install the starter template. Unzip `sf-mod-build-template-0.11.0.zip` from the release into a folder of its
 own, for example `C:\Tools\sfmod-template`, and give that folder to `dotnet new install`:
 
 ```
@@ -217,7 +218,7 @@ You get these files:
 
 - `sfmod.json`, the project file.
 - A `Builder` project that makes a small light master with one quest. It uses the nuget packages
-  `Taosecurity.Starfield.BuildKit` 0.9.1 and `Mutagen.Bethesda.Starfield` 0.55.0, both pinned exactly. For sf-mod-build 0.10.0
+  `Taosecurity.Starfield.BuildKit` 0.9.1 and `Mutagen.Bethesda.Starfield` 0.55.0, both pinned exactly. For sf-mod-build 0.11.0
   the starter with these pins was restored, and `doctor` and `validate` passed; a full `build` of it was not run.
   The builder needs the .NET 10 SDK. BuildKit 0.6.0 and later have quest helpers you can use for the quests you add (the
   starter's own quest doesn't use them).
@@ -242,15 +243,17 @@ when it isn't found by itself. Every command has `--help`.
 | `sf-mod-build compile [<sfmod.json>] [--game <folder>] [--check-only --out <folder>]` | Compiles the scripts into `<stage>\Scripts` (stage is emptied first), and each part's scripts into `<stage>\parts\<part>\Scripts` (see [More plugins](#more-plugins-parts)). Never `-release`: asking for it is refused with the reason. With `--check-only --out <folder>` it only proves that every script compiles, and writes the `.pex` files into `<folder>` instead (see [Check that the scripts compile](#check-that-the-scripts-compile-compile---check-only)). |
 | `sf-mod-build plugin [<sfmod.json>] [--game <folder>]` | Deletes what earlier builds made in dist (see [What dist may hold](#what-dist-may-hold)) and makes the plugin there with the builder: it runs `dotnet run -c Release --project <builder> -- <args>` (`builder.project`), runs your own command (`builder.command` followed by `builder.args`), or copies a ready plugin (`builder.prebuilt`). See [Other kinds of builder](#other-kinds-of-builder). It stops (exit 1) when a plugin listed in `parts` isn't in dist. Then it runs your `steps.afterPlugin` commands (see [Your own steps](#your-own-steps)). |
 | `sf-mod-build voice [<sfmod.json>] [--game <folder>] [--checker <exe>] [--wwise <folder>] [--vgmstream <folder>] [--masters-dir <folder>]...` | Makes the `.wem` voice files and `.ffxanim` lip files of the plugin's new lines from your WAVs, into `<voice.out>\data` (see [New voice lines](#new-voice-lines-wav-to-wem-and-lip-files)). It needs sf-mod-check 0.21.0 or later, your own Wwise 2021.1 and the Creation Kit. With `"xbox": true` it also makes the Xbox and PlayStation 5 copies (see [Console voice](#console-voice-with-xbox-true)). With no voice section it does nothing. |
-| `sf-mod-build pack [<sfmod.json>] [--game <folder>]` | Packs the compiled scripts and the general loose files into `<plugin> - Main.ba2` and the textures into `<plugin> - Textures.ba2`, in dist; with `"xbox": true` it also fills creations-out with dist's files plus `<plugin> - Main_xbox.ba2` and `<plugin> - Textures_xbox.ba2`, plus `<plugin> - Main_ps.ba2` and `<plugin> - Textures_ps.ba2` for PlayStation 5 (with voice in Main, Main_xbox and Main_ps hold the console voice files, see [Console voice](#console-voice-with-xbox-true); otherwise they are copies of the PC archives), first deleting only what earlier builds made there (see [What creations-out may hold](#what-creations-out-may-hold)). It also packs each part's scripts into `<part> - Main.ba2` and makes each archive in the `archives` list (see [More archives](#more-archives-voices-and-ready-archives)). Then it runs your `steps.afterPack` commands. |
+| `sf-mod-build pack [<sfmod.json>] [--game <folder>]` | Packs the compiled scripts and the general loose files into `<plugin> - Main.ba2` and the textures into `<plugin> - Textures.ba2`, in dist; with `"xbox": true` it also fills creations-out with dist's files plus `<plugin> - Main_xbox.ba2` and `<plugin> - Textures_xbox.ba2`, plus `<plugin> - Main_ps.ba2` and `<plugin> - Textures_ps.ba2` for PlayStation 5 (with voice in Main, Main_xbox and Main_ps hold the console voice files, see [Console voice](#console-voice-with-xbox-true); otherwise they are copies of the PC archives), first deleting only what earlier builds made there (see [What creations-out may hold](#what-creations-out-may-hold)). It also packs each part's scripts and loose files into `<part> - Main.ba2` and `<part> - Textures.ba2` (see [More plugins](#more-plugins-parts)) and makes each archive in the `archives` list (see [More archives](#more-archives-voices-and-ready-archives)). Then it runs your `steps.afterPack` commands. |
 | `sf-mod-build zip [<sfmod.json>] [--source-date <time>]` | Writes the zip: dist's files plus `zip.files`, sorted, with timestamps from the mod's last git commit (`--source-date` or `SOURCE_DATE_EPOCH` overrides), so the same inputs give the same bytes. It also writes `<zip>.files.sha256` beside the zip (see [Reproducible builds](#reproducible-builds)). Never `.psc`. A `.ba2` in dist that the build doesn't make and `zip.archives` doesn't list stops it (exit 2, naming the file); so does an archive from `archives` or `zip.archives`, or a plugin or archive of `parts`, that isn't in dist, and a plugin in dist that is neither `plugin` nor a part (unless `zip.split` is `false`). `zip.files` takes no archives. A mod with `parts` gets one zip per plugin (see [More plugins](#more-plugins-parts)). |
 | `sf-mod-build verify <zip> --against <zip, folder or Data folder>` | Compares every file in a zip with the file of the same name in another zip, a folder or the game's Data folder, by SHA-256. One line per file (`ok`, `DIFFERS` or `MISSING`). Exit 0 when all match, 1 when one differs or is missing, 2 when it can't check. The `zip.files` entries (such as the README and LICENSE every mod from the starter template has) are never in dist, so `--against dist` shows them as `MISSING`: compare with an unzipped copy of the zip or the Data folder instead. |
 | `sf-mod-build check [<sfmod.json>] [--game <folder>] [--checker <exe>] [--masters-dir <folder>]... [--require-check]` | Runs `<checker> release <zip> --data <game>\Data` on each zip, and reports the worst result. A part's zip also gets `--masters-dir <dist>`, because its master (the main plugin) is in the main zip. Each `--masters-dir` (it can be given more than once) is passed to the checker, for a master plugin that isn't in the Data folder, such as another mod's folder in your mod manager; a folder that isn't there stops it with exit 2. No checker is a WARNING, or a failure with `--require-check`. |
 | `sf-mod-build build [<sfmod.json>] [--game <folder>] [--checker <exe>] [--masters-dir <folder>]... [--wwise <folder>] [--vgmstream <folder>] [--source-date <time>] [--require-check]` | compile, plugin, voice (only with a voice section), pack, zip and check in order; stops at the first step that fails. |
 | `sf-mod-build repack <zip> --set <name in zip>=<file>... --out <new zip>` | Writes a copy of a zip that passed its tests with only its text entries (`.md` and `.txt`) replaced, and proves the rest unchanged (see [Change a zip's text without a rebuild](#change-a-zips-text-without-a-rebuild-repack)). |
 | `sf-mod-build description [<sfmod.json>] [--features <file>] [--out <file>]` | Turns the mod's FEATURES Markdown into the plain text of the Creation Kit's Description box and counts it against the box's 10,000 characters (see [The Creations description](#the-creations-description-description)). |
+| `sf-mod-build description --check <file> --format <format file> [--live <saved text>]` | Checks a Nexus Mods description against your own house format, and compares its sentences with a copy of the live page's text. Writes nothing. See [Check a Nexus description](#check-a-nexus-description-description---check). |
 | `sf-mod-build rename [<folder>] --from <old prefix> --to <new prefix> [--namespace <OLD>=<NEW>] [--exceptions <file>] [--keep <name or prefix*>]... [--write]` | Renames the mod's own record names (an EditorID prefix) and script namespace in its source files and `ids.lock.json` keys, keeping the names `bej-exceptions.txt` lists. A dry run unless `--write`; see [Rename a mod's names](#rename-a-mods-names-rename). |
 | `sf-mod-build retarget [<folder>] --from <netN.0> --to <netN.0> [--sdk <version>] [--write]` | Moves a .NET tool's folder (such as a mod's builder) from one .NET version to the next, and lists what's left to change by hand. A dry run unless `--write`. See [Move a tool to the next .NET version](#move-a-tool-to-the-next-net-version-retarget). |
+| `sf-mod-build bump <new version> [<sfmod.json>] [--write]` | Changes the mod's version in `sfmod.json` and in every place its `bump` section names, and lists every other line that names the old one. A dry run unless `--write`; see [Change a mod's version](#change-a-mods-version-bump). |
 | `sf-mod-build --version` | The version. |
 
 Options for every command: `--verbose` (troubleshooting log on stderr), `--log <file>` (the same log with times, in
@@ -293,6 +296,10 @@ it, `pack` leaves that folder alone. Any other zip in creations-out stops `pack`
 creations-out folder that is a link or junction is refused too. When you upload, take the plugin and the
 archives; the `.sf-mod-build-made` list stays behind.
 
+When a plugin in `parts` has scripts or loose files, each plugin's set is in its own folder in creations-out (see
+[More plugins](#more-plugins-parts)). Each folder has its own list, the same rule holds in each, and when a build
+changes between the one set and the folders, `pack` removes the old sets.
+
 ## The project file, sfmod.json
 
 Paths are relative to the folder that holds `sfmod.json`. Comments (`//` and `/* */`) and trailing commas are
@@ -332,7 +339,9 @@ allowed.
     { "suffix": "Extra", "file": "Original/MyMod - Extra.ba2" }        // ... or a ready archive, copied as it is
   ],
   "parts": [                                   // other plugins your builder writes into dist (optional)
-    { "plugin": "MyMod-Extra.esm", "scripts": { "namespaces": ["MYMX"] } },  // with its own scripts ...
+    { "plugin": "MyMod-Extra.esm", "scripts": { "namespaces": ["MYMX"] },   // with its own scripts,
+      "assets": { "source": "Assets-Extra" },                                //   loose files
+      "files": { "README-Extra.md": "README-{plugin}.md" } },                //   and files for its zip ...
     { "plugin": "MyMod-Patch.esm", "zipPart": "Patch" }                     // ... or none; zipPart names its zip
   ],
   "zip": {
@@ -347,6 +356,10 @@ allowed.
     "required": false,                         // true: a missing checker fails the build
     "args": [],                                // extra options for the checker's release command
     "movedRefs": false                         // true, "spike" or "release": compare each zip with an older build (see below)
+  },
+  "bump": {                                    // for the bump command (optional)
+    "number": [1000, 100, 1],                  // what each part of the version counts, for {number}
+    "places": { "README.md": ["Version: {version}"] }  // file -> the texts in it that hold the version
   },
   "creations": {                               // for the description command (optional)
     "features": "FEATURES-MyMod.md",           // the FEATURES Markdown (default FEATURES-{name}.md, else FEATURES.md)
@@ -540,12 +553,23 @@ voice archive from PC `.wem` files, and a ready archive has no Xbox copy.
 ### More plugins: parts
 
 When your builder writes more than one plugin (a main plugin and an add-on, for example), list the others in
-`parts`. Each entry has a `plugin`, the file name the builder writes into dist, and optionally its own `scripts`,
-written like the top-level `scripts` (its `source` defaults to the top-level source folders).
+`parts`. Each entry has a `plugin`, the file name the builder writes into dist, and optionally:
+
+- `scripts`, written like the top-level `scripts` (its `source` defaults to the top-level source folders);
+- `assets`, the part's own loose files: `{ "source": "Assets-Extra" }`, a folder laid out like Data, apart from every
+  other packed folder. Add `"compression": "none"` to store that part's Main uncompressed (a Main with `.wem` or
+  `.ffxanim` files is stored that way anyway). A part has no `xboxTextures`;
+- `files`, extra files for the part's zip, written like `zip.files` (file here, name inside the zip). `{plugin}` in a
+  name is the part's own plugin name, so `"README-{plugin}.md"` never has the main mod's README name. A file of yours
+  with the name of the part's license copy takes its place. The same name in two zips is a WARNING (with both
+  installed, one file replaces the other);
+- `zipPart`, the word in the part's zip name (below).
 
 ```jsonc
 "parts": [
-  { "plugin": "MyMod-Extra.esm", "scripts": { "namespaces": ["MYMX"] } },
+  { "plugin": "MyMod-Extra.esm", "scripts": { "namespaces": ["MYMX"] },
+    "assets": { "source": "Assets-Extra" },
+    "files": { "Docs/README-Extra.md": "README-{plugin}.md" } },
   { "plugin": "MyMod-Patch.esm" }
 ]
 ```
@@ -553,15 +577,16 @@ written like the top-level `scripts` (its `source` defaults to the top-level sou
 - `compile` compiles a part's scripts into `<stage>\parts\<part>\Scripts` (`<part>` is the plugin name without
   the extension), with the part's own source folders and then the top-level ones as imports, so they can use the
   main plugin's scripts.
-- `pack` packs them into `<part> - Main.ba2` in dist. A part without scripts gets no archive.
+- `pack` packs them, with the part's loose files, into `<part> - Main.ba2` in dist, and the part's `.dds` files into
+  `<part> - Textures.ba2`. A part without scripts or loose files gets no archive.
 - `plugin` stops (exit 1) when the builder didn't write every part plugin into dist, and `zip` stops (exit 2) when a
   part plugin or a part's archive isn't there.
 - `zip` writes **one zip per plugin**, so Vortex and MO2 install each plugin as its own mod and the user picks which
   to enable. The main zip (`zip.name`, default `{name}-{version}.zip`) holds the main plugin, its archives (Main,
   Textures, the `archives` list) and every other file: dist's other top-level files and the `zip.files` entries.
-  Each part's zip, `{name}-<Part>-{version}.zip` in `zip.folder`, holds the part plugin, its `<part> - Main.ba2` when
-  it has scripts, and a copy of each LICENSE or COPYING file renamed for the part (`LICENSE-MyMod.txt` becomes
-  `LICENSE-MyMod-Patch.txt`), so no two zips hold the same file.
+  Each part's zip, `{name}-<Part>-{version}.zip` in `zip.folder`, holds the part plugin, its archives, its `files`
+  and a copy of each LICENSE or COPYING file renamed for the part (`LICENSE-MyMod.txt` becomes
+  `LICENSE-MyMod-Patch.txt`).
 - `<Part>` is the part plugin's name without the extension, with the mod's `name` taken off the front and only
   letters and digits kept: `MyMod-Patch.esm` gives `Patch`, and `MyMod - Shattered Space.esm` gives
   `ShatteredSpace`. A part's `"zipPart": "Fixes"` (letters and digits only) picks the word itself.
@@ -579,8 +604,35 @@ written like the top-level `scripts` (its `source` defaults to the top-level sou
   extension) is the main plugin's or another part's, a name that breaks the plugin-name rules, a script that is in
   two places (the top level and a part, or two parts), `parts` with `builder.prebuilt` (which copies only one
   plugin), and the two zip problems above that sfmod.json alone shows: two zips with one name, and a `zip.archives`
-  name that starts with no plugin's name. It lists each zip and what it holds. In this version a part with
-  scripts can't be used with `"xbox": true`.
+  name that starts with no plugin's name. It lists each zip and what it holds.
+- With `"xbox": true`, once any part has scripts or loose files, every plugin is a Creation of its own: its plugin, PC
+  archives and `_xbox` and `_ps` archives go in `creations-out\<plugin name without extension>`, and the main
+  plugin's folder also takes the rest of dist. Without such a part, creations-out is the one set, part plugins
+  included. A part's `assets` may hold no `.wem` with `"xbox": true`, because the voice step makes console copies only
+  for the main plugin.
+
+Here is `pack` on a made-up mod with `"xbox": true`, loose files of its own, an add-on with a script, loose files and
+a texture, and a second add-on with a mesh (folder names shortened):
+
+```
+> sf-mod-build pack
+staged   1 general and 0 texture file(s) from C:\Mods\MyMod\Assets
+staged   2 general and 1 texture file(s) from C:\Mods\MyMod\Assets-Extra for MyMod-Extra.esm
+staged   1 general and 0 texture file(s) from C:\Mods\MyMod\Assets-Patch for MyMod-Patch.esm
+packed   C:\Mods\MyMod\dist\MyMod - Main.ba2 (430 bytes)
+packed   C:\Mods\MyMod\dist\MyMod-Extra - Main.ba2 (485 bytes)
+packed   C:\Mods\MyMod\dist\MyMod-Extra - Textures.ba2 (124 bytes)
+packed   C:\Mods\MyMod\dist\MyMod-Patch - Main.ba2 (120 bytes)
+copied   MyMod - Main.ba2 as MyMod - Main_ps.ba2 (PS5 reads the PC archive)
+...
+packed   C:\Mods\MyMod\creations-out\MyMod\MyMod - Main_xbox.ba2 (430 bytes)
+packed   C:\Mods\MyMod\creations-out\MyMod-Extra\MyMod-Extra - Main_xbox.ba2 (485 bytes)
+packed   C:\Mods\MyMod\creations-out\MyMod-Extra\MyMod-Extra - Textures_xbox.ba2 (124 bytes)
+packed   C:\Mods\MyMod\creations-out\MyMod-Patch\MyMod-Patch - Main_xbox.ba2 (120 bytes)
+note     "MyMod-Extra - Textures_xbox.ba2" holds the PC-format textures; a console test is the only proof they look right on Xbox
+RESULT: OK, "MyMod - Main.ba2" and "MyMod-Extra - Main.ba2" and "MyMod-Extra - Textures.ba2" and "MyMod-Patch - Main.ba2" made in C:\Mods\MyMod\dist, and a Creations set for each plugin made in C:\Mods\MyMod\creations-out, in the folders MyMod, MyMod-Extra, MyMod-Patch
+```
+
 
 ```
 > sf-mod-build validate
@@ -829,7 +881,7 @@ voice section needs them.
 Limits of this version:
 
 - With `"xbox": true` the voice section also makes the console copies (see [Console voice](#console-voice-with-xbox-true));
-  the `archives` list and parts with scripts are still refused with `"xbox": true`.
+  the `archives` list is still refused with `"xbox": true`.
 - Only the main plugin's lines are made, not those of `parts`.
 - A quote in a line's text reaches LipGenerator as an apostrophe. The lip timing doesn't depend on it.
 - LipGenerator reads the line's text as the plugin has it, which is the subtitle. When the subtitle has digits and the
@@ -910,6 +962,66 @@ wrote C:\Mods\CheckMe\creations-description.txt (301 characters of 10,000, a lin
 RESULT: OK
 ```
 
+### Check a Nexus description: `description --check`
+
+A Nexus Mods description is written in BBCode, by hand. `description --check` tests one against a house format that
+you write once, and, with `--live`, shows where it and the page differ. It works offline and writes nothing.
+
+```
+sf-mod-build description --check page.bbcode.txt --format format.json --live live.txt
+```
+
+The format file is JSON (comments allowed) with any of these keys, and at least one check:
+
+| Key | What it asks |
+|---|---|
+| `header` | The form of a header line, with `{title}` where the name goes. |
+| `sections` | The header names, all of them there once, in this order. Needs `header`. |
+| `listIntro` | `true`: a sentence before each list. |
+| `itemEnd` | The characters a list item may end with. |
+| `lines` | Lines that must be there, word for word. |
+| `strayBrackets` | `true`: no `[` or `]` but BBCode tags. |
+| `forbidden` | Text that may not appear, `[code]` blocks included. |
+| `allowed` | Names that may appear although they hold a bracket or a forbidden mark, such as a log tag. |
+
+A `[list]` inside a list is always a PROBLEM, because Nexus shows the outer list's later items twice. So are a
+`[list]` that is never closed and a `[/list]` that closes nothing. A list right after another one needs no sentence
+of its own.
+
+`--live` takes a text file with the page's text (or the editor's source) that you saved; it doesn't fetch the page and
+doesn't read a saved `.htm` page. It drops BBCode tags, `<br />` and HTML entities from both texts, ignores line
+breaks, and lists each sentence that only one of the two has. A header or a line with no `.`, `!`, `?` or `…` runs
+into the next sentence.
+
+A real run on a made-up description, with this format file (folder name shortened):
+
+```jsonc
+{
+  "header": "[size=4][b]{title}[/b][/size]",
+  "sections": ["About", "Features", "Credits"],
+  "listIntro": true,
+  "itemEnd": ".!?",
+  "lines": ["Made with [b]Toast Tools[/b]."],
+  "strayBrackets": true,
+  "forbidden": ["`", "SecretProject"],
+  "allowed": ["[TOAST]"]
+}
+```
+
+```
+> sf-mod-build description --check page.bbcode.txt --format format.json --live live.txt
+checked: C:\Mods\MyMod\page.bbcode.txt
+PROBLEM: line 4: there is no sentence before this list. Fix: add one that introduces it
+PROBLEM: line 6: the list item "It hums quietly" doesn't end with one of .!?. Fix: end it with one
+compared with: C:\Mods\MyMod\live.txt
+only in the file, line 6: It hums quietly Credits Made with Toast Tools.
+only in the live text, line 5: It hums loudly.
+only in the live text, line 6: Credits Made with Toast Tools.
+RESULT: PROBLEMS (2 PROBLEM(S); 1 sentence(s) only in the file, 2 only in the live text)
+```
+
+Exit 0 nothing found, 1 a PROBLEM or a sentence in only one text, 2 bad input.
+
 ### Rename a mod's names: `rename`
 
 `sf-mod-build rename` changes the prefix of the mod's own record names (EditorIDs such as `DEMO_Quest`) in its source:
@@ -965,6 +1077,54 @@ in code  Builder\Program.cs:1: DEMO_ alone, a name made in code; renamed to BejD
 docs     README.md: 1 mention not changed (Markdown; edit by hand where it names a current record)
 RESULT: OK, dry run: would rename 2 distinct names (3 places), 1 kept, 2 namespace references and 1 folders in 3 files. Run again with --write to change them
 ```
+
+### Change a mod's version: `bump`
+
+A version number is often written in several files: a README, a script property, the plugin builder, a test plan.
+`sf-mod-build bump <new version>` changes `sfmod.json`'s `version` and every place the `bump` section names, so none
+is forgotten.
+
+```jsonc
+"bump": {
+  "number": [1000, 100, 1],
+  "places": {
+    "README.md": ["Version: {version}"],
+    "Scripts/Source/MYM/Alpha.psc": ["ModVersion = \"{version}\"", "VersionNumber = {number}"]
+  }
+}
+```
+
+- A place is a file and a piece of its text, with `{version}` where the version stands. The rest of the piece must be
+  the file's own text, letter for letter, and must be there once.
+- `{number}` is the version as one number: `number` says what each part counts (0.8.7 with `[1000, 100, 1]` is 807).
+- `{version}` also finds a version written for a log rule (`0\.1\.0` or `0\\.1\\.0`) and keeps that form.
+- When a place doesn't hold the version `sfmod.json` has now, `bump` says what is there and writes nothing.
+- Every other line that names the old version is listed as `left` for you to read, and never changed. CHANGELOG,
+  HISTORY and NOTES files (`.md`) get one line with a count. An old `{number}` outside the named places isn't searched
+  for.
+- It doesn't search folders starting with ".", `bin`, `obj`, `node_modules`, dist, the build's output folders, or a
+  subfolder with its own `sfmod.json` (another mod).
+- The plugin's own version text (its description or a version global) has no key of its own: name the builder's source
+  file as a place.
+
+It is a dry run unless `--write`. A real run on a made-up mod (folder name shortened):
+
+```
+> sf-mod-build bump 0.1.1
+bump: C:\Mods\MyMod
+  version: 0.1.0 to 0.1.1
+  number: 100 to 101
+  dry run: nothing is written (add --write to change the files)
+changed  sfmod.json:3: "version": "0.1.1",
+changed  README.md:3: Version: 0.1.1
+changed  Scripts\Source\MYM\Alpha.psc:3: String Property ModVersion = "0.1.1" Auto
+changed  Scripts\Source\MYM\Alpha.psc:4: Int Property VersionNumber = 101 Auto
+history  CHANGELOG.md: 1 line names 0.1.0; not listed
+left     TESTPLAN.md:1: Install MyMod-0.1.0.zip first.
+RESULT: OK, dry run: would change 4 lines in 3 files; 1 line left. Run again with --write to change them
+```
+
+Exit 0 changed (or would change), 1 a problem stopped it (nothing written), 2 it couldn't run.
 
 ### Moved references: `check.movedRefs`
 

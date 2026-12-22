@@ -130,6 +130,9 @@ internal static class Args
         "--exceptions" => "the names to keep (a bej-exceptions.txt)",
         "--keep" => "a name to keep (or a prefix ending in *)",
         "--sdk" => "the new .NET SDK version",
+        "--check" => "the description file",
+        "--format" => "the format file",
+        "--live" => "the saved text of the live page",
         _ => "a value",
     };
 
@@ -147,6 +150,9 @@ internal static class Args
         "--exceptions" => "bej-exceptions.txt",
         "--keep" => "MyMod_WORK",
         "--sdk" => "10.0.405",
+        "--check" => "nexus-description.bbcode.txt",
+        "--format" => "description-format.json",
+        "--live" => "live.txt",
         _ => "<value>",
     };
 }

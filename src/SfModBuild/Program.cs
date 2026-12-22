@@ -9,10 +9,12 @@
 //   sf-mod-build verify <zip> --against <zip, folder or Data folder>
 //   sf-mod-build repack <zip> --set <name in zip>=<file> [--set ...] --out <new zip>
 //   sf-mod-build description [sfmod.json] [--features <file>] [--out <file>] [--verbose] [--log <file>]
+//   sf-mod-build description --check <description file> --format <format file> [--live <saved text>]
 //   sf-mod-build check [sfmod.json] [--game <folder>] [--checker <exe>] [--require-check] [--verbose] [--log <file>]
 //   sf-mod-build build [sfmod.json] [--game <folder>] [--checker <exe>] [--require-check] [--verbose] [--log <file>]
 //   sf-mod-build rename [folder] --from <old prefix> --to <new prefix> [--namespace <OLD>=<NEW>] [--exceptions <file>] [--keep <name>]... [--write]
 //   sf-mod-build retarget [folder] --from <netN.0> --to <netN.0> [--sdk <version>] [--write]
+//   sf-mod-build bump <new version> [sfmod.json] [--write]
 //   sf-mod-build --help | --version
 // Exit codes: 0 OK, 1 the build or the check failed, 2 bad input or setup (a wrong option, a missing tool).
 using SfModBuild;
@@ -49,9 +51,9 @@ namespace SfModBuild
             "              LipGenerator and ffxc; pack puts them in Main. With \"xbox\": true it also makes the Xbox\n" +
             "              and PlayStation copies (WEM Opus) for Main_xbox and Main_ps\n" +
             "  pack        pack the compiled scripts and loose files into the BA2s with the Creation Kit's Archive2\n" +
-            "              (Main and Textures, and for Creations the _xbox and _ps ones), pack each part's scripts into\n" +
-            "              \"<part> - Main.ba2\", make the project's archives list (packed from a folder, or a\n" +
-            "              ready archive copied); then steps.afterPack\n" +
+            "              (Main and Textures, and for Creations the _xbox and _ps ones), pack each part's scripts and\n" +
+            "              loose files into \"<part> - Main.ba2\" and \"<part> - Textures.ba2\", make the project's\n" +
+            "              archives list (packed from a folder, or a ready archive copied); then steps.afterPack\n" +
             "  zip         write the mod's zip reproducibly (same files, same bytes); a mod with parts gets one zip\n" +
             "              per plugin\n" +
             "  verify      compare a zip's files with another zip, a folder or the game's Data folder by checksum\n" +
@@ -59,7 +61,7 @@ namespace SfModBuild
             "              copy every other entry unchanged and prove it by checksum, so the text changes without a rebuild\n" +
             "  description write the Creations description from the mod's FEATURES Markdown: plain text for the\n" +
             "              Creation Kit's Description box, chosen sections and sentences left out, 10,000 characters\n" +
-            "              at most, CRLF\n" +
+            "              at most, CRLF; with --check, a Nexus description against your house format and the live text\n" +
             "  check       run sf-mod-check (or sfmodcheck) release on the zip (on each zip, for a mod with parts)\n" +
             "  build       compile, plugin, voice (with a voice section), pack, zip and check in order\n" +
             "  rename      rename the mod's own record names (an EditorID prefix) and script namespace in its source\n" +
@@ -68,6 +70,8 @@ namespace SfModBuild
             "  retarget    move a .NET tool's folder (such as the mod's builder) from one .NET version to the next:\n" +
             "              edit its target and global.json's SDK version and list every other place that names the old\n" +
             "              version; a dry run unless --write\n" +
+            "  bump        change the mod's version in sfmod.json and in every place its bump section names, and list\n" +
+            "              every other line that names the old version; a dry run unless --write\n" +
             "options for every command:\n" +
             "  --verbose       troubleshooting log on stderr (lines start \"log: \")\n" +
             "  --log <file>    the same log, with times, written to a file\n" +
@@ -108,6 +112,7 @@ namespace SfModBuild
                     "check" => RunCommand(args, Check.Spec, Check.Usage, p => Check.Run(p, env, stdout), stdout),
                     "rename" => RunCommand(args, Rename.Spec, Rename.Usage, p => Rename.Run(p, stdout), stdout),
                     "retarget" => RunCommand(args, Retarget.Spec, Retarget.Usage, p => Retarget.Run(p, stdout), stdout),
+                    "bump" => RunCommand(args, Bump.Spec, Bump.Usage, p => Bump.Run(p, stdout), stdout),
                     "build" => Compile.ReleaseAsked(args[1..], Build.Spec) is { } buildWhy
                         ? Refuse(buildWhy)
                         : RunCommand(args, Build.Spec, Build.Usage, p => Build.Run(p, env, stdout), stdout),

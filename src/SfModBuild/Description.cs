@@ -29,9 +29,21 @@ internal static class Description
         "  the \"# \" title, the \"Key: value\" lines under it and \"## Short description\" are page fields, not description;\n" +
         "  \"## Full description\" (or \"## Description\") gives its text without a heading\n" +
         "  exit codes: 0 written, 1 longer than the box's 10,000 characters (a line break counts as two; nothing written),\n" +
-        "  2 bad input (no FEATURES file, a drop that matches nothing, a project problem)";
+        "  2 bad input (no FEATURES file, a drop that matches nothing, a project problem)\n" +
+        "\n" +
+        "usage: sf-mod-build description --check <description file> --format <format file> [--live <saved text>]\n" +
+        "  checks a Nexus Mods description (BBCode) against your house format, and writes nothing\n" +
+        "  --format    a JSON file with any of: header (a header line with {title} in it), sections (the header names,\n" +
+        "              in order), listIntro (true: a sentence before each list), itemEnd (the characters a list item\n" +
+        "              may end with), lines (lines that must be there), strayBrackets (true: no [ or ] but tags),\n" +
+        "              forbidden (text that may not appear), allowed (names that may, though they hold such a mark)\n" +
+        "  a [list] inside a list is always a PROBLEM (Nexus shows the items after it twice)\n" +
+        "  --live      the live page's text as you saved it; lists the sentences in only one of the two, ignoring line\n" +
+        "              breaks and BBCode tags\n" +
+        "  example: sf-mod-build description --check page.bbcode.txt --format format.json --live live.txt\n" +
+        "  exit codes: 0 nothing found, 1 a PROBLEM or a sentence in only one text, 2 bad input";
 
-    public static readonly ArgSpec Spec = new(new[] { "--features", "--out" }, Array.Empty<string>(), MaxPositionals: 1);
+    public static readonly ArgSpec Spec = new(new[] { "--features", "--out", "--check", "--format", "--live" }, Array.Empty<string>(), MaxPositionals: 1);
 
     /// <summary>What the FEATURES file gives: the description (LF line ends, no closing line break) and the page fields.</summary>
     public sealed record Result(string Text, string? Title, string? ShortDescription, IReadOnlyList<string> HeaderLines,
@@ -85,6 +97,8 @@ internal static class Description
 
     public static int Run(ParsedArgs p, TextWriter stdout)
     {
+        if (p.Get("--check") != null || p.Get("--format") != null || p.Get("--live") != null)
+            return DescriptionCheck.Run(p, stdout);
         // without --out, stdout carries the description only, so `description > file` never fills the file with a
         // PROBLEM or RESULT line; those and the page fields go to stderr
         var say = p.Get("--out") != null ? stdout : Console.Error;

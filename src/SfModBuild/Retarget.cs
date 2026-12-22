@@ -60,7 +60,7 @@ internal static class Retarget
     static readonly Regex Condition = new(@"\bCondition\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)')", RegexOptions.CultureInvariant);
     static readonly Regex RollForward = new(@"<RollForward\b[^>]*>\s*(?<v>[A-Za-z]+)\s*</RollForward>", RegexOptions.CultureInvariant);
     static readonly Regex ProgramOutput = new(@"<OutputType\b[^>]*>\s*(?:Win)?Exe\s*</OutputType>", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-    static readonly Regex HistoryFile = new(@"^(?:CHANGELOG|HISTORY|NOTES).*\.md$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    internal static readonly Regex HistoryFile = new(@"^(?:CHANGELOG|HISTORY|NOTES).*\.md$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     static readonly Regex LockFile = new(@"^packages.*\.lock\.json$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     static readonly Regex SaysDotnet = new(@"dotnet|\.NET|FrameworkVersion", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
@@ -71,10 +71,10 @@ internal static class Retarget
     const string NumberEnds = @"(?!\w|\.[0-9])";
 
     /// <summary>One edit in a file: the characters it replaces and what the report calls it.</summary>
-    sealed record Edit(int Start, int Length, string New, string Label);
+    internal sealed record Edit(int Start, int Length, string New, string Label);
 
     /// <summary>A text file read once. Lines are numbered from 1; an edit never adds or removes one.</summary>
-    sealed class Source(string path, string relative, string text, bool utf8, bool project, bool workflow)
+    internal sealed class Source(string path, string relative, string text, bool utf8, bool project, bool workflow)
     {
         readonly int[] starts = new[] { 0 }.Concat(Enumerable.Range(0, text.Length).Where(i => text[i] == '\n').Select(i => i + 1)).ToArray();
         public string Path => path;
@@ -258,7 +258,7 @@ internal static class Retarget
     }
 
     /// <summary>The line an index is on, for the report: trimmed, and a long one cut to the part around the index.</summary>
-    static string Shown(string text, int index)
+    internal static string Shown(string text, int index)
     {
         var line = LineAt(text, index);
         if (line.Trim().Length <= MaxLineShown) return line.Trim().TrimStart('\uFEFF');
@@ -280,8 +280,7 @@ internal static class Retarget
         foreach (var (file, workflow) in files)
         {
             var ext = Path.GetExtension(file);
-            if (!Rename.TextExtensions.Contains(ext) && !MoreTextExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase)
-                && !Path.GetFileNameWithoutExtension(file).Equals("Dockerfile", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!IsSearched(file)) continue;
             if (Log.FilePath is { } logPath && string.Equals(Path.GetFullPath(file), logPath, StringComparison.OrdinalIgnoreCase)) continue;
             var rel = Path.GetRelativePath(root, file);
             if (new FileInfo(file).Length > Rename.MaxTextBytes) { Log.Write($"retarget: {rel} skipped (over 16 MB)"); continue; }
@@ -309,11 +308,16 @@ internal static class Retarget
         }
     }
 
+    /// <summary>True for a text file of the kinds searched for an old version (bump searches them too).</summary>
+    internal static bool IsSearched(string file) =>
+        Rename.TextExtensions.Contains(Path.GetExtension(file)) || MoreTextExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)
+        || Path.GetFileNameWithoutExtension(file).Equals("Dockerfile", StringComparison.OrdinalIgnoreCase);
+
     static bool IsPlainFolder(string dir) => Directory.Exists(dir) && !File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint);
 
     /// <summary>A file's text: UTF-8, UTF-16 with its mark, or else one character for each byte (enough to find a version
     /// number in it); null for a binary file.</summary>
-    static string? Decode(byte[] data, out bool utf8)
+    internal static string? Decode(byte[] data, out bool utf8)
     {
         utf8 = false;
         if (data is [0xFF, 0xFE, ..]) return Encoding.Unicode.GetString(data, 2, data.Length - 2);

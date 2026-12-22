@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.11.0 (unreleased)
+
+### What's new
+
+- **`sf-mod-build bump <new version>`** changes a mod's version in `sfmod.json` and in every place its new `bump` section names (a file and a piece of its text with `{version}` or `{number}`), and lists every other line that names the old version. A place that doesn't hold the old version stops it before anything is written. A dry run unless `--write`.
+- **A part's zip can carry its own files.** A `parts` entry takes `files` (like `zip.files`, for its README for example) and `assets` (loose files of its own, packed into `<part> - Main.ba2` and `<part> - Textures.ba2`, with `"compression": "none"` when wanted).
+- **Console archives for parts.** A part with scripts or loose files now works with `"xbox": true`; it was refused before.
+- **`sf-mod-build description --check <file> --format <format file>`** checks a Nexus Mods description against a house format you write (header lines and their order, a sentence before each list, item endings, fixed lines, stray brackets, forbidden text, nested lists), and with `--live <saved text>` lists the sentences that only one of the two has. It writes nothing.
+
+### Example
+
+`sf-mod-build bump 0.1.1` on a made-up mod prints lines such as `changed  README.md:3: Version: 0.1.1` and `left     TESTPLAN.md:1: Install MyMod-0.1.0.zip first.`, and ends `RESULT: OK, dry run: would change 4 lines in 3 files; 1 line left. Run again with --write to change them`. A part written as `{ "plugin": "MyMod-Extra.esm", "assets": { "source": "Assets-Extra" }, "files": { "Docs/README-Extra.md": "README-{plugin}.md" } }` gets its loose files in `MyMod-Extra - Main.ba2` and `README-MyMod-Extra.md` in its zip; with `"xbox": true`, `pack` ends `... and a Creations set for each plugin made in ...\creations-out, in the folders MyMod, MyMod-Extra, MyMod-Patch`. `sf-mod-build description --check page.bbcode.txt --format format.json --live live.txt` prints `PROBLEM: line 4: there is no sentence before this list. Fix: add one that introduces it` and ends `RESULT: PROBLEMS (2 PROBLEM(S); 1 sentence(s) only in the file, 2 only in the live text)`. README has the full output of each.
+
+### Changes
+
+- With `"xbox": true`, once a part has scripts or loose files, each plugin's Creations set is in its own folder, `creations-out\<plugin>`, the main plugin's included. Without such a part, creations-out is laid out as before.
+
 ## 0.10.0 (2026-12-22)
 
 ### What's new

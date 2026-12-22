@@ -119,9 +119,10 @@ internal static class Zip
                 error = $"there is no {part.Plugin} in {project.Dist}, and {project.File} lists it in parts. Fix: run sf-mod-build plugin first (or sf-mod-build build)";
                 return null;
             }
-            if (part.Scripts != null && Common.FilesNamed(project.Dist, part.Ba2Name).Count == 0)
+            if (part.ArchiveNames.FirstOrDefault(a => Common.FilesNamed(project.Dist, a).Count == 0) is { } lacking)
             {
-                error = $"there is no \"{part.Ba2Name}\" in {project.Dist}, and the part {part.Plugin} has scripts. Fix: run sf-mod-build compile and sf-mod-build pack first (or sf-mod-build build)";
+                var (has, compile) = lacking == part.TexturesBa2Name ? ("loose textures", "") : part.Scripts != null ? ("scripts", "sf-mod-build compile and ") : ("loose files", "");
+                error = $"there is no \"{lacking}\" in {project.Dist}, and the part {part.Plugin} has {has}. Fix: run {compile}sf-mod-build pack first (or sf-mod-build build)";
                 return null;
             }
         }
@@ -166,15 +167,17 @@ internal static class Zip
             name = project.ArchiveNames.Concat(project.ZipArchives).FirstOrDefault(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase)) ?? name;
             list.Add((f, name));
         }
-        foreach (var (source, inZip) in project.ZipFiles)
-        {
-            if (!File.Exists(source))
+        foreach (var (field, files, mine) in new[] { ("zip.files", project.ZipFiles, true) }.Concat(project.Parts.Select((x, i) => ($"parts[{i}].files", x.ZipFiles, !Splits(project)))))
+            foreach (var (source, inZip) in files)
             {
-                error = $"{source} (in zip.files of {project.File}) isn't there. Fix: put the file back, or take it out of zip.files";
-                return null;
+                if (!File.Exists(source))
+                {
+                    error = $"{source} (in {field} of {project.File}) isn't there. Fix: put the file back, or take it out of {field}";
+                    return null;
+                }
+                // with one zip per plugin, Plan puts a part's files in the part's zip
+                if (mine) list.Add((source, inZip));
             }
-            list.Add((source, inZip));
-        }
         // Windows and most unzip tools treat names that differ only in case as the same file
         var dup = list.GroupBy(x => x.Item2, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
         if (dup != null)
@@ -307,7 +310,7 @@ internal static class Zip
                 if (k >= 0) { idx = k; found = true; }
                 else if (inZip.EndsWith(".ba2", StringComparison.OrdinalIgnoreCase))
                 {
-                    k = project.Parts.ToList().FindIndex(x => x.Scripts != null && string.Equals(x.Ba2Name, inZip, StringComparison.OrdinalIgnoreCase));
+                    k = project.Parts.ToList().FindIndex(x => x.ArchiveNames.Contains(inZip, StringComparer.OrdinalIgnoreCase));
                     if (k >= 0) { idx = k; found = true; }
                     else if (project.ArchiveNames.Any(a => string.Equals(a, inZip, StringComparison.OrdinalIgnoreCase)) && !project.Parts.Any(x => string.Equals(x.Ba2Name, inZip, StringComparison.OrdinalIgnoreCase))) found = true;
                     else
@@ -327,7 +330,14 @@ internal static class Zip
             Log.Write($"zip: {inZip} goes in {Path.GetFileName(target.ZipPath)}");
             target.Entries.Add((source, inZip));
         }
-        // a copy of each LICENSE/COPYING for every part zip, named for the part, so the zips don't share a file
+        for (var k = 0; k < partJobs.Count; k++)
+            foreach (var (source, inZip) in project.Parts[k].ZipFiles)
+            {
+                partJobs[k].Entries.Add((source, inZip));
+                Log.Write($"zip: {inZip} goes in {Path.GetFileName(partJobs[k].ZipPath)}");
+            }
+        // a copy of each LICENSE/COPYING for every part zip, named for the part, so the zips don't share a file (the
+        // part's own files come first: one of that name is the part's own license)
         var docs = mainJob.Entries.Where(e => IsLicenseName(Path.GetFileName(e.NameInZip))).ToList();
         for (var k = 0; k < partJobs.Count; k++)
             foreach (var (source, inZip) in docs)
@@ -335,6 +345,7 @@ internal static class Zip
                 var slash = inZip.LastIndexOf('/');
                 var dir = slash >= 0 ? inZip[..(slash + 1)] : "";
                 var renamed = dir + PartDocName(inZip[(slash + 1)..], project.Name, labels[k]);
+                if (project.Parts[k].ZipFiles.Any(f => string.Equals(f.NameInZip, renamed, StringComparison.OrdinalIgnoreCase))) continue;
                 partJobs[k].Entries.Add((source, renamed));
                 Log.Write($"zip: {renamed} (a copy of {inZip}) goes in {Path.GetFileName(partJobs[k].ZipPath)}");
             }

@@ -38,9 +38,17 @@
 //     "parts": [                                   other plugins your builder writes into dist (leave out when unused)
 //       { "plugin": "MyMod-Extra.esm",             each ships in the zip; with scripts (same shape as above, source
 //         "scripts": { "namespaces": ["MYMX"] } }, defaulting to the top-level source) it gets "<part> - Main.ba2"
-//       { "plugin": "MyMod-Patch.esm" }            ... or none (a records-only plugin); scripts not with xbox
+//       { "plugin": "MyMod-Patch.esm" }            ... or none (a records-only plugin)
 //       ...                                        each part also gets its own zip {name}-<Part>-{version}.zip; "zipPart":
-//                                                  "Patch" picks <Part> (default: the plugin name, cleaned)
+//                                                  "Patch" picks <Part> (default: the plugin name, cleaned); "files":
+//                                                  { "Docs/Patch.md": "README-{plugin}.md" } go in that zip, like zip.files
+//                                                  ({plugin} is the part's); "assets": { "source": "Assets-Patch" } are
+//                                                  the part's own loose files, packed like the top-level assets into
+//                                                  "<part> - Main.ba2" and "<part> - Textures.ba2";
+//                                                  "compression": "none" beside source stores that Main uncompressed;
+//                                                  with xbox, once a part has archives, each plugin's Creations set
+//                                                  goes in creations-out/<plugin without extension> (a part's assets
+//                                                  may then hold no .wem)
 //     ],
 //     "zip": {
 //       "name": "{name}-{version}.zip",            the zip's name (default {name}-{version}.zip)
@@ -84,6 +92,12 @@
 //                                                  FEATURES-{name}.md, else FEATURES.md, beside sfmod.json)
 //       "drop": ["Building from source"],          headings (## or ###) left out with everything under them
 //       "dropSentences": ["See the zip."]          sentences left out, as they read in the plain text (each once)
+//     },
+//     "bump": {                                    the other places the bump command changes the version in (leave out
+//       "number": [1000, 100, 1],                  when unused); number: what each part counts in {number} (0.8.7 is 807)
+//       "places": {                                file here -> pieces of its text, each there once, with {version} or
+//         "README.md": ["Version: {version}"]      {number} where the version stands; any other { } is plain text
+//       }
 //     }
 //   }
 //
@@ -186,7 +200,7 @@ internal sealed class SfModProject
     /// assets, then the entries of the top-level archives list.</summary>
     public IEnumerable<string> ArchiveNames =>
         (HasMainArchive ? new[] { Ba2Name } : Array.Empty<string>()).Concat(HasTexturesArchive ? new[] { TexturesBa2Name } : Array.Empty<string>())
-        .Concat(Parts.Where(x => x.Scripts != null).Select(x => x.Ba2Name))
+        .Concat(Parts.SelectMany(x => x.ArchiveNames))
         .Concat(Archives.Select(a => a.Name));
     /// <summary>parts: the other plugins the builder writes into dist, each with its own scripts or none.</summary>
     public IReadOnlyList<Part> Parts { get; init; } = Array.Empty<Part>();
@@ -196,14 +210,37 @@ internal sealed class SfModProject
         .Distinct(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>One entry of parts: another plugin in dist and, optionally, its own scripts, which compile into
-    /// &lt;stage&gt;/parts/&lt;plugin base&gt;/Scripts and are packed into "&lt;plugin base&gt; - Main.ba2".</summary>
+    /// &lt;stage&gt;/parts/&lt;plugin base&gt;/Scripts and are packed into "&lt;plugin base&gt; - Main.ba2", its own loose
+    /// files (packed there and into "&lt;plugin base&gt; - Textures.ba2") and its own files for its zip.</summary>
     public sealed record Part(string Plugin, ScriptsSection? Scripts, string? ZipPart = null)
     {
         public string PluginBase => Path.GetFileNameWithoutExtension(Plugin);
         public string Ba2Name => $"{PluginBase} - Main.ba2";
+        public string TexturesBa2Name => $"{PluginBase} - Textures.ba2";
+        public string XboxBa2Name => $"{PluginBase} - Main_xbox.ba2";
+        public string PsBa2Name => $"{PluginBase} - Main_ps.ba2";
+        public string XboxTexturesBa2Name => $"{PluginBase} - Textures_xbox.ba2";
+        public string PsTexturesBa2Name => $"{PluginBase} - Textures_ps.ba2";
+        /// <summary>assets: the part's own loose files, or null.</summary>
+        public AssetsSection? Assets { get; init; }
+        /// <summary>files: what goes in the part's zip (its README, say): full path here, name inside the zip.</summary>
+        public IReadOnlyList<(string Source, string NameInZip)> ZipFiles { get; init; } = Array.Empty<(string, string)>();
+        public bool HasMainArchive => Scripts != null || Assets is { General.Count: > 0 };
+        public bool HasTexturesArchive => Assets is { Textures.Count: > 0 };
+        /// <summary>The archives pack makes for the part in dist.</summary>
+        public IEnumerable<string> ArchiveNames =>
+            (HasMainArchive ? new[] { Ba2Name } : Array.Empty<string>()).Concat(HasTexturesArchive ? new[] { TexturesBa2Name } : Array.Empty<string>());
         /// <summary>The part's stage folder (the archive's root): &lt;stage&gt;/parts/&lt;plugin base&gt;.</summary>
         public string StageIn(string stage) => System.IO.Path.Combine(stage, "parts", PluginBase);
     }
+    /// <summary>True when each plugin's Creations set goes in a folder of its own, creationsOut/&lt;plugin base&gt;: with
+    /// "xbox" on and a part that has archives. Each set is one upload, and sf-mod-check reads a folder with its
+    /// subfolders as one Creation, so no set may hold another. Otherwise creationsOut is the one set.</summary>
+    public bool CreationsSplit => Xbox && Parts.Any(x => x.ArchiveNames.Any());
+    /// <summary>Where the set of the plugin with this base name (the main plugin's or a part's) goes.</summary>
+    public string CreationsFolder(string pluginBase) => CreationsSplit ? System.IO.Path.Combine(CreationsOut, pluginBase) : CreationsOut;
+    /// <summary>The base names of the plugins with a set, the main one first.</summary>
+    public IEnumerable<string> CreationsSets => CreationsSplit ? Parts.Select(x => x.PluginBase).Prepend(PluginBase) : new[] { PluginBase };
     /// <summary>The top-level archives list: more archives pack makes in dist, each "&lt;plugin&gt; - &lt;suffix&gt;.ba2".</summary>
     public IReadOnlyList<ExtraArchive> Archives { get; init; } = Array.Empty<ExtraArchive>();
 
@@ -259,6 +296,14 @@ internal sealed class SfModProject
     /// <summary>creations.dropSentences: sentences left out of the Creations description, as they read in the plain text.</summary>
     public IReadOnlyList<string> CreationsDropSentences { get; init; } = Array.Empty<string>();
 
+    /// <summary>bump.number: what each part of the version counts in {number}, highest first (empty when not given).</summary>
+    public IReadOnlyList<int> BumpNumber { get; init; } = Array.Empty<int>();
+    /// <summary>bump.places: each file (full path) the bump command changes, with the pieces of its text that hold the version.</summary>
+    public IReadOnlyList<(string File, IReadOnlyList<string> Patterns)> BumpPlaces { get; init; } = Array.Empty<(string, IReadOnlyList<string>)>();
+
+    /// <summary>True for a version sfmod.json takes: up to four numbers with dots.</summary>
+    public static bool IsVersion(string text) => Regex.IsMatch(text, @"^[0-9]+(\.[0-9]+){0,3}\z");
+
     public sealed class ScriptsSection
     {
         public required IReadOnlyList<string> Sources { get; init; }
@@ -285,6 +330,8 @@ internal sealed class SfModProject
         public required IReadOnlyList<AssetFile> Textures { get; init; }
         /// <summary>The .dds files from XboxTextures (empty when it isn't given).</summary>
         public required IReadOnlyList<AssetFile> XboxTextureFiles { get; init; }
+        /// <summary>compression "none" (a part's assets only): Main is packed with -compression=None whatever it holds.</summary>
+        public bool Stored { get; init; }
         /// <summary>True when Main holds a .wem or .ffxanim: those play silent when stored compressed, so Main is
         /// packed with -compression=None.</summary>
         public bool UncompressedMain => General.Any(f => Uncompressed(f.Relative));
@@ -310,12 +357,14 @@ internal sealed class SfModProject
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return e.Message; }
     }
 
-    static readonly string[] TopFields = { "$schema", "name", "version", "plugin", "scripts", "builder", "steps", "dist", "stage", "xbox", "creationsOut", "assets", "archives", "parts", "zip", "check", "voice", "creations" };
+    static readonly string[] TopFields = { "$schema", "name", "version", "plugin", "scripts", "builder", "steps", "dist", "stage", "xbox", "creationsOut", "assets", "archives", "parts", "zip", "check", "voice", "creations", "bump" };
+    static readonly string[] BumpFields = { "number", "places" };
     static readonly string[] CreationsFields = { "features", "drop", "dropSentences" };
     static readonly string[] VoiceFields = { "source", "faces", "out", "wwiseProject", "conversion", "reuse", "replace", "spoken" };
     static readonly string[] ReuseFields = { "from", "sources" };
     public static readonly string[] FaceKinds = { "female", "male", "none" };
-    static readonly string[] PartFields = { "plugin", "scripts", "zipPart" };
+    static readonly string[] PartFields = { "plugin", "scripts", "zipPart", "files", "assets" };
+    static readonly string[] PartAssetsFields = { "source", "compression" };
     static readonly string[] ArchiveFields = { "suffix", "source", "file", "compression", "format" };
     static readonly string[] StepsFields = { "afterPlugin", "afterPack" };
     public static readonly string[] StepPlaceholders = { "data", "dist", "scripts", "stage", "version", "name", "plugin" };
@@ -420,7 +469,7 @@ internal sealed class SfModProject
             name ??= plugin != null ? Path.GetFileNameWithoutExtension(plugin) : null;
 
             var version = String(root, "version", required: true, example: "\"0.1.0\"");
-            if (version != null && !Regex.IsMatch(version, @"^\d+(\.\d+){0,3}$"))
+            if (version != null && !IsVersion(version))
                 Error("version", $"\"{version}\" isn't a version made of numbers and dots.", "write it like \"0.1.0\" or \"1.2\" (up to four numbers).");
 
             var scripts = Scripts(root);
@@ -438,7 +487,7 @@ internal sealed class SfModProject
             var creationsOut = Folder(root, "creationsOut", "creations-out");
             if (creationsOut != null && SamePath(creationsOut, folder))
                 Error("creationsOut", "it is the mod's own folder, where pack deletes the files earlier builds made when xbox is on.","use a folder of its own, for example \"creations-out\".");
-            var parts = Parts(root, plugin, scripts, xbox, builder?.Prebuilt != null);
+            var parts = Parts(root, plugin, name, version, scripts, builder?.Prebuilt != null);
             // The tool empties stage and deletes its own earlier files in dist and creations-out before writing, so
             // these three must be folders of their own inside the mod's folder.
             foreach (var (field, path) in new[] { ("dist", dist), ("stage", stage), ("creationsOut", creationsOut) })
@@ -461,10 +510,11 @@ internal sealed class SfModProject
                                 "keep it in a folder of its own, outside dist, stage and creations-out.");
             var assetsOk = true;
             AssetsSection? assets = null;
+            var keep = new List<(string, string)>();
+            var hold = new List<(string, string)>();
             if (dist != null && stage != null && creationsOut != null)
             {
-                var keep = new List<(string, string)> { ("dist", dist), ("stage", stage), ("creationsOut", creationsOut) };
-                var hold = new List<(string, string)>();
+                keep.AddRange(new[] { ("dist", dist), ("stage", stage), ("creationsOut", creationsOut) });
                 if (builder?.Project != null) hold.Add(("the builder", Path.GetDirectoryName(builder.Project)!));
                 if (builder?.Command is { } cmd && Path.IsPathRooted(cmd[0])) hold.Add(("the builder program", cmd[0]));
                 if (builder?.Prebuilt != null) hold.Add(("the prebuilt plugin", builder.Prebuilt));
@@ -485,6 +535,7 @@ internal sealed class SfModProject
             if (voice != null) packed.Add(("voice.out", voice.Out));
             var extra = Archives(root, plugin, xbox, scripts != null || assets is { General.Count: > 0 } || voice != null, assets is { Textures.Count: > 0 },
                 dist, stage, creationsOut, packed);
+            if (parts != null && keep.Count > 0) parts = PartAssets(root, parts, xbox, keep, hold, packed);
             // the WAV folder must not overlap a folder a build empties (dist, stage, creationsOut) or one pack ships as it
             // is (assets.source, assets.xboxTextures, an archives source), either way round: the WAVs would be deleted
             // or shipped. voice.out is checked in Voice().
@@ -514,6 +565,7 @@ internal sealed class SfModProject
             }
             var (checker, checkRequired, checkArgs, movedRefs) = Check(root);
             var (featuresFile, creationsDrop, creationsDropSentences) = Creations(root);
+            var (bumpNumber, bumpPlaces) = Bump(root);
 
             if (plugin == null || name == null || version == null || builder == null || steps == null || dist == null
                 || stage == null || creationsOut == null || parts == null || !assetsOk || !voiceOk || extra == null || zipName == null || zipFolder == null || zipFiles == null || zipArchives == null || checkArgs == null)
@@ -526,6 +578,7 @@ internal sealed class SfModProject
                 CreationsOut = creationsOut, Parts = parts, Archives = extra, ZipName = zipName, ZipFolder = zipFolder, ZipFiles = zipFiles, ZipArchives = zipArchives,
                 Checker = checker, CheckRequired = checkRequired, CheckArgs = checkArgs, CheckMovedRefs = movedRefs, ZipSplit = zipSplit, Voice = voice,
                 CreationsFeatures = featuresFile, CreationsDrop = creationsDrop, CreationsDropSentences = creationsDropSentences,
+                BumpNumber = bumpNumber, BumpPlaces = bumpPlaces,
             };
             foreach (var a in zipArchives)
                 if (extra.Any(x => string.Equals(x.Name, a, StringComparison.OrdinalIgnoreCase)))
@@ -534,12 +587,22 @@ internal sealed class SfModProject
             var otherArchives = new[] { p.Ba2Name, p.TexturesBa2Name, p.XboxBa2Name, p.XboxTexturesBa2Name, p.PsBa2Name, p.PsTexturesBa2Name }
                 .Concat(extra.Select(x => x.Name)).Concat(zipArchives).ToList();
             for (var i = 0; i < parts.Count; i++)
-                if (parts[i].Scripts != null && otherArchives.Contains(parts[i].Ba2Name, StringComparer.OrdinalIgnoreCase))
-                    Error($"parts[{i}].plugin", $"its archive \"{parts[i].Ba2Name}\" has the name of another archive of this build.", "give the part plugin another name, or rename the other archive's suffix.");
+                foreach (var a in parts[i].ArchiveNames.Where(a => otherArchives.Contains(a, StringComparer.OrdinalIgnoreCase)))
+                    Error($"parts[{i}].plugin", $"its archive \"{a}\" has the name of another archive of this build.", "give the part plugin another name, or rename the other archive's suffix.");
             // archives are refused per entry above, so only the plugins' names are left to check
-            foreach (var (_, inZip) in zipFiles)
+            var given = zipFiles.Select(f => (Field: "zip.files", f.Item2)).Concat(parts.SelectMany((x, i) => x.ZipFiles.Select(f => (Field: $"parts[{i}].files", f.NameInZip)))).ToList();
+            foreach (var (field, inZip) in given)
                 if (string.Equals(inZip, p.Plugin, StringComparison.OrdinalIgnoreCase) || parts.Any(x => string.Equals(inZip, x.Plugin, StringComparison.OrdinalIgnoreCase)))
-                    Error("zip.files", $"\"{inZip}\" is a name the build itself puts in the zip (the plugin and its archives come from dist).", "leave the plugin and the archives out of zip.files.");
+                    Error(field, $"\"{inZip}\" is a name the build itself puts in the zip (the plugin and its archives come from dist).", $"leave the plugin and the archives out of {field}.");
+            // README-{name}.md copied from zip.files into a part's files is the main zip's README again
+            foreach (var same in given.GroupBy(x => x.Item2, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+            {
+                var (first, last) = (same.First().Field, same.Last().Field);
+                const string fix = "give each file its own name, for example \"README-{plugin}.md\" ({plugin} is the part's own plugin name in a part's files).";
+                if (SfModBuild.Zip.Splits(p))
+                    Warn(last, $"\"{same.Key}\" is also in {first}, so two of the zips hold a file of that name and, with both installed, one replaces the other.", fix);
+                else Error(last, $"\"{same.Key}\" is also in {first}, and zip.split is false, so two files would have one name in the zip.", fix);
+            }
             // all four of pack's names are refused, made by this build or not: pack deletes the PC ones from dist as
             // old leftovers and writes the Xbox ones into creations-out over whatever is there
             var packNames = new[] { p.Ba2Name, p.TexturesBa2Name, p.XboxBa2Name, p.XboxTexturesBa2Name, p.PsBa2Name, p.PsTexturesBa2Name };
@@ -567,8 +630,9 @@ internal sealed class SfModProject
         }
 
         /// <summary>parts: the other plugins the builder writes into dist, each with optional scripts of its own (the
-        /// source defaults to the top-level source folders). Empty when left out; null when it has a PROBLEM.</summary>
-        List<SfModProject.Part>? Parts(JsonElement root, string? plugin, SfModProject.ScriptsSection? scripts, bool xbox, bool prebuilt)
+        /// source defaults to the top-level source folders) and files for its zip. Empty when left out; null when it
+        /// has a PROBLEM. <see cref="PartAssets"/> reads their assets, once every other packed folder is known.</summary>
+        List<SfModProject.Part>? Parts(JsonElement root, string? plugin, string? modName, string? version, SfModProject.ScriptsSection? scripts, bool prebuilt)
         {
             var list = new List<SfModProject.Part>();
             if (!root.TryGetProperty("parts", out var l) || l.ValueKind == JsonValueKind.Null) return list;
@@ -608,9 +672,6 @@ internal sealed class SfModProject
                 var own = Scripts(e, at + ".scripts", scripts?.Sources, scripts?.Optimize ?? true);
                 if (own != null)
                 {
-                    if (xbox)
-                        Error(at + ".scripts", "a part with scripts can't be used with \"xbox\": true in this version: pack makes the Xbox archive of the main plugin only, so the Creations set would lack the part's scripts.",
-                            "leave \"xbox\" off for this mod, or move the part's scripts into the top-level scripts.");
                     foreach (var x in Compile.ScriptList(own))
                         if (owner.TryGetValue(x.Name, out var first))
                             Error(at + ".scripts", $"the script {x.Name} is also in {first}, so two archives would hold it and whichever loaded last would win.", "list each script in one place only.");
@@ -626,7 +687,36 @@ internal sealed class SfModProject
                         zipPart = null;
                     }
                 }
-                if (name != null) list.Add(new SfModProject.Part(name, own, zipPart));
+                List<(string, string)>? files = null;
+                if (e.TryGetProperty("files", out var pf) && pf.ValueKind != JsonValueKind.Null)
+                    files = FilesForZip(pf, at + ".files", ZipValues(modName, name, version));
+                if (name != null) list.Add(new SfModProject.Part(name, own, zipPart) { ZipFiles = files ?? new() });
+            }
+            return problems.Count(x => !x.IsWarning) == before ? list : null;
+        }
+
+        /// <summary>The parts with their assets sections read, by the rules of the top-level one; each folder must also
+        /// be apart from every other packed folder. Null when one has a PROBLEM.</summary>
+        List<SfModProject.Part>? PartAssets(JsonElement root, List<SfModProject.Part> parts, bool xbox, List<(string Name, string Path)> outputs, List<(string What, string Path)> mustNotHold,
+            List<(string Field, string Path)> packed)
+        {
+            var before = problems.Count(x => !x.IsWarning);
+            var list = new List<SfModProject.Part>();
+            foreach (var part in parts)
+            {
+                var sf = $"parts[{list.Count}].assets";
+                // parts holds every entry of the list, in order (one with a PROBLEM leaves no list)
+                var assets = Assets(root.GetProperty("parts")[list.Count], xbox, outputs, mustNotHold, out _, sf, PartAssetsFields);
+                list.Add(part with { Assets = assets });
+                if (assets == null) continue;
+                foreach (var (field, path) in packed)
+                    if (SamePath(assets.Source, path) || IsUnder(assets.Source, path) || IsUnder(path, assets.Source))
+                    {
+                        Error(sf + ".source", $"{assets.Source} is, holds or is inside {field} ({path}), which is packed into another archive, so the same files would ship twice.",
+                            "keep the part's files in a folder of their own, beside the others, for example \"Assets-Extra\".");
+                        break;
+                    }
+                packed.Add((sf + ".source", assets.Source));
             }
             return problems.Count(x => !x.IsWarning) == before ? list : null;
         }
@@ -726,13 +816,10 @@ internal sealed class SfModProject
                             source = null;
                         }
                     if (source != null) packed.Add((at + ".source", source));
-                    var compression = String(e, "compression", required: false, example: "\"none\"", field: at + ".compression") ?? "default";
-                    if (compression is not ("default" or "none"))
-                        Error(at + ".compression", $"\"{compression}\" isn't a compression pack knows.", "write \"default\", or \"none\" for sound (.wem) and lip files, which play silent when stored compressed.");
                     var format = String(e, "format", required: false, example: "\"dds\"", field: at + ".format") ?? "general";
                     if (format is not ("general" or "dds"))
                         Error(at + ".format", $"\"{format}\" isn't an archive format pack knows.", "write \"general\" (meshes, sounds and other files) or \"dds\" (textures only).");
-                    uncompressed = compression == "none";
+                    uncompressed = NoCompression(e, at);
                     dds = format == "dds";
                 }
                 else
@@ -758,22 +845,34 @@ internal sealed class SfModProject
             return problems.Count(x => !x.IsWarning) == before ? list : null;
         }
 
+        /// <summary>True when the entry's compression is "none" ("default" when left out).</summary>
+        bool NoCompression(JsonElement e, string at)
+        {
+            var compression = String(e, "compression", required: false, example: "\"none\"", field: at + ".compression") ?? "default";
+            if (compression is not ("default" or "none"))
+                Error(at + ".compression", $"\"{compression}\" isn't a compression pack knows.", "write \"default\", or \"none\" for sound (.wem) and lip files, which play silent when stored compressed.");
+            return compression == "none";
+        }
+
         /// <summary>The assets section: the folder of loose files and, optionally, Xbox-format textures. Every file is
-        /// read now, so validate can list problems before a build. ok is false when the section has a PROBLEM.</summary>
-        SfModProject.AssetsSection? Assets(JsonElement root, bool xbox, List<(string Name, string Path)> outputs, List<(string What, string Path)> mustNotHold, out bool ok)
+        /// read now, so validate can list problems before a build. ok is false when the section has a PROBLEM. A part's
+        /// section is read the same way: root is then the part, sf its name in messages and fields what it may hold.</summary>
+        SfModProject.AssetsSection? Assets(JsonElement root, bool xbox, List<(string Name, string Path)> outputs, List<(string What, string Path)> mustNotHold, out bool ok,
+            string sf = "assets", string[]? fields = null)
         {
             ok = true;
             if (!root.TryGetProperty("assets", out var a) || a.ValueKind == JsonValueKind.Null) return null;
             var before = problems.Count(x => !x.IsWarning);
             if (a.ValueKind != JsonValueKind.Object)
             {
-                Error("assets", $"it is a {Kind(a)}, not an object.", "write it like \"assets\": { \"source\": \"Assets\" }, or leave it out when the mod has no loose files.");
+                Error(sf, $"it is a {Kind(a)}, not an object.", "write it like \"assets\": { \"source\": \"Assets\" }, or leave it out when the mod has no loose files.");
                 ok = false;
                 return null;
             }
-            Fields(a, "assets.", AssetsFields);
-            var source = AssetFolder(a, "source", required: true, outputs, mustNotHold);
-            var xboxFolder = AssetFolder(a, "xboxTextures", required: false, outputs, mustNotHold);
+            Fields(a, sf + ".", fields ?? AssetsFields);
+            var stored = fields != null && NoCompression(a, sf);
+            var source = AssetFolder(a, sf, "source", required: true, outputs, mustNotHold);
+            var xboxFolder = fields != null ? null : AssetFolder(a, sf, "xboxTextures", required: false, outputs, mustNotHold);
             if (source != null && xboxFolder != null && (SamePath(source, xboxFolder) || IsUnder(xboxFolder, source) || IsUnder(source, xboxFolder)))
             {
                 Error("assets.xboxTextures", $"{xboxFolder} is, holds or is inside assets.source {source}, so the same files would be packed twice.", "keep the Xbox textures in a folder of their own, beside the assets folder, for example \"Assets-xbox\".");
@@ -786,10 +885,10 @@ internal sealed class SfModProject
             var textures = new List<SfModProject.AssetFile>();
             if (source != null)
             {
-                foreach (var f in ScanAssets(source, "assets.source"))
+                foreach (var f in ScanAssets(source, sf + ".source"))
                 {
                     var ext = Path.GetExtension(f.Relative);
-                    var field = $"assets.source ({f.Relative})";
+                    var field = $"{sf}.source ({f.Relative})";
                     if (RefusedAssetExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
                     {
                         Error(field, ext.Equals(".psc", StringComparison.OrdinalIgnoreCase)
@@ -812,13 +911,20 @@ internal sealed class SfModProject
                     (ext.Equals(".dds", StringComparison.OrdinalIgnoreCase) ? textures : general).Add(f);
                 }
                 if (general.Count + textures.Count == 0 && problems.Count(x => !x.IsWarning) == before)
-                    Warn("assets.source", $"{source} holds no files to pack.", "put the mod's loose files there (laid out like Data: Meshes\\, Textures\\ ...), or remove the assets section.");
+                    Warn(sf + ".source", $"{source} holds no files to pack.", "put the mod's loose files there (laid out like Data: Meshes\\, Textures\\ ...), or remove the assets section.");
                 // with "xbox", every .wem needs a console (WEM Opus) copy, which only the voice step makes, and only of
                 // voice lines: a PC .wem in a console archive plays silent on Xbox and PlayStation 5
-                if (xbox && general.FirstOrDefault(f => f.Relative.EndsWith(".wem", StringComparison.OrdinalIgnoreCase) && !SfModBuild.Voice.IsVoiceWem(f.Relative)) is { } effect)
+                // (and only for the main plugin, so a part may hold no .wem at all)
+                if (xbox && fields != null)
+                {
+                    if (general.FirstOrDefault(f => f.Relative.EndsWith(".wem", StringComparison.OrdinalIgnoreCase)) is { } wem)
+                        Error($"{sf}.source ({wem.Relative})", "it is a .wem sound in a part and \"xbox\" is on. The voice step makes console copies only for the main plugin, and the PC .wem would play silent on Xbox and PlayStation 5.",
+                            "leave \"xbox\" off for this mod, or take the .wem files out of the part and use the game's own sounds for the Creation.");
+                }
+                else if (xbox && general.FirstOrDefault(f => f.Relative.EndsWith(".wem", StringComparison.OrdinalIgnoreCase) && !SfModBuild.Voice.IsVoiceWem(f.Relative)) is { } effect)
                     Error($"assets.source ({effect.Relative})", "it is a .wem sound effect (outside Sound\\Voice\\) and \"xbox\" is on. Pack can't make a console copy of a sound effect, and the PC .wem would play silent on Xbox and PlayStation 5.",
                         "leave \"xbox\" off for this mod, or use the game's own sounds for the Creation.");
-                if (xbox && general.Any(f => SfModBuild.Voice.IsVoiceWem(f.Relative))
+                if (xbox && fields == null && general.Any(f => SfModBuild.Voice.IsVoiceWem(f.Relative))
                     && (!root.TryGetProperty("voice", out var vs) || vs.ValueKind == JsonValueKind.Null))
                     Error("assets.source", "it holds voice .wem files (under Sound\\Voice\\) and \"xbox\" is on, but there is no voice section, so nothing makes their console copies and the PC .wem would play silent on Xbox and PlayStation 5.",
                         "add \"voice\": {} so the voice step (sf-mod-build voice) makes the console copies.");
@@ -851,12 +957,12 @@ internal sealed class SfModProject
                 if (extra.Count > 0)
                     Warn("assets.xboxTextures", $"{extra.Count} Xbox texture(s) have no PC copy in assets.source: {Few(extra)}.", "check the paths match the PC textures, folder for folder.");
             }
-            CaseTwins(general, "assets.source");
-            CaseTwins(textures, "assets.source");
+            CaseTwins(general, sf + ".source");
+            CaseTwins(textures, sf + ".source");
             CaseTwins(xboxFiles, "assets.xboxTextures");
             ok = problems.Count(x => !x.IsWarning) == before;
             if (source == null) return null;
-            return new SfModProject.AssetsSection { Source = source, XboxTextures = xboxFolder, General = general, Textures = textures, XboxTextureFiles = xboxFiles };
+            return new SfModProject.AssetsSection { Source = source, XboxTextures = xboxFolder, General = general, Textures = textures, XboxTextureFiles = xboxFiles, Stored = stored };
         }
 
         /// <summary>The voice section: the WAV folder (only read, so it may be anywhere), the voice step's own out
@@ -1126,15 +1232,15 @@ internal sealed class SfModProject
 
         /// <summary>An assets folder: it must exist and be a folder of its own, apart from every folder the tool
         /// empties (their files would be lost or packed twice) and from the builder and the script sources.</summary>
-        string? AssetFolder(JsonElement a, string name, bool required, List<(string Name, string Path)> outputs, List<(string What, string Path)> mustNotHold)
+        string? AssetFolder(JsonElement a, string sf, string name, bool required, List<(string Name, string Path)> outputs, List<(string What, string Path)> mustNotHold)
         {
-            var field = "assets." + name;
+            var field = sf + "." + name;
+            var example = name == "xboxTextures" ? "Assets-xbox" : sf == "assets" ? "Assets" : "Assets-Extra";
             if (!a.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null)
             {
-                if (required) Error(field, "it is missing.", $"add \"{name}\": \"Assets\" (the folder that holds the mod's loose files, laid out like Data).");
+                if (required) Error(field, "it is missing.", $"add \"{name}\": \"{example}\" (the folder that holds the mod's loose files, laid out like Data).");
                 return null;
             }
-            var example = name == "xboxTextures" ? "Assets-xbox" : "Assets";
             var full = Folder(a, name, example, field);
             if (full == null) return null;
             if (!Directory.Exists(full))
@@ -1541,12 +1647,14 @@ internal sealed class SfModProject
             return args;
         }
 
+        static Dictionary<string, string> ZipValues(string? name, string? plugin, string? version) => new()
+        {
+            ["name"] = name ?? "", ["plugin"] = plugin != null ? Path.GetFileNameWithoutExtension(plugin) : "", ["version"] = version ?? "",
+        };
+
         (string?, string?, List<(string, string)>?, List<string>?) Zip(JsonElement root, string? name, string? plugin, string? version)
         {
-            var values = new Dictionary<string, string>
-            {
-                ["name"] = name ?? "", ["plugin"] = plugin != null ? Path.GetFileNameWithoutExtension(plugin) : "", ["version"] = version ?? "",
-            };
+            var values = ZipValues(name, plugin, version);
             JsonElement z = default;
             var has = root.TryGetProperty("zip", out z) && z.ValueKind != JsonValueKind.Null;
             if (has && z.ValueKind != JsonValueKind.Object)
@@ -1572,58 +1680,8 @@ internal sealed class SfModProject
             var files = new List<(string, string)>();
             if (has && z.TryGetProperty("files", out var f) && f.ValueKind != JsonValueKind.Null)
             {
-                if (f.ValueKind != JsonValueKind.Object)
-                {
-                    Error("zip.files", $"it is a {Kind(f)}, not an object.", "map each file here to its name in the zip, for example { \"README.md\": \"README-{name}.md\", \"LICENSE\": \"LICENSE-{name}.txt\" }.");
-                    return (zipName, zipFolder, null, null);
-                }
-                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var e in f.EnumerateObject())
-                {
-                    var field = $"zip.files[\"{e.Name}\"]";
-                    if (e.Value.ValueKind != JsonValueKind.String)
-                    {
-                        Error(field, $"it is a {Kind(e.Value)}.", "give the name in the zip as a string, for example \"README-{name}.md\".");
-                        continue;
-                    }
-                    var target = e.Value.GetString()!;
-                    if (IsScriptSource(e.Name) || IsScriptSource(target))
-                    {
-                        Error(field, "Papyrus source (.psc) never goes in the zip: players need only the compiled scripts, which are in the BA2.", "remove it from zip.files (share source on GitHub instead, if you like).");
-                        continue;
-                    }
-                    if (e.Name.EndsWith(".ba2", StringComparison.OrdinalIgnoreCase) || target.EndsWith(".ba2", StringComparison.OrdinalIgnoreCase))
-                    {
-                        Error(field, "it is an archive (.ba2); zip.files takes other files only (README, LICENSE and the like).", "remove it from zip.files; if your builder writes it into dist, list its name in zip.archives instead.");
-                        continue;
-                    }
-                    var source = PathOf(e.Name, field);
-                    if (source != null && (NamesFolder(e.Name) || !System.IO.File.Exists(source)))
-                    {
-                        var missing = !Directory.Exists(source) && !NamesFolder(e.Name);
-                        Error(field, Directory.Exists(source) ? $"{source} is a folder; zip.files takes files."
-                            : NamesFolder(e.Name) ? $"\"{e.Name}\" ends in a slash, so it names a folder; zip.files takes files."
-                            : $"{source} isn't there.",
-                            missing ? "give a file that is there before the build, relative to sfmod.json. A file that your builder or a steps command makes goes in dist instead, because zip takes dist's files as they are (a steps.afterPlugin command can rename it there)."
-                                : "give a file, relative to sfmod.json.");
-                        source = null;
-                    }
-                    if (!Placeholders(target, field, ZipPlaceholders)) continue;
-                    var inZip = Expand(target, values).Replace('\\', '/');
-                    // each part must also be a name Windows can unpack (no < > : " | ? * or control character, no
-                    // space at either end), or players on Windows get an error when they extract the zip
-                    if (inZip.Length == 0 || inZip.StartsWith('/') || inZip.Contains(':') || inZip.Split('/').Any(x => x is "" or "." or ".." || !GoodFileName(x)))
-                    {
-                        Error(field, $"\"{target}\" isn't a usable name inside the zip.", "use a plain name such as \"README-{name}.md\", or a folder inside the zip such as \"Docs/README.md\" (no .., no drive, no leading /, none of < > : \" | ? * and no space at the start or end of a name).");
-                        continue;
-                    }
-                    if (!seen.Add(inZip))
-                    {
-                        Error(field, $"two files would both be \"{inZip}\" in the zip.", "give each file its own name in the zip.");
-                        continue;
-                    }
-                    if (source != null) files.Add((source, inZip));
-                }
+                if (FilesForZip(f, "zip.files", values) is not { } given) return (zipName, zipFolder, null, null);
+                files = given;
             }
             var archives = new List<string>();
             if (has && z.TryGetProperty("archives", out var ar) && ar.ValueKind != JsonValueKind.Null)
@@ -1658,6 +1716,66 @@ internal sealed class SfModProject
                 }
             }
             return (zipName, zipFolder, files, archives);
+        }
+
+        /// <summary>Files for a zip (zip.files, or a part's files, named by list): file here -> name in the zip, with the
+        /// zip placeholders filled in. Null when it isn't an object; any other problem leaves that file out.</summary>
+        List<(string, string)>? FilesForZip(JsonElement f, string list, Dictionary<string, string> values)
+        {
+            var files = new List<(string, string)>();
+            if (f.ValueKind != JsonValueKind.Object)
+            {
+                Error(list, $"it is a {Kind(f)}, not an object.", "map each file here to its name in the zip, for example { \"README.md\": \"README-{name}.md\", \"LICENSE\": \"LICENSE-{name}.txt\" }.");
+                return null;
+            }
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var e in f.EnumerateObject())
+            {
+                var field = $"{list}[\"{e.Name}\"]";
+                if (e.Value.ValueKind != JsonValueKind.String)
+                {
+                    Error(field, $"it is a {Kind(e.Value)}.", "give the name in the zip as a string, for example \"README-{name}.md\".");
+                    continue;
+                }
+                var target = e.Value.GetString()!;
+                if (IsScriptSource(e.Name) || IsScriptSource(target))
+                {
+                    Error(field, "Papyrus source (.psc) never goes in the zip: players need only the compiled scripts, which are in the BA2.", $"remove it from {list} (share source on GitHub instead, if you like).");
+                    continue;
+                }
+                if (e.Name.EndsWith(".ba2", StringComparison.OrdinalIgnoreCase) || target.EndsWith(".ba2", StringComparison.OrdinalIgnoreCase))
+                {
+                    Error(field, $"it is an archive (.ba2); {list} takes other files only (README, LICENSE and the like).", $"remove it from {list}; if your builder writes it into dist, list its name in zip.archives instead.");
+                    continue;
+                }
+                var source = PathOf(e.Name, field);
+                if (source != null && (NamesFolder(e.Name) || !System.IO.File.Exists(source)))
+                {
+                    var missing = !Directory.Exists(source) && !NamesFolder(e.Name);
+                    Error(field, Directory.Exists(source) ? $"{source} is a folder; {list} takes files."
+                        : NamesFolder(e.Name) ? $"\"{e.Name}\" ends in a slash, so it names a folder; {list} takes files."
+                        : $"{source} isn't there.",
+                        missing ? "give a file that is there before the build, relative to sfmod.json. A file that your builder or a steps command makes goes in dist instead, because zip takes dist's files as they are (a steps.afterPlugin command can rename it there)."
+                            : "give a file, relative to sfmod.json.");
+                    source = null;
+                }
+                if (!Placeholders(target, field, ZipPlaceholders)) continue;
+                var inZip = Expand(target, values).Replace('\\', '/');
+                // each part must also be a name Windows can unpack (no < > : " | ? * or control character, no
+                // space at either end), or players on Windows get an error when they extract the zip
+                if (inZip.Length == 0 || inZip.StartsWith('/') || inZip.Contains(':') || inZip.Split('/').Any(x => x is "" or "." or ".." || !GoodFileName(x)))
+                {
+                    Error(field, $"\"{target}\" isn't a usable name inside the zip.", "use a plain name such as \"README-{name}.md\", or a folder inside the zip such as \"Docs/README.md\" (no .., no drive, no leading /, none of < > : \" | ? * and no space at the start or end of a name).");
+                    continue;
+                }
+                if (!seen.Add(inZip))
+                {
+                    Error(field, $"two files would both be \"{inZip}\" in the zip.", "give each file its own name in the zip.");
+                    continue;
+                }
+                if (source != null) files.Add((source, inZip));
+            }
+            return files;
         }
 
         (string?, bool, List<string>?, MovedRefsMode) Check(JsonElement root)
@@ -1725,6 +1843,60 @@ internal sealed class SfModProject
             return (features, drop, sentences);
         }
 
+        /// <summary>The bump section: what each part of the version counts in {number}, and the files and pieces of text
+        /// that hold the version. Whether the files hold them is the bump command's check, not a build's.</summary>
+        (List<int>, List<(string, IReadOnlyList<string>)>) Bump(JsonElement root)
+        {
+            var number = new List<int>();
+            var places = new List<(string File, IReadOnlyList<string>)>();
+            if (!root.TryGetProperty("bump", out var b) || b.ValueKind == JsonValueKind.Null) return (number, places);
+            const string example = "\"places\": { \"README.md\": [\"Version: {version}\"] }";
+            if (b.ValueKind != JsonValueKind.Object)
+            {
+                Error("bump", $"it is a {Kind(b)}, not an object.", $"write it like \"bump\": {{ {example} }}, or leave it out.");
+                return (number, places);
+            }
+            Fields(b, "bump.", BumpFields);
+            if (b.TryGetProperty("number", out var n) && n.ValueKind != JsonValueKind.Null)
+            {
+                if (n.ValueKind == JsonValueKind.Array)
+                    foreach (var e in n.EnumerateArray())
+                        number.Add(e.ValueKind == JsonValueKind.Number && e.TryGetInt32(out var w) ? w : 0);
+                if (number.Count is 0 or > 4 || number.Any(w => w <= 0) || number.Zip(number.Skip(1)).Any(x => x.First <= x.Second))
+                    Error("bump.number", "it isn't a list of one to four whole numbers, each lower than the one before.", "write what each part of the version counts, for example \"number\": [1000, 100, 1] (0.8.7 is 807).");
+            }
+            if (!b.TryGetProperty("places", out var all) || all.ValueKind == JsonValueKind.Null) return (number, places);
+            if (all.ValueKind != JsonValueKind.Object)
+            {
+                Error("bump.places", $"it is a {Kind(all)}, not an object.", $"write each file with its pieces of text, for example {example}.");
+                return (number, places);
+            }
+            foreach (var place in all.EnumerateObject())
+            {
+                var field = $"bump.places[\"{place.Name}\"]";
+                if (place.Name.Trim().Length == 0 || NamesFolder(place.Name))
+                {
+                    Error(field, "it doesn't name a file.", $"give the file's path relative to sfmod.json, for example {example}.");
+                    continue;
+                }
+                if (PathOf(place.Name, field) is not { } full) continue;
+                if (!IsUnder(full, folder)) Error(field, $"{full} isn't inside the mod's folder {folder}.", "name only files of this mod; bump changes nothing outside its folder.");
+                if (places.Any(x => SamePath(x.File, full))) Error(field, "the file is given twice.", "keep one entry for the file, with every piece of text in its list.");
+                var problemsBefore = problems.Count;
+                var patterns = place.Value.ValueKind == JsonValueKind.Null ? new List<string>() : StringListOf(place.Value, field, "[\"Version: {version}\"]");
+                if (patterns.Count == 0 && problems.Count == problemsBefore) Error(field, "it has no text to look for.", "give at least one piece of the file's text, for example [\"Version: {version}\"].");
+                foreach (var text in patterns)
+                {
+                    if (!text.Contains("{version}") && !text.Contains("{number}"))
+                        Error(field, $"\"{text}\" has no {{version}} or {{number}}.", "write {version} where the version stands, for example \"Version: {version}\".");
+                    if (text.Contains("{number}") && number.Count == 0)
+                        Error(field, $"\"{text}\" has {{number}}, but bump.number isn't given.", "say what each part of the version counts, for example \"number\": [1000, 100, 1] (0.8.7 is 807).");
+                }
+                places.Add((full, patterns));
+            }
+            return (number, places);
+        }
+
         // ---- small readers ----
 
         void Fields(JsonElement obj, string prefix, string[] known)
@@ -1773,11 +1945,16 @@ internal sealed class SfModProject
 
         List<string> StringList(JsonElement obj, string name, string field, string example)
         {
+            if (!obj.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null) return new List<string>();
+            return StringListOf(v, field, example, $"\"{name}\": ");
+        }
+
+        List<string> StringListOf(JsonElement v, string field, string example, string before = "")
+        {
             var list = new List<string>();
-            if (!obj.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null) return list;
             if (v.ValueKind != JsonValueKind.Array)
             {
-                Error(field, $"it is a {Kind(v)}, not a list.", $"write it as a list, for example \"{name}\": {example}.");
+                Error(field, $"it is a {Kind(v)}, not a list.", $"write it as a list, for example {before}{example}.");
                 return list;
             }
             var i = 0;
