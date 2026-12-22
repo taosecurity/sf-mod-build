@@ -4,7 +4,7 @@
 // the rest are deflated as zip does), then the new zip is read back and every entry is compared with the old one by
 // SHA-256. The input is never changed. Refused: any entry that isn't .md or .txt, a replacement file that isn't text
 // (a NUL byte or not UTF-8), a name the zip doesn't have, and an input zip with an unsafe name (absolute, a drive,
-// "..", a backslash), a link, or two entries with one name.
+// "..", a backslash), a link, two entries with one name, or an archive that isn't whole.
 // Exit 0 when the new zip was written and proved, 1 when writing or the proof failed (nothing is left at --out),
 // 2 bad input (a missing option, a refused entry, a zip that can't be read).
 using System.IO.Compression;
@@ -23,7 +23,7 @@ internal static class Repack
         "             --set README-MyMod.md=README.md (give --set once per entry; only names already in the zip)\n" +
         "  --out      the new zip (never the input zip); <new zip>.files.sha256 goes beside it, as zip writes one\n" +
         "  refused: a plugin, an archive or any entry that isn't .md or .txt, a file that isn't text, and an input zip with\n" +
-        "  an unsafe name (absolute, \"..\", a backslash), a link, or two entries with one name\n" +
+        "  an unsafe name (absolute, \"..\", a backslash), a link, two entries with one name, or an archive that is cut short\n" +
         "  exit codes: 0 written and proved, 1 writing or the proof failed (nothing is left at --out), 2 bad input";
 
     public static readonly ArgSpec Spec = new(new[] { "--set", "--out" }, Array.Empty<string>(), MaxPositionals: 1, Repeatable: new[] { "--set" });
@@ -128,6 +128,14 @@ internal static class Repack
                 if (!IsText(data))
                     return Cannot(stdout, $"{file} isn't text (it has a NUL byte or isn't UTF-8), and {Common.OneLine(match.FullName)} is a text entry. Fix: give the README or FEATURES file itself");
                 replace[match.FullName] = data;
+            }
+
+            // the text is new, but the archives ship as they are: a cut-short one would go up again
+            foreach (var e in entries.Where(e => e.FullName.EndsWith(".ba2", StringComparison.OrdinalIgnoreCase)))
+            {
+                using var s = e.Open();
+                if (!Common.WholeArchive(s))
+                    return Cannot(stdout, $"\"{Common.OneLine(e.FullName)}\" in {Path.GetFileName(input)} {Common.NotWhole}. Fix: run sf-mod-build pack again, then sf-mod-build zip, and test the new zip");
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(output)!);

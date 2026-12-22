@@ -51,7 +51,7 @@ public partial class PluginPackTests
     {
         var m = Regex.Match(args, "\"-c=(?<q>[^\"]+)\"|(?<![\"\\S])-c=(?<b>\\S+)");
         if (!m.Success) return new ProcessResult(3, "fake archive2: no -c= in " + args);
-        File.WriteAllText(m.Groups["q"].Success ? m.Groups["q"].Value : m.Groups["b"].Value, args.Contains("-compression=XBox") ? "made-up xbox ba2" : "made-up ba2");
+        File.WriteAllText(m.Groups["q"].Success ? m.Groups["q"].Value : m.Groups["b"].Value, Fake.Ba2(args.Contains("-compression=XBox") ? "made-up xbox ba2" : "made-up ba2"));
         return new ProcessResult(0, "");
     }
 
@@ -77,6 +77,35 @@ public partial class PluginPackTests
             Assert.Equal(ExitCodes.Failed, RunApp(env, out var output, "pack", sfmod, "--game", game));
             Assert.Contains($"{name} wasn't made", output);
             Assert.False(File.Exists(Mod(t, folder, name)));
+        }
+    }
+
+    // 0.12.1: pack believed Archive2's exit code and ended RESULT: OK with an archive that wasn't whole
+    [Theory]
+    [InlineData("MyMod - Main.ba2", "dist", 0)]
+    [InlineData("MyMod - Main.ba2", "dist", 40)]
+    [InlineData("MyMod - Main_xbox.ba2", "creations-out", 40)]
+    public void PackFailsWhenArchive2SaysOkButTheArchiveIsNotWhole(string name, string folder, int length)
+    {
+        var (t, sfmod, game, env) = Setup(Json.Replace("\"version\"", "\"xbox\": true, \"version\""));
+        using (t)
+        {
+            CompiledScripts(t);
+            t.File(Path.Combine("mod", "dist", "MyMod.esm"), "made-up plugin");
+            var cut = true;
+            env.ExecResult = (exe, args, wd) =>
+            {
+                var done = FakeArchive2(exe, args, wd);
+                if (cut && args.Contains(name))
+                    using (var f = new FileStream(Mod(t, folder, name), FileMode.Open)) f.SetLength(length);
+                return done;
+            };
+            Assert.Equal(ExitCodes.Failed, RunApp(env, out var output, "pack", sfmod, "--game", game));
+            Assert.Contains($"FAILED   {name}: Archive2 said OK but the archive isn't whole ({length} bytes", output);
+            Assert.Contains($"{name} wasn't made", output);
+            Assert.False(File.Exists(Mod(t, folder, name)));
+            cut = false;
+            Assert.True(RunApp(env, out output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
         }
     }
 
@@ -259,7 +288,7 @@ public partial class PluginPackTests
             Assert.Equal(Mod(t), wd);
             var stage = Mod(t, ".build", "stage");
             Assert.Equal($"{Path.Combine(stage, "Scripts")} \"-c={ba2}\" -r={stage} -q", args);
-            Assert.Equal("made-up ba2", File.ReadAllText(ba2));
+            Assert.Equal("made-up ba2", Fake.Ba2Text(ba2));
             Assert.False(Directory.Exists(Mod(t, "creations-out")));
         }
     }
@@ -287,7 +316,7 @@ public partial class PluginPackTests
             var files = Directory.GetFiles(Mod(t, "creations-out")).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();
             Assert.Equal(new[] { Common.MadeList, "MyMod - Main.ba2", "MyMod - Main_ps.ba2", "MyMod - Main_xbox.ba2", "MyMod.esm" }, files);
             Assert.Equal(new[] { "MyMod - Main.ba2", "MyMod - Main_ps.ba2", "MyMod - Main_xbox.ba2", "MyMod.esm" }, File.ReadAllLines(Mod(t, "creations-out", Common.MadeList)));
-            Assert.Equal("made-up xbox ba2", File.ReadAllText(xbox));
+            Assert.Equal("made-up xbox ba2", Fake.Ba2Text(xbox));
             Assert.Equal(File.ReadAllBytes(Mod(t, "dist", "MyMod - Main.ba2")), File.ReadAllBytes(Mod(t, "creations-out", "MyMod - Main_ps.ba2")));
             Assert.Contains("copied   MyMod - Main.ba2 as MyMod - Main_ps.ba2", output);
             // the next pack deletes its own files again instead of stopping on them

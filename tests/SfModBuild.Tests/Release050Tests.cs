@@ -293,7 +293,7 @@ public class Release050Tests
         using (t)
         {
             t.File(Path.Combine("mod", "Builder", "Builder.csproj"), "<Project />");
-            t.File(Path.Combine("mod", "Original", "Their - Extra.ba2"), "a ready archive");
+            t.File(Path.Combine("mod", "Original", "Their - Extra.ba2"), Fake.Ba2("a ready archive"));
             var sfmod = t.File(Path.Combine("mod", "sfmod.json"), """
                 { "plugin": "MyMod.esm", "version": "0.1.0",
                   "builder": { "project": "Builder", "args": ["{data}", "{dist}"] },

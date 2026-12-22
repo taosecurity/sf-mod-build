@@ -40,7 +40,7 @@ public class RepackTests
     static string PassedZip(TempDir t, string name = "MyMod-0.1.0.zip") => MakeZip(t, name,
         ("FEATURES-MyMod.md", B("# Features\nOld features.\n")),
         ("LICENSE-MyMod.txt", B("made-up license\n")),
-        ("MyMod - Main.ba2", new byte[] { 0x42, 0x54, 0x44, 0x58, 0, 0, 0, 1, 2, 3 }),
+        ("MyMod - Main.ba2", B(Fake.Ba2("made-up archive"))),
         ("MyMod.esm", new byte[] { 0x54, 0x45, 0x53, 0x34, 0, 0, 0, 0, 9, 9 }),
         ("README-MyMod.md", B("# MyMod\nOld readme with a typo.\n")));
 
@@ -111,6 +111,31 @@ public class RepackTests
         Assert.Contains("RESULT: CANNOT REPACK", o);
         Assert.Contains("only text entries", o);
         Assert.False(File.Exists(outZip));
+    }
+
+    // 0.12.1: a zip that an older version made with a cut-short archive was copied, and the run ended RESULT: OK
+    [Theory]
+    [InlineData("MyMod - Main.ba2", 0)]
+    [InlineData("MyMod - Main.ba2", 20)]          // cut in the header
+    [InlineData("Data/MyMod - Textures.BA2", 40)]  // cut inside the names
+    public void RefusesAZipWithAnArchiveThatIsNotWhole(string name, int length)
+    {
+        using var t = new TempDir();
+        var zip = MakeZip(t, "MyMod-0.1.0.zip", ("MyMod.esm", B("plugin")), ("MyMod - Good.ba2", B(Fake.Ba2("good"))),
+            (name, B(Fake.Ba2("made-up archive"))[..length]), ("README-MyMod.md", B("old")));
+        var outZip = Path.Combine(t.Path, "out", "new.zip");
+        Assert.Equal(ExitCodes.BadInput, RunApp(out var o, "repack", zip, "--set", "README-MyMod.md=" + t.File("README.md", "new"), "--out", outZip));
+        Assert.Contains($"RESULT: CANNOT REPACK (\"{name}\" in MyMod-0.1.0.zip isn't a whole archive", o);
+        Assert.Contains("Fix: run sf-mod-build pack again, then sf-mod-build zip", o);
+        Assert.False(Directory.Exists(Path.Combine(t.Path, "out")));
+    }
+
+    [Fact]
+    public void TakesAnArchiveMadeWithoutNames()
+    {
+        using var t = new TempDir();
+        var zip = MakeZip(t, "MyMod-0.1.0.zip", ("MyMod - Main.ba2", B(Fake.Ba2WithoutNames("made-up data"))), ("README-MyMod.md", B("old")));
+        Assert.Equal(ExitCodes.Ok, RunApp(out _, "repack", zip, "--set", "README-MyMod.md=" + t.File("README.md", "new"), "--out", Path.Combine(t.Path, "new.zip")));
     }
 
     [Fact]

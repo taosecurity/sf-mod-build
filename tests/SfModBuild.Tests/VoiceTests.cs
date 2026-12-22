@@ -207,7 +207,7 @@ public partial class VoiceTests
                     // what it packed: every file under the source folder, by its path there
                     Packed[Path.GetFileName(ba2)] = (args, Directory.GetFiles(a[0], "*", SearchOption.AllDirectories)
                         .ToDictionary(f => Path.GetRelativePath(a[0], f).Replace('/', '\\'), f => System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(f)), StringComparer.OrdinalIgnoreCase));
-                    File.WriteAllText(ba2, "made-up ba2");
+                    File.WriteAllText(ba2, SfModBuild.Tests.Fake.Ba2("made-up ba2"));
                     return new ProcessResult(0, "");
             }
             return new ProcessResult(3, "unexpected program " + exe);

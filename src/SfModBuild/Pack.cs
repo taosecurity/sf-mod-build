@@ -24,7 +24,7 @@
 // "xbox" on (the loader refuses it).
 // A scripts-only mod is packed straight from <stage>/Scripts, as before loose files were supported. With loose files,
 // each archive's files are first copied into <stage>/pack/<archive>, so every archive has one root.
-// Exit 0 when every archive was made (or there is nothing to pack), 1 when Archive2 failed, 2 bad input or setup.
+// Exit 0 when every archive was made and is whole (or there is nothing to pack), 1 when Archive2 failed, 2 bad input or setup.
 namespace SfModBuild;
 
 internal static class Pack
@@ -566,7 +566,7 @@ internal static class Pack
     /// <summary>Why an entry of the archives list can't be made, or null. A source folder may have been filled by an
     /// afterPlugin step, so it is checked here, with the assets rules: it must be there, hold files, be apart from the
     /// game's folder, hold no links, no files at its top and no .psc, plugins, archives or zips. A ready archive
-    /// must still be there.</summary>
+    /// must still be there and be whole.</summary>
     static string? ExtraProblem(SfModProject project, string? gameFolder)
     {
         var game = gameFolder == null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(gameFolder));
@@ -578,6 +578,8 @@ internal static class Pack
             if (a.File != null)
             {
                 if (!File.Exists(a.File)) return $"{what} copies {a.File}, which isn't there. Fix: put the ready archive back, or change archives in {project.File}";
+                if (NotWhole(a.File, out var unread) is { } bad)
+                    return $"{what} copies {a.File}, which {bad}. Fix: {(unread ? "close any program using it and check that this account can read it" : "put a whole copy of that file there; pack copies it as it is")}";
                 continue;
             }
             var src = a.Source!;
@@ -1003,7 +1005,24 @@ internal static class Pack
         }
     }
 
-    /// <summary>Runs Archive2 for one BA2. Null when it worked, else the exit code to return.</summary>
+    /// <summary>Why this archive can't be shipped (it isn't whole, or it can't be read), or null.</summary>
+    static string? NotWhole(string ba2, out bool unread)
+    {
+        unread = false;
+        try
+        {
+            using var s = File.OpenRead(ba2);
+            return Common.WholeArchive(s) ? null : $"isn't whole ({s.Length} bytes: cut short, or not an archive)";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            unread = true;
+            return $"can't be read ({e.Message})";
+        }
+    }
+
+    /// <summary>Runs Archive2 for one BA2 and tests that the archive is whole. Null when it worked, else the exit code to
+    /// return.</summary>
     static int? Archive(SfModProject project, string archive2, Job job, IHostEnv env, TextWriter stdout)
     {
         if (DeleteOld(job.Ba2, stdout) is { } code) return code;
@@ -1014,6 +1033,7 @@ internal static class Pack
         string? failed = r.Why != null ? $"Archive2 couldn't be run: {r.Why}"
             : r.ExitCode != 0 ? $"Archive2 exited with code {r.ExitCode}"
             : !File.Exists(job.Ba2) ? $"Archive2 said OK but wrote no {job.Ba2}"
+            : NotWhole(job.Ba2, out var unread) is { } bad ? $"Archive2 said OK but the archive {bad}{(unread ? "" : "; check that the disk has room")}"
             : null;
         if (failed != null)
         {

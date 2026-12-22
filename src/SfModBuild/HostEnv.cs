@@ -81,7 +81,7 @@ internal sealed class RealHostEnv : IHostEnv
             var errTask = p.StandardError.ReadToEndAsync();
             if (!p.WaitForExit(60_000))
             {
-                try { p.Kill(entireProcessTree: true); } catch (Exception) { /* already gone */ }
+                Stop(p);
                 why = "it did not finish within 60 seconds";
                 return null;
             }
@@ -94,6 +94,14 @@ internal sealed class RealHostEnv : IHostEnv
             why = e.Message;
             return null;
         }
+    }
+
+    /// <summary>Ends a program that ran too long, with what it started, and waits up to 5 seconds until it is gone: while
+    /// it is ending it still holds its files, so its half-written one couldn't be deleted.</summary>
+    static void Stop(Process p)
+    {
+        try { p.Kill(entireProcessTree: true); } catch (Exception) { /* already gone */ }
+        if (!p.WaitForExit(5000)) Log.Write("the stopped program was still ending after 5 seconds");
     }
 
     /// <summary>How long to wait for a finished program's output pipes to close.</summary>
@@ -148,7 +156,7 @@ internal sealed class RealHostEnv : IHostEnv
             var errTask = Drain(p.StandardError, out var errText);
             if (!p.WaitForExit(timeout))
             {
-                try { p.Kill(entireProcessTree: true); } catch (Exception) { /* already gone */ }
+                Stop(p);
                 return new ProcessResult(-1, "", $"it did not finish within {timeout.TotalSeconds:0} seconds");
             }
             // The program has exited. A helper it left running may still hold the pipes, so wait a short while for

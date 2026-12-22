@@ -25,7 +25,7 @@ public class ArchivesTests
         var t = new TempDir();
         t.File(Path.Combine("mod", "Builder", "Builder.csproj"), "<Project />");
         t.File(Path.Combine("mod", "Voices", "Sound", "Voice", "MyMod.esm", "NPCMMyGuy", "0001.wem"), "wem");
-        t.File(Path.Combine("mod", "Original", "Their - Extra.ba2"), "a ready archive");
+        t.File(Path.Combine("mod", "Original", "Their - Extra.ba2"), Fake.Ba2("a ready archive"));
         var sfmod = t.File(Path.Combine("mod", "sfmod.json"), json);
         var game = Fake.Game(t, "game");
         t.Dir(Path.Combine("game", "Data"));
@@ -169,9 +169,41 @@ public class ArchivesTests
             var faces = Mod(t, "Faces");
             Assert.Equal($"{faces} \"-c={Mod(t, "dist", "MyMod - Faces.ba2")}\" -r={faces} -format=DDS -q", env.Execs[1].Arguments);
             Assert.Equal(Path.Combine("Sound", "Voice", "MyMod.esm", "NPCMMyGuy", "0001.wem"), Fake.Ba2Text(Mod(t, "dist", "MyMod - Voices.ba2")));
-            Assert.Equal("a ready archive", File.ReadAllText(Mod(t, "dist", "MyMod - Extra.ba2")));
+            Assert.Equal(Fake.Ba2("a ready archive"), File.ReadAllText(Mod(t, "dist", "MyMod - Extra.ba2")));
             Assert.DoesNotContain("WARNING", output);
             Assert.Contains($"RESULT: OK, \"MyMod - Voices.ba2\" and \"MyMod - Extra.ba2\" and \"MyMod - Faces.ba2\" made in {Mod(t, "dist")}", output);
+        }
+    }
+
+    // 0.12.1: pack copied it and ended RESULT: OK
+    [Theory]
+    [InlineData(0)]
+    [InlineData(20)]   // cut in the header
+    [InlineData(40)]   // cut inside the names
+    public void PackRefusesAReadyArchiveThatIsNotWholeBeforeAnythingChanges(int length)
+    {
+        var (t, sfmod, game, env) = Setup(Json(Voices + ", " + Extra));
+        using (t)
+        {
+            t.File(Path.Combine("mod", "dist", "MyMod.esm"), "made-up plugin");
+            t.File(Path.Combine("mod", "dist", "MyMod - Voices.ba2"), Fake.Ba2("the last good one"));
+            var ready = t.File(Path.Combine("mod", "Original", "Their - Extra.ba2"), Fake.Ba2("a ready archive")[..length]);
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "pack", sfmod, "--game", game));
+            Assert.Contains($"RESULT: CANNOT PACK (the archives entry for \"MyMod - Extra.ba2\" copies {ready}, which isn't whole ({length} bytes", output);
+            Assert.DoesNotContain("pack again", output);
+            Assert.Empty(env.Execs);
+            Assert.Equal(new[] { "MyMod - Voices.ba2", "MyMod.esm" }, Directory.GetFiles(Mod(t, "dist")).Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void PackCopiesAReadyArchiveMadeWithoutNames()
+    {
+        var (t, sfmod, game, env) = Setup(Json(Extra));
+        using (t)
+        {
+            t.File(Path.Combine("mod", "Original", "Their - Extra.ba2"), Fake.Ba2WithoutNames("made-up data"));
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
         }
     }
 
