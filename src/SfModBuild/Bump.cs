@@ -62,13 +62,14 @@ internal static class Bump
         stdout.WriteLine($"  version: {from} to {to}");
         var problems = new List<string>();
         var warnings = new List<string>();
-        string number = "", newNumber = "";
+        string number = "";
+        string? newNumber = null;   // null: bump.number can't hold the new version
         if (project.BumpNumber.Count > 0)
         {
             number = Number(from, project.BumpNumber, out _);
-            newNumber = Number(to, project.BumpNumber, out var why);
+            var next = Number(to, project.BumpNumber, out var why);
             if (why != null) problems.Add(why);
-            else stdout.WriteLine($"  number: {number} to {newNumber}");
+            else stdout.WriteLine($"  number: {number} to {newNumber = next}");
         }
         if (!write) stdout.WriteLine("  dry run: nothing is written (add --write to change the files)");
         if (Compare(to, from) < 0) warnings.Add($"{to} is lower than {from}, the version now");
@@ -200,7 +201,7 @@ internal static class Bump
         return new Regex(sb.Append(Regex.Escape(pattern[last..])).ToString(), RegexOptions.CultureInvariant);
     }
 
-    static void PlanPlace(Retarget.Source file, string pattern, string from, string to, string number, string newNumber, List<string> problems)
+    static void PlanPlace(Retarget.Source file, string pattern, string from, string to, string number, string? newNumber, List<string> problems)
     {
         var found = Search(pattern, Exact(from), number).Matches(file.Text);
         var name = $"{Common.OneLine(file.Relative)}: \"{Common.OneLine(pattern)}\"";
@@ -223,8 +224,10 @@ internal static class Bump
             var g = found[0].Groups[$"p{i}"];
             // two patterns can name one place, such as sfmod.json's own version
             if (file.Edits.Any(e => e.Start == g.Index)) continue;
-            var text = newNumber;
-            if (kinds[i].Groups[1].Value == "version")
+            var isVersion = kinds[i].Groups[1].Value == "version";
+            if (!isVersion && newNumber == null) continue;   // its PROBLEM is listed
+            var text = newNumber ?? "";
+            if (isVersion)
             {
                 var dot = g.Value.IndexOf('.');
                 text = to.Replace(".", (dot < 0 ? "" : g.Value[from.IndexOf('.')..dot]) + ".");   // \. stays \.

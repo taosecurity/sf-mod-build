@@ -147,6 +147,8 @@ public class BumpTests
         Assert.Equal(1, Bump(out var o, root, "0.10.0", "--write"));
         AssertUnchanged(root, before);
         Assert.Contains("PROBLEM  sfmod.json: bump.number [1000, 100, 1] can't hold 0.10.0: 10 times 100 reaches 1000", o);
+        Assert.Contains("MyQuestScript.psc:2: String Property ModVersion = \"0.10.0\"", o);
+        Assert.DoesNotContain("VersionNumber = 0 ", o);   // no wrong number in the list
         Assert.Equal(0, Bump(out o, root, "0.9.0"));
         Assert.Contains("  number: 807 to 900", o);
     }
