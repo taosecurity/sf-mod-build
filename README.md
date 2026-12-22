@@ -106,7 +106,7 @@ The Creations check is a separate run, on the `creations-out` folder (made with 
 `sf-mod-check release creations-out --profile creations` (if `sfmod.json` sets `"creationsOut"`, use that folder instead). The `check` step in `build` runs sf-mod-check on the PC
 zip only, so `build` doesn't run the Creations check; with `"xbox": true` it ends by printing that command with your
 creations-out folder in it. When a plugin in `parts` has scripts or loose files, each plugin has its own folder in
-creations-out, and `build` prints one command for each.
+creations-out, and `build` prints one command for each, a part's with `--masters-dir <dist>`, since its master is there.
 
 If you still have a copy of the checker from before its rename, called `sfmodcheck.exe`, sf-mod-build finds and runs
 it the same way.
@@ -978,7 +978,7 @@ The format file is JSON (comments allowed) with any of these keys, and at least 
 | `header` | The form of a header line, with `{title}` where the name goes. |
 | `sections` | The header names, all of them there once, in this order. Needs `header`. |
 | `listIntro` | `true`: a sentence before each list. |
-| `itemEnd` | The characters a list item may end with. |
+| `itemEnd` | The characters a list item may end with. A closing quote or `)` after one is fine. When an item ends with a `[code]` block, the text before the block counts. |
 | `lines` | Lines that must be there, word for word. |
 | `strayBrackets` | `true`: no `[` or `]` but BBCode tags. |
 | `forbidden` | Text that may not appear, `[code]` blocks included. |
@@ -1095,7 +1095,8 @@ is forgotten.
 ```
 
 - A place is a file and a piece of its text, with `{version}` where the version stands. The rest of the piece must be
-  the file's own text, letter for letter, and must be there once.
+  the file's own text, letter for letter, and must be there once. For an assembly version, write
+  `AssemblyVersion(\"{version}.0\")`.
 - `{number}` is the version as one number: `number` says what each part counts (0.8.7 with `[1000, 100, 1]` is 807).
 - `{version}` also finds a version written for a log rule (`0\.1\.0` or `0\\.1\\.0`) and keeps that form.
 - When a place doesn't hold the version `sfmod.json` has now, `bump` says what is there and writes nothing.

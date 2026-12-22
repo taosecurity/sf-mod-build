@@ -369,7 +369,7 @@ internal static class Pack
             else if (part.Scripts != null)
             {
                 var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(part.StageIn(project.Stage)));
-                pcJobs.Add(new Job(Path.Combine(project.Dist, part.Ba2Name), Path.Combine(root, "Scripts"), root, null, null));
+                pcJobs.Add(new Job(Path.Combine(project.Dist, part.Ba2Name), Path.Combine(root, "Scripts"), root, null, part.Assets is { Stored: true } ? "None" : null));
             }
             if (part.HasTexturesArchive)
             {

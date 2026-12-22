@@ -84,7 +84,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   `--verbose`. The `check` step checks the PC zips only. The Creations check runs on the creations-out folder instead
   (`"xbox": true` makes it): `sf-mod-check release creations-out --profile creations` (or the folder `"creationsOut"` names), which `build` prints at the end
   but doesn't run. When a part has scripts or loose files, each plugin has its own folder there and `build` prints one
-  command for each.
+  command for each (a part's with `--masters-dir <dist>`).
 - Build with a checker that isn't on PATH: `sf-mod-build build --checker "<path>\sf-mod-check.exe"`
 - Fail the build when no checker is found: `sf-mod-build build --require-check`
 - Check a mod whose master plugin isn't in the Data folder (for example another mod's folder in the mod manager):

@@ -28,7 +28,8 @@ internal static class DescriptionCheck
         RegexOptions.IgnoreCase);
     static readonly Regex CodeBlock = new(@"(?<=\[code\]).*?(?=\[/code\])", RegexOptions.IgnoreCase | RegexOptions.Singleline);
     // the tags that open, close or end a list and its items
-    static readonly Regex ListTag = new(@"\[list(?:=[^\[\]\n]*)?\]|\[/list\]|\[\*\]|\[/\*\]|\[code\]", RegexOptions.IgnoreCase);
+    static readonly Regex ListTag = new(@"\[list(?:=[^\[\]\n]*)?\]|\[/list\]|\[\*\]|\[/\*\]", RegexOptions.IgnoreCase);
+    static readonly Regex EmptyCode = new(@"\[code\]\n*\[/code\]", RegexOptions.IgnoreCase);
 
     static string Visible(string s) => Tag.Replace(s, "").Trim();
 
@@ -203,9 +204,13 @@ internal static class DescriptionCheck
         void EndItem(int until)
         {
             if (itemAt < 0 || f.ItemEnd == null) { itemAt = -1; return; }
-            var item = Visible(masked[itemAt..until]).TrimEnd('"', '\'', '”', '’', ')', ' ');
-            if (item.Length == 0 || !f.ItemEnd.Contains(item[^1]))
-                found.Add(new(LineOf(itemAt), $"the list item \"{Short(Visible(masked[itemAt..until]))}\" doesn't end with one of {f.ItemEnd}. Fix: end it with one"));
+            // a [code] block at the item's end is shown as it is, so the text before it is the item's end
+            var item = Visible(EmptyCode.Replace(masked[itemAt..until], "\0"));
+            var onlyCode = item.Length > 0 && item.Trim('\0', ' ', '\n').Length == 0;
+            item = item.TrimEnd('\0', ' ', '\n');
+            var said = item.TrimEnd('"', '\'', '”', '’', ')', ' ');
+            if (!onlyCode && !(item.Length > 0 && f.ItemEnd.Contains(item[^1])) && !(said.Length > 0 && f.ItemEnd.Contains(said[^1])))
+                found.Add(new(LineOf(itemAt), $"the list item \"{Short(item.Replace("\0", ""))}\" doesn't end with one of {f.ItemEnd}. Fix: end it with one"));
             itemAt = -1;
         }
         foreach (Match t in ListTag.Matches(masked))

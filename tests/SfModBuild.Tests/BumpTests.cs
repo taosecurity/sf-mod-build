@@ -154,6 +154,46 @@ public class BumpTests
     }
 
     [Theory]
+    [InlineData("1.0.0")]
+    [InlineData("0.11.0")]   // the new version doesn't fit either: one PROBLEM, not two
+    public void ANumberThatCantHoldTheVersionNowIsTheProblemNamed(string to)
+    {
+        using var t = new TempDir();
+        t.File("sfmod.json", Project("\"number\": [1000, 100, 1], \"places\": { \"a.psc\": [\"VersionNumber = {number}\"] }", "0.10.0"));
+        t.File("a.psc", "Int Property VersionNumber = 1000 Auto Const\n");
+        var before = Snapshot(t.Path);
+        Assert.Equal(1, Bump(out var o, t.Path, to, "--write"));
+        AssertUnchanged(t.Path, before);
+        Assert.Contains("PROBLEM  sfmod.json: bump.number [1000, 100, 1] can't hold 0.10.0: 10 times 100 reaches 1000", o);
+        Assert.DoesNotContain("  number: ", o);
+        Assert.DoesNotContain("(number ", o);   // never "write 0 there"
+        Assert.Contains("RESULT: NOT BUMPED (1 problem; nothing written)", o);
+    }
+
+    [Fact]
+    public void APlacesOwnTextMayGoOnWithTheVersion()
+    {
+        using var t = new TempDir();
+        var root = MakeMod(t, Project("\"places\": { \"Builder/Program.cs\": [\"AssemblyVersion(\\\"{version}.0\\\")\"] }"));
+        t.File("Builder/Program.cs", "[assembly: AssemblyVersion(\"0.8.7.0\")]\n[assembly: AssemblyFileVersion(\"0.8.7.0\")]\n// 0.8.7.1 and 0.8.7.01 are other versions\n");
+        Assert.Equal(0, Bump(out var o, root, "0.8.8", "--write"));
+        Assert.Equal("[assembly: AssemblyVersion(\"0.8.8.0\")]\n[assembly: AssemblyFileVersion(\"0.8.7.0\")]\n// 0.8.7.1 and 0.8.7.01 are other versions\n", Read(root, "Builder/Program.cs"));
+        // the old version written with a last .0 is listed too
+        Assert.Equal(P("Builder", "Program.cs") + ":2: [assembly: AssemblyFileVersion(\"0.8.7.0\")]",
+            Assert.Single(o.Split('\n'), l => l.StartsWith("left     Builder"))["left     ".Length..].TrimEnd());
+    }
+
+    [Fact]
+    public void APlaceThatEndsAtTheVersionDoesntTakeALongerOne()
+    {
+        using var t = new TempDir();
+        var root = MakeMod(t);
+        t.File("README.md", "Version: 0.8.7.0\n");
+        Assert.Equal(1, Bump(out var o, root, "0.8.8"));
+        Assert.Contains("doesn't have 0.8.7: line 1 has Version: 0.8.7.0.", o);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("utf16")]
     public void ANamedFileThatIsMissingOrNotUtf8StopsIt(string? how)

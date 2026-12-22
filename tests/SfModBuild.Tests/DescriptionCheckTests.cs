@@ -103,6 +103,30 @@ public class DescriptionCheckTests
     public void An_item_without_its_end_is_a_problem() =>
         Finds("[*]It hums (quietly).", "[*]It hums (quietly)", "line 7: the list item \"It hums (quietly)\" doesn't end with one of .!?");
 
+    [Theory]
+    [InlineData("[*]It hums (quietly)", ".!?)")]              // an end the format allows, though it closes a bracket
+    [InlineData("[*]It says \"hum\"", ".\\\"")]
+    [InlineData("[*]Type [code]hum[/code] in the console.", ".")]
+    [InlineData("[*]Type this. [code]hum[/code]", ".")]        // a block at the end shows as it is: the text before it counts
+    [InlineData("[*]Type this.\n[code]\nhum\n[/code]\n[code]x[/code]", ".")]
+    [InlineData("[*][code]hum[/code]", ".")]
+    public void An_item_with_a_right_end_passes(string item, string ends)
+    {
+        var code = RunCheck(out var output, $"[list]\n{item}\n[/list]", $"{{ \"itemEnd\": \"{ends}\" }}");
+        Assert.True(code == 0, output);
+    }
+
+    [Theory]
+    [InlineData("[*]Do this. [code]x[/code] then that", "Do this.  then that")]
+    [InlineData("[*]Type this: [code]hum[/code]", "Type this:")]
+    public void An_item_with_code_and_a_wrong_end_is_a_problem(string item, string shown)
+    {
+        var code = RunCheck(out var output, $"[list]\n{item}\n[/list]", "{ \"itemEnd\": \".\" }");
+        Assert.Equal(1, code);
+        Assert.Contains($"PROBLEM: line 2: the list item \"{shown.Replace("  ", " ")}\" doesn't end with one of .", output);
+        Assert.Contains("RESULT: PROBLEMS (1 PROBLEM(S))", output);
+    }
+
     [Fact]
     public void A_nested_list_is_a_problem() =>
         Finds("[*]It hums (quietly).", "[*]It hums.\n[list]\n[*]Softly.\n[/list]", "line 8: a [list] inside a list");

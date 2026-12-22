@@ -62,13 +62,13 @@ internal static class Bump
         stdout.WriteLine($"  version: {from} to {to}");
         var problems = new List<string>();
         var warnings = new List<string>();
-        string number = "";
-        string? newNumber = null;   // null: bump.number can't hold the new version
+        string? number = null, newNumber = null;   // null: bump.number can't hold the version now, or either of the two
         if (project.BumpNumber.Count > 0)
         {
-            number = Number(from, project.BumpNumber, out _);
-            var next = Number(to, project.BumpNumber, out var why);
-            if (why != null) problems.Add(why);
+            var now = Number(from, project.BumpNumber, out var whyNow);
+            var next = Number(to, project.BumpNumber, out var whyNext);
+            if (whyNow == null) number = now;
+            if ((whyNow ?? whyNext) is { } why) problems.Add(why);
             else stdout.WriteLine($"  number: {number} to {newNumber = next}");
         }
         if (!write) stdout.WriteLine("  dry run: nothing is written (add --write to change the files)");
@@ -184,30 +184,36 @@ internal static class Bump
         return null;
     }
 
-    /// <summary>The version in text, not as a piece of a longer one (0.1.1 isn't in 0.1.10 or 10.1.1).</summary>
-    static string Whole(string version) => $@"(?<![0-9])(?<![0-9]{Dot})(?:{version})(?!(?:{Dot})?[0-9])";
-    static string Exact(string version) => Whole(string.Join(Dot, version.Split('.')));
+    // around a version in text, so that it isn't a piece of a longer one (0.1.1 isn't in 0.1.10 or 10.1.1)
+    const string Starts = "(?<![0-9])(?<![0-9]" + Dot + ")", Ends = "(?!(?:" + Dot + ")?[0-9])";
+    static string Exact(string version) => string.Join(Dot, version.Split('.'));
 
-    /// <summary>A place's text as a search, with a group (p0, p1, ...) for each placeholder.</summary>
+    /// <summary>A place's text as a search, with a group (p0, p1, ...) for each placeholder. Where the place has text of
+    /// its own beside {version}, that text says where the version starts or ends ("{version}.0").</summary>
     static Regex Search(string pattern, string version, string number)
     {
         var (sb, last, n) = (new StringBuilder(), 0, 0);
         foreach (Match m in Placeholder.Matches(pattern))
         {
             sb.Append(Regex.Escape(pattern[last..m.Index]));
-            sb.Append($"(?<p{n++}>{(m.Groups[1].Value == "version" ? version : $"(?<![0-9]){number}(?![0-9])")})");
-            last = m.Index + m.Length;
+            var end = m.Index + m.Length;
+            var next = m.NextMatch() is { Success: true } after ? after.Index : -1;
+            var starts = m.Index > last ? "" : Starts;
+            var ends = end < pattern.Length && next != end ? "" : Ends;
+            sb.Append($"(?<p{n++}>{(m.Groups[1].Value == "version" ? $"{starts}(?:{version}){ends}" : $"(?<![0-9]){number}(?![0-9])")})");
+            last = end;
         }
         return new Regex(sb.Append(Regex.Escape(pattern[last..])).ToString(), RegexOptions.CultureInvariant);
     }
 
-    static void PlanPlace(Retarget.Source file, string pattern, string from, string to, string number, string? newNumber, List<string> problems)
+    static void PlanPlace(Retarget.Source file, string pattern, string from, string to, string? number, string? newNumber, List<string> problems)
     {
-        var found = Search(pattern, Exact(from), number).Matches(file.Text);
+        if (number == null && pattern.Contains("{number}")) return;   // its PROBLEM is listed
+        var found = Search(pattern, Exact(from), number ?? "").Matches(file.Text);
         var name = $"{Common.OneLine(file.Relative)}: \"{Common.OneLine(pattern)}\"";
         if (found.Count == 0)
         {
-            var other = Search(pattern, Whole(AnyVersion), "[0-9]+").Match(file.Text);
+            var other = Search(pattern, AnyVersion, "[0-9]+").Match(file.Text);
             problems.Add(other.Success
                 ? $"{name} doesn't have {from}{(pattern.Contains("{number}") ? $" (number {number})" : "")}: line {file.Line(other.Index)} has {Common.OneLine(other.Value)}. Correct that line by hand first"
                 : $"{name} isn't in the file. Correct the text in {SfModProject.FileName}'s bump.places so that it matches one line");
@@ -244,7 +250,8 @@ internal static class Bump
             stdout.WriteLine($"note     {from} is only one number, so the other files weren't searched for it");
             return 0;
         }
-        var old = new Regex(Exact(from), RegexOptions.CultureInvariant);
+        // 0.1.0.0 is 0.1.0 too, as .NET writes an assembly's version
+        var old = new Regex($"{Starts}{Exact(from)}(?:{Dot}0)*{Ends}", RegexOptions.CultureInvariant);
         var folders = Rename.Folders(project.Folder).ToList();
         var skip = new List<string> { project.Dist, project.Stage, project.CreationsOut };
         if (project.Voice != null) skip.Add(project.Voice.Out);

@@ -449,6 +449,22 @@ public class PartsTests
     }
 
     [Fact]
+    public void APartsScriptsAreStoredUncompressedWhenAskedWithTexturesOnly()
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra.Replace("\"Assets-Extra\"", "\"Assets-Extra\", \"compression\": \"none\""), XboxOn));
+        using (t)
+        {
+            File.Delete(Mod(t, "dist", "MyMod-Patch.esm"));
+            Directory.Delete(Mod(t, "Assets-Extra", "Meshes"), true);
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            foreach (var kind in new[] { "", "_xbox" })
+                Assert.EndsWith(" -compression=None -q", env.Execs.Single(e => e.Arguments.Contains($"MyMod-Extra - Main{kind}.ba2")).Arguments);
+            Assert.True(RunApp(env, out output, "validate", sfmod) == ExitCodes.Ok, output);
+            Assert.Contains("(Main is packed uncompressed)", output);
+        }
+    }
+
+    [Fact]
     public void EachPartsZipHoldsItsOwnFilesAndArchives()
     {
         var json = Json(OwnExtra + ", " + OwnPatch, "\n  \"zip\": { \"files\": { \"README.md\": \"README-{name}.md\" } },");
@@ -628,6 +644,33 @@ public class PartsTests
             Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
             Assert.EndsWith(" -compression=None -q", env.Execs.Single(e => e.Arguments.Contains("MyMod-Extra - Main_xbox.ba2")).Arguments);
             Assert.EndsWith(" -compression=XBox -q", env.Execs.Single(e => e.Arguments.Contains("MyMod - Main_xbox.ba2")).Arguments);
+        }
+    }
+
+    [Fact]
+    public void TheCreationsCommandOfAPartNamesTheFolderWithItsMaster()
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra, XboxOn));
+        using (t)
+        {
+            env.Vars["LOCALAPPDATA"] = t.Dir("appdata");
+            var vanilla = Path.Combine(game, "Tools", "ContentResources.zip");
+            File.Delete(vanilla);
+            using (var z = ZipFile.Open(vanilla, ZipArchiveMode.Create))
+            using (var w = new StreamWriter(z.CreateEntry("Scripts/Source/Starfield_Papyrus_Flags.flg").Open()))
+                w.Write("made-up flags");
+            env.ExecResult = (exe, args, wd) =>
+            {
+                if (args.Contains(".flg")) return FakeCompiler(exe, args, wd);
+                if (args.Contains("-c=")) return FakeArchive2(exe, args, wd);
+                foreach (var name in new[] { "MyMod.esm", "MyMod-Extra.esm" }) File.WriteAllText(Mod(t, "dist", name), "made-up plugin");
+                return new ProcessResult(0, "");
+            };
+            File.Delete(Mod(t, "dist", "MyMod-Patch.esm"));
+            Assert.True(RunApp(env, out var output, "build", sfmod, "--game", game) == ExitCodes.Ok, output);
+            // the part's own folder has no MyMod.esm, its master; the main plugin's needs no other folder
+            Assert.Contains($"Run: sf-mod-check release \"{Mod(t, "creations-out", "MyMod")}\" --profile creations and "
+                + $"sf-mod-check release \"{Mod(t, "creations-out", "MyMod-Extra")}\" --profile creations --masters-dir \"{Mod(t, "dist")}\"", output);
         }
     }
 
