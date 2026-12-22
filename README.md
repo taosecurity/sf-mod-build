@@ -1218,7 +1218,8 @@ what each site gets; every key is optional:
   `{name}`, `{plugin}` (the plugin in the zip, so each part can have its own) and `{version}` (not in a text's file
   name, because `--update` finds the last upload's text by its name).
 - `--tested` is the SHA-256 the zip had when you tested it (`zip` prints it), or a checksum file. A zip with another
-  hash stops the kit. `--zip` picks the zip (a part's zip needs it).
+  hash stops the kit. `--zip` picks the zip (a part's zip needs it). A zip without `sfmod.json`'s version in
+  its name (`zip.name`) gets a WARNING, because `kit` can't tell whether it was built at that version.
 - For Nexus the zip goes in as it is. For Creations the plugin and archives come out of the zip byte for byte, and
   with `"xbox": true` the `_xbox` and `_ps` archives come from creations-out, once its other files are proved to be
   the zip's. An Xbox archive made from other `assets.xboxTextures` files isn't noticed, because the zip has no copy.
@@ -1338,7 +1339,8 @@ new      nexus/door.png  1920x1080 from store/shots/ship.png
 RESULT: OK, wrote 2 pictures (2 new, 0 replaced); 0 already the same. Next: look at each picture in C:\Mods\MyMod\store\pictures before you upload it
 ```
 
-`art` runs on 64-bit Windows and Linux with an Intel or AMD processor (x64). The other commands don't need it.
+`art` runs on 64-bit Windows and Linux with an Intel or AMD processor (x64), but not on a Linux without glibc, such as
+Alpine. The other commands don't need it.
 
 ## Known limits
 

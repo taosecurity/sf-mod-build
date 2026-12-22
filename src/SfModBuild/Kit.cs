@@ -38,7 +38,8 @@ internal static class Kit
         "             and with \"xbox\": true the _xbox and _ps archives come from creations-out, once its other files are\n" +
         "             proved to be the zip's\n" +
         "  --tested   the SHA-256 the zip had when you tested it, or a checksum file with a \"<sha256>  <zip name>\" line\n" +
-        "  --zip      the zip (default: the one zip writes for the mod's version); a part's zip needs it\n" +
+        "  --zip      the zip (default: the one zip writes for the mod's version); a part's zip needs it. One\n" +
+        "             without the version in its name gets a WARNING: kit can't tell whether it was built at that version\n" +
         "  --out      the kit's folder; it must be new or empty\n" +
         "  --update   the folder with the texts that are on the page now, such as the last kit you filed: every text that\n" +
         "             changed is shown, old and new, and written to update.txt with the pictures that changed\n" +
@@ -173,6 +174,8 @@ internal static class Kit
         var names = Zip.ZipPaths(project).Select(x => Path.GetFileName(x)!).ToList();
         if (!names.Contains(zipName, StringComparer.OrdinalIgnoreCase))
             problems.Add($"{zipName} isn't a zip this project makes at version {project.Version} ({string.Join(", ", names)}), so the kit's version and names could be wrong. Fix: use the sfmod.json the zip was built with");
+        else if (!zipName.Contains(project.Version, StringComparison.Ordinal))
+            stdout.WriteLine($"WARNING  {Common.OneLine(zipName)} doesn't have {project.Version}, the version in sfmod.json, in its name, so kit can't tell whether it was built at that version, which goes in the page fields. Check that it was");
 
         using var archive = ZipFile.OpenRead(zip);
         var top = archive.Entries.Where(e => e.Name.Length > 0 && e.Name == e.FullName).ToList();

@@ -152,6 +152,20 @@ public class KitTests
         Assert.Contains("holds Other.esm, and this project's is MyMod.esm", o);
     }
 
+    [Theory]
+    [InlineData("{name}.zip", true)]
+    [InlineData("{name}-{version}.zip", false)]
+    public void AZipNameWithoutAVersionGetsAWarning(string name, bool warns)
+    {
+        // the zip was made at 1.1.0 and the project has moved on; only a name with the version in it can show that
+        using var t = new TempDir();
+        MakeMod(t, Project(more: $"\"zip\": {{ \"name\": \"{name}\" }}, "));
+        var zip = MakeZip(t, "MyMod.zip", ("MyMod.esm", "plugin"));
+        var tested = warns ? zip : P(t.Path, "MyMod-1.1.0.zip");
+        Assert.Equal(0, Kit(out var o, t, "nexus", Zip.Sha256(tested), "--zip", tested));
+        Assert.Equal(warns, o.Contains("WARNING  MyMod.zip doesn't have 1.1.0, the version in sfmod.json, in its name, so kit can't tell whether it was built at that version"));
+    }
+
     [Fact]
     public void TwoFilesWithOneNameStopTheKit()
     {
