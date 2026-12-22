@@ -991,6 +991,8 @@ doesn't read a saved `.htm` page. It drops BBCode tags, images, videos, `<br />`
 ignores line breaks, and lists each sentence that only one of the two has. A header or a line with no `.`, `!`, `?` or `…` runs
 into the next sentence.
 
+Save all three files as UTF-8. One in an older editor's Windows-1252 is refused with exit 2.
+
 A real run on a made-up description, with this format file (folder name shortened):
 
 ```jsonc

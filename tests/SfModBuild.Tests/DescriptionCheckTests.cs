@@ -1,3 +1,4 @@
+using System.Text;
 using Xunit;
 
 namespace SfModBuild.Tests;
@@ -208,5 +209,46 @@ public class DescriptionCheckTests
     {
         var code = RunCheck(out var output, text, "{ \"strayBrackets\": true }", live);
         Assert.True(code == 0, output);
+    }
+
+    /// <summary>A file in an older editor's Windows-1252 can't be read right, so it is refused, not checked without its marks.</summary>
+    [Theory]
+    [InlineData("page.bbcode.txt")]
+    [InlineData("format.json")]
+    [InlineData("live.txt")]
+    public void A_file_that_is_not_utf8_is_refused(string ansi)
+    {
+        var code = RunSaved(out var output, f => f == ansi ? Encoding.Latin1 : new UTF8Encoding(false));
+        Assert.True(code == 2, output);
+        Assert.Contains($"{ansi} isn't UTF-8 text. Fix: save it as UTF-8", output);
+        Assert.Contains("RESULT: CANNOT CHECK", output);
+    }
+
+    [Fact]
+    public void Text_marked_as_utf8_or_utf16_is_read()
+    {
+        foreach (var marked in new[] { Encoding.UTF8, Encoding.Unicode })
+        {
+            var code = RunSaved(out var output, _ => marked);
+            Assert.True(code == 1, output);
+            Assert.Contains("line 1: \"\u00a7\" is forbidden", output);
+            Assert.Contains("0 sentence(s) only in the file, 0 only in the live text", output);
+        }
+    }
+
+    static int RunSaved(out string output, Func<string, Encoding> encoding)
+    {
+        using var t = new TempDir();
+        string Save(string name, string text)
+        {
+            var file = t.File(name);
+            File.WriteAllText(file, text, encoding(name));
+            return file;
+        }
+        var sw = new StringWriter();
+        var code = App.Run(["description", "--check", Save("page.bbcode.txt", "It talks \u00a7 loudly."),
+            "--format", Save("format.json", "{ \"forbidden\": [\"\u00a7\"] }"), "--live", Save("live.txt", "It talks \u00a7 loudly.")], new FakeHostEnv(), sw);
+        output = sw.ToString();
+        return code;
     }
 }

@@ -91,11 +91,12 @@ internal static class DescriptionCheck
     {
         text = "";
         if (!File.Exists(file)) return Cannot(stdout, $"there is no file at {file}. Fix: give the file's path");
-        try { text = File.ReadAllText(file).TrimStart('\uFEFF').Replace("\r\n", "\n").Replace('\r', '\n'); }
+        try { text = File.ReadAllText(file, new UTF8Encoding(true, true)).TrimStart('\uFEFF').Replace("\r\n", "\n").Replace('\r', '\n'); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return Cannot(stdout, $"{file} can't be read: {e.Message}");
         }
+        catch (DecoderFallbackException) { return Cannot(stdout, $"{file} isn't UTF-8 text. Fix: save it as UTF-8"); }
         return null;
     }
 
