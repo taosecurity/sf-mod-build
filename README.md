@@ -1270,9 +1270,10 @@ shows where the two differ. `sfmod.json` says what is shared (`files` is require
 
 - `files` are the files and folders to copy. In a folder, names that start with ".", `bin`, `obj`, `node_modules`,
   `dist`, `Thumbs.db` and `desktop.ini` are left out; name one there to share it. `leaveOut` stays private.
+  A name in `files` or `leaveOut` that isn't there stops the copy.
 - `own` is what the public folder has of its own (never written, but searched for the words). `ignored` is what is
   there but isn't published, such as build output (never looked at).
-- `words` is a text file with one private word, name or path per line (`#` starts a comment). One in a shared file,
+- `words` is a UTF-8 text file with one private word, name or path per line (`#` starts a comment). One in a shared file,
   in one of the public folder's own files or in a name stops the copy. Letter case doesn't matter, a word is found
   inside longer ones, and `/` or `\` finds both. Inside a zip, `.ba2` or picture only plain text is found.
 - Any other file in the public folder stops it, so a file you no longer share is named until you delete it there.

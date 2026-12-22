@@ -104,7 +104,7 @@
 //         "texts": ["store/description.txt"],      store texts, copied byte for byte
 //         "fields": ["store/page.md"],             page fields and upload steps, with {version}, {name}, {plugin} and
 //                                                  {zip} filled in
-//         "pictures": "store/pictures"             a folder of pictures; the paths may hold {name}, {plugin} (the
+//         "pictures": "store/pictures/nexus"       a folder of pictures; the paths may hold {name}, {plugin} (the
 //       }                                          plugin in the zip) and {version}
 //     },
 //     "publicCopy": {                              what the public-copy command shares (leave out when unused)

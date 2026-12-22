@@ -253,6 +253,17 @@ public class ArtTests
     }
 
     [Fact]
+    public void ATagThatLeavesNoRoomForTheCaptionIsNamed()
+    {
+        using var t = new TempDir();
+        Shot(t);
+        Mod(t, $"\"tag\": \"{string.Join(" ", Enumerable.Repeat("MY MOD OPENS DOORS", 8))}\", \"pictures\": [{Picture("nexus-gallery", "g.png", "\"caption\": \"The new door\"")}]");
+        Assert.Equal(1, Art(out var o, t));
+        Assert.Contains("art.tag leaves too little room for the caption. Fix: shorten art.tag", o);
+        Assert.DoesNotContain("the caption is too long", o);
+    }
+
+    [Fact]
     public void ASnapshotIsNeverWrittenOver()
     {
         using var t = new TempDir();

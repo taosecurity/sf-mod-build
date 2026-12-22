@@ -28,7 +28,7 @@ internal static class PublicCopy
         "  own        files and folders the public folder has of its own (or its own version of): never written, but\n" +
         "             searched for the words\n" +
         "  ignored    files and folders there that you don't publish, such as build output git ignores: never looked at\n" +
-        "  words      a text file with one private word, name or path per line (# starts a comment). One of them in a\n" +
+        "  words      a UTF-8 text file with one private word, name or path per line (# starts a comment). One of them in a\n" +
         "             file or its name stops the copy. Capital letters don't matter, a word is found inside longer ones\n" +
         "             too, and / or \\ in it finds both. Inside a zip, .ba2 or picture only plain text is found\n" +
         "  --to       the public folder; it is made when it isn't there\n" +
@@ -88,7 +88,8 @@ internal static class PublicCopy
         var words = new List<Word>();
         if (share.Words == null) stdout.WriteLine("note     sfmod.json has no publicCopy.words, so no file is searched for private words");
         else if (!File.Exists(share.Words)) return Cannot(stdout, $"there is no words file {share.Words} (publicCopy.words). Fix: write it, one word per line, or correct its name");
-        else if ((words = ReadWords(share.Words)).Count == 0) return Cannot(stdout, $"{share.Words} (publicCopy.words) holds no word. Fix: write one word per line, or leave publicCopy.words out");
+        else if (ReadWords(share.Words) is not { } read) return Cannot(stdout, $"{share.Words} (publicCopy.words) isn't UTF-8 text, so a word in it could be missed. Fix: save it as UTF-8");
+        else if ((words = read).Count == 0) return Cannot(stdout, $"{share.Words} (publicCopy.words) holds no word. Fix: write one word per line, or leave publicCopy.words out");
 
         stdout.WriteLine($"public-copy: {Common.OneLine(mine)}");
         stdout.WriteLine($"  to: {Common.OneLine(target)}");
@@ -101,9 +102,12 @@ internal static class PublicCopy
             var path = Path.Combine(mine, entry);
             if (Link(mine, path) is { } link) problems.Add($"{Shown(entry)} {link}. Fix: put the files themselves there");
             else if (File.Exists(path)) files[entry] = path;
-            else if (Directory.Exists(path)) Collect(mine, path, share.LeaveOut, files, stdout, problems);
+            else if (Directory.Exists(path)) Collect(mine, path, share, files, stdout, problems);
             else problems.Add($"{Shown(entry)} (publicCopy.files) isn't there. Fix: correct its name in {SfModProject.FileName}, or take it out");
         }
+        // a wrong name would let the file it means be shared
+        foreach (var entry in share.LeaveOut)
+            if (!Path.Exists(Path.Combine(mine, entry))) problems.Add($"{Shown(entry)} (publicCopy.leaveOut) isn't there. Fix: correct its name in {SfModProject.FileName}, or take it out");
         foreach (var rel in files.Keys.Where(r => In(r, share.LeaveOut) || In(r, share.Own) || In(r, share.Ignored)).ToList()) files.Remove(rel);
 
         var own = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -151,19 +155,20 @@ internal static class PublicCopy
 
     /// <summary>Every file in a shared folder, apart from what is left out: leaveOut, names that start with ".", build
     /// folders and Explorer's own files.</summary>
-    static void Collect(string mine, string folder, IReadOnlyList<string> leaveOut, SortedDictionary<string, string> files, TextWriter stdout, List<string> problems)
+    static void Collect(string mine, string folder, SfModProject.ShareList share, SortedDictionary<string, string> files, TextWriter stdout, List<string> problems)
     {
         foreach (var e in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", All).OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase))
         {
             var rel = Path.GetRelativePath(mine, e.FullName);
-            if (In(rel, leaveOut)) { stdout.WriteLine($"left out {Shown(rel)} (publicCopy.leaveOut)"); continue; }
+            if (In(rel, share.LeaveOut)) { stdout.WriteLine($"left out {Shown(rel)} (publicCopy.leaveOut)"); continue; }
+            if (share.Files.Any(f => Common.Same(f, rel))) continue;   // files names it, so it is taken there
             if (e.Name.StartsWith('.') || SfModProject.SkippedAssetNames.Contains(e.Name, StringComparer.OrdinalIgnoreCase) || (e is DirectoryInfo && Rename.SkippedFolders.Contains(e.Name)))
             {
                 stdout.WriteLine($"left out {Shown(rel)} (name it in publicCopy.files to share it)");
                 continue;
             }
             if (e.LinkTarget is { } to) problems.Add($"{Shown(rel)} is a link to {Common.OneLine(to)}. Fix: put the files themselves there, or add it to publicCopy.leaveOut");
-            else if (e is DirectoryInfo) Collect(mine, e.FullName, leaveOut, files, stdout, problems);
+            else if (e is DirectoryInfo) Collect(mine, e.FullName, share, files, stdout, problems);
             else files[rel] = e.FullName;
         }
     }
@@ -195,10 +200,14 @@ internal static class PublicCopy
             problems.Add($"{name} is in the public folder, but publicCopy doesn't share it. Fix: delete it there if it shouldn't be public, or name it in publicCopy.files, own or ignored");
     }
 
-    static List<Word> ReadWords(string file)
+    /// <summary>The words, or null when the file isn't UTF-8 text (or UTF-16 with a byte order mark).</summary>
+    static List<Word>? ReadWords(string file)
     {
         var words = new List<Word>();
-        foreach (var line in File.ReadAllLines(file).Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '#').Distinct(StringComparer.OrdinalIgnoreCase))
+        string[] lines;
+        try { lines = File.ReadAllLines(file, new UTF8Encoding(false, true)); }
+        catch (DecoderFallbackException) { return null; }
+        foreach (var line in lines.Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '#').Distinct(StringComparer.OrdinalIgnoreCase))
         {
             // a file that isn't text is read as one character for each byte, and may hold the word as UTF-8 or UTF-16
             string Bytes(Encoding e) => Pattern(line, s => Encoding.Latin1.GetString(e.GetBytes(s)));
@@ -222,12 +231,14 @@ internal static class PublicCopy
             return null;
         }
         var data = File.ReadAllBytes(path);
-        var text = Retarget.Decode(data, out _);
+        var text = Retarget.Decode(data, out var utf8);
         if (text == null) notText++;
         var searched = words.Count == 0 ? "" : text ?? Encoding.Latin1.GetString(data);
         foreach (var w in words)
         {
             var hits = (text != null ? w.InText : w.InBytes).Matches(searched);
+            // not all of it is UTF-8, so it was read as one character for each byte, but the word itself may be UTF-8
+            if (hits.Count == 0 && text != null && !utf8) hits = w.InBytes.Matches(searched);
             if (hits.Count == 0) continue;
             var line = text != null ? $":{searched.AsSpan(0, hits[0].Index).Count('\n') + 1}" : "";
             problems.Add($"{whose}{Shown(rel)}{line} has \"{Common.OneLine(w.Text)}\" (publicCopy.words){(hits.Count > 1 ? $", {hits.Count} times in the file" : "")}. Fix: take it out, or don't share the file");

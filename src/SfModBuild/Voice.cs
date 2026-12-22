@@ -601,6 +601,7 @@ internal static class Voice
     {
         static string Under(string folder, string rel) => Path.Combine(folder, rel.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar));
         var todo = new List<ConsoleFile>();
+        var todoKeys = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in files)
         {
@@ -620,7 +621,7 @@ internal static class Voice
             }
             newCache[key] = hash;
             var made = File.Exists(Under(voice.DataXbox, f.Rel)) && File.Exists(Under(voice.DataPs, f.Rel));
-            if (!(made && cache.TryGetValue(key, out var old) && old == hash)) todo.Add(f);
+            if (!(made && cache.TryGetValue(key, out var old) && old == hash)) { todo.Add(f); todoKeys.Add(key); }
         }
         stdout.WriteLine($"console  {seen.Count} voice file(s) for Xbox and PlayStation: {todo.Count} to make, {seen.Count - todo.Count} unchanged");
 
@@ -721,6 +722,8 @@ internal static class Voice
                 return ExitCodes.Failed;
             }
             if (wr.ExitCode != 0) stdout.WriteLine($"note     Wwise exited with code {wr.ExitCode} but made every console .wem (the log has its messages)");
+            // what is true until they are in place: every entry but theirs
+            if (!Forget(cachePath, new Dictionary<string, string>(newCache, StringComparer.OrdinalIgnoreCase), todoKeys, stdout)) return ExitCodes.BadInput;
             foreach (var t in todo)
                 foreach (var (platform, folder) in new[] { (platforms[0], voice.DataXbox), (platforms[1], voice.DataPs) })
                 {
@@ -1259,7 +1262,7 @@ internal static class Voice
         return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>Takes lines out of the cache, on disk too, before their files in voice.out\data are replaced. If the run
+    /// <summary>Takes lines out of the cache, on disk too, before their files in voice.out are replaced. If the run
     /// then fails, the cache doesn't say those files still match the old WAVs and texts. False (with the RESULT line)
     /// when the cache can't be written.</summary>
     static bool Forget(string path, Dictionary<string, string> cache, IEnumerable<string> keys, TextWriter stdout)

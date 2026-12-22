@@ -146,6 +146,56 @@ public class PublicCopyTests
     }
 
     [Fact]
+    public void AWordIsFoundInAFileOfMixedEncodings()
+    {
+        // UTF-8 with one pasted Windows-1252 dash
+        using var t = new TempDir();
+        MakeMod(t);
+        t.File("mod/private-words.txt", "M\u00FCller\n");
+        File.WriteAllBytes(P(t.Path, "mod", "README.md"), Encoding.UTF8.GetBytes("Doors ").Append((byte)0x96).Concat(Encoding.UTF8.GetBytes(" by\nM\u00FCller")).ToArray());
+        Assert.Equal(1, Copy(out var o, t, "--write"));
+        Assert.Contains("README.md:2 has \"M\u00FCller\"", o);
+        Assert.Empty(Files(t));
+    }
+
+    [Fact]
+    public void AWordsFileThatIsNotUtf8OrUtf16StopsIt()
+    {
+        using var t = new TempDir();
+        MakeMod(t);
+        t.File("mod/README.md", "by M\u00FCller");
+        File.WriteAllBytes(P(t.Path, "mod", "private-words.txt"), Encoding.Latin1.GetBytes("M\u00FCller\n"));
+        Assert.Equal(2, Copy(out var o, t, "--write"));
+        Assert.Contains("private-words.txt (publicCopy.words) isn't UTF-8 text", o);
+        Assert.Empty(Files(t));
+        File.WriteAllBytes(P(t.Path, "mod", "private-words.txt"), Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("M\u00FCller\n")).ToArray());
+        Assert.Equal(1, Copy(out o, t, "--write"));
+        Assert.Contains("README.md:1 has \"M\u00FCller\"", o);
+    }
+
+    [Fact]
+    public void ALeaveOutNameThatIsNotThereStopsIt()
+    {
+        // a wrong name would let the file it means go public
+        using var t = new TempDir();
+        MakeMod(t, "\"files\": [\"README.md\", \"Scripts/Source\"], \"leaveOut\": [\"Scripts/Source/MYM/Darft.psc\"]");
+        Assert.Equal(1, Copy(out var o, t, "--write"));
+        Assert.Contains("PROBLEM  Scripts/Source/MYM/Darft.psc (publicCopy.leaveOut) isn't there", o);
+        Assert.Empty(Files(t));
+    }
+
+    [Fact]
+    public void AFileNamedInFilesIsNotCalledLeftOut()
+    {
+        using var t = new TempDir();
+        MakeMod(t, "\"files\": [\"Scripts/Source\", \"Scripts/Source/MYM/.cache\"], \"leaveOut\": [\"Scripts/Source/MYM/Draft.psc\"]");
+        Assert.Equal(0, Copy(out var o, t));
+        Assert.Contains("new      Scripts/Source/MYM/.cache", o);
+        Assert.DoesNotContain("left out Scripts/Source/MYM/.cache", o);
+        Assert.Contains("left out Scripts/Source/obj", o);
+    }
+
+    [Fact]
     public void TheWordsFileIsNeverShared()
     {
         using var t = new TempDir();

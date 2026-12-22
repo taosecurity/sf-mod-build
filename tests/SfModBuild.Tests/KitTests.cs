@@ -199,6 +199,29 @@ public class KitTests
     }
 
     [Fact]
+    public void AModWithoutArchivesNeedsNoCreationsOut()
+    {
+        // pack makes no creations-out for it, "xbox" or not
+        using var t = new TempDir();
+        MakeMod(t, Project(more: "\"xbox\": true, "));
+        File.Delete(P(t.Path, "MyMod-1.1.0.zip"));
+        var sha = Zip.Sha256(MakeZip(t, "MyMod-1.1.0.zip", ("MyMod.esm", "plugin")));
+        Assert.Equal(0, Kit(out _, t, "creations", sha));
+        Assert.Equal(new[] { "MANIFEST.txt", "MyMod.esm", "creations.txt" }, Files(P(t.Path, "kit")));
+    }
+
+    [Fact]
+    public void AFolderInThePicturesFolderIsNamed()
+    {
+        // art writes a folder for each site, so the folder above them is an easy slip
+        using var t = new TempDir();
+        var sha = MakeMod(t);
+        t.File("store/pictures/nexus/banner.png", "a drawn banner");
+        Assert.Equal(0, Kit(out var o, t, "nexus", sha));
+        Assert.Contains($"left out {P(t.Path, "store", "pictures", "nexus")} (a folder", o);
+    }
+
+    [Fact]
     public void APartsKitUsesThePartsOwnTexts()
     {
         using var t = new TempDir();

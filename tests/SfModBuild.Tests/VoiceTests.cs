@@ -1083,6 +1083,29 @@ public partial class VoiceTests
         Assert.EndsWith("XboxCreation wem of wav of a new recording", Text(r.Console("data-xbox", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem")));
     }
 
+    // 0.12.0: a run that failed while it put the console copies in place left the old cache entries, so with the old WAV
+    // back the next run kept the rejected recording for that console
+    [Fact]
+    public void AWavPutBackAfterAFailedConsoleCopyIsMadeAgain()
+    {
+        using var r = ConsoleRig(out var masters);
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        var xbox = r.Console("data-xbox", "MyMod.esm", "npcfmyvoice", "0001A2B3.wem");
+        var ps = r.Console("data-ps", "MyMod.esm", "npcfmyvoice", "0001A2B3.wem");
+        var old = File.ReadAllBytes(ps);
+        r.Wav("npcfmyvoice", "0001A2B3", "a bad take");
+        File.Delete(ps);
+        Directory.CreateDirectory(ps);   // the PlayStation copy can't be written
+        Assert.NotEqual(0, r.Run(out _, "--masters-dir", masters));
+        Assert.EndsWith("wem of a bad take", Text(xbox));
+        Directory.Delete(ps);
+        File.WriteAllBytes(ps, old);
+        r.Wav("npcfmyvoice", "0001A2B3", "wav one");
+        Assert.Equal(0, r.Run(out var o, "--masters-dir", masters));
+        Assert.EndsWith("XboxCreation wem of wav one", Text(xbox));
+        Assert.Contains("console  4 voice file(s) for Xbox and PlayStation: 1 to make, 3 unchanged", o);
+    }
+
     [Fact]
     public void VgmstreamCanBeGivenAsAFolderOrTheExe()
     {

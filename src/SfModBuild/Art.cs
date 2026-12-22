@@ -417,6 +417,11 @@ internal static class Art
             }
             var cap = bar * 0.23f;
             var fit = room / Text(new(text, Font(textFace!, cap), 0, 0, 0, Light)).Width;
+            if (fit < 0.6f && room < width / 2f)
+            {
+                problem("art.tag leaves too little room for the caption. Fix: shorten art.tag");
+                return;
+            }
             if (fit < 0.6f)
             {
                 problem($"the caption is too long for its bar. Fix: cut it to about {Math.Max(1, (int)(text.Length * fit / 0.6f))} characters (it has {text.Length})");

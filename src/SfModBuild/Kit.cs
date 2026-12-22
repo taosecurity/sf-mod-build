@@ -44,7 +44,8 @@ internal static class Kit
         "  --archive  after you uploaded: checks every file against the kit's MANIFEST.txt and moves the kit to --to\n" +
         "  --uploaded when and where it went up, for MANIFEST.txt, for example \"2026-12-22 https://www.nexusmods.com/starfield/mods/0\"\n" +
         "  kit uploads nothing; that step is yours\n" +
-        "  exit codes: 0 made or filed, 1 a problem stopped it (nothing made or moved), 2 it couldn't run";
+        "  exit codes: 0 made or filed, 1 a problem stopped it (nothing made or moved; or RESULT: FILED, when only\n" +
+        "  the old kit folder is left to delete), 2 it couldn't run";
 
     public static readonly ArgSpec Spec = new(
         new[] { "--site", "--zip", "--tested", "--out", "--update", "--archive", "--to", "--uploaded" }, Array.Empty<string>(), MaxPositionals: 1,
@@ -189,7 +190,7 @@ internal static class Kit
                 problems.Add($"{zipName} holds {plugins.Count} plugins, and one Creation takes one. Fix: let zip write one zip for each plugin (leave zip.split out of sfmod.json), test them, and make a kit for each");
             var upload = plugins.Concat(top.Where(IsArchive)).ToList();
             foreach (var e in upload) items.Add(new(e.Name, to => e.ExtractToFile(to)));
-            if (project.Xbox) AddConsole(project, project.CreationsFolder(plugin), upload, items, problems);
+            if (project.Xbox && upload.Any(IsArchive)) AddConsole(project, project.CreationsFolder(plugin), upload, items, problems);
             var left = archive.Entries.Where(e => e.Name.Length > 0 && !upload.Contains(e)).Select(e => e.FullName).ToList();
             if (left.Count > 0) stdout.WriteLine($"left out {Common.OneLine(string.Join(", ", left))} (in the zip, but not part of a Creation)");
         }
@@ -211,6 +212,8 @@ internal static class Kit
             if (!Directory.Exists(folder)) problems.Add($"there is no folder {folder} (kit.pictures). Fix: put the pictures there, or change the path in {project.File}");
             else
             {
+                foreach (var sub in Directory.GetDirectories(folder).Order(StringComparer.OrdinalIgnoreCase))
+                    stdout.WriteLine($"left out {Common.OneLine(sub)} (a folder; kit takes only the pictures directly in {Common.OneLine(folder)})");
                 foreach (var file in Directory.GetFiles(folder).Order(StringComparer.OrdinalIgnoreCase))
                     if (PictureTypes.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)) pictures.Add(($"{Images}/{Path.GetFileName(file)}", file));
                     else stdout.WriteLine($"left out {Common.OneLine(file)} (not a picture)");
