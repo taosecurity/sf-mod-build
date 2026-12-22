@@ -218,8 +218,9 @@ You get these files:
 
 - `sfmod.json`, the project file.
 - A `Builder` project that makes a small light master with one quest. It uses the nuget packages
-  `Taosecurity.Starfield.BuildKit` 0.9.1 and `Mutagen.Bethesda.Starfield` 0.55.0, both pinned exactly. For sf-mod-build 0.11.0
-  the starter with these pins was restored, and `doctor` and `validate` passed; a full `build` of it was not run.
+  `Taosecurity.Starfield.BuildKit` 0.9.1 and `Mutagen.Bethesda.Starfield` 0.55.0, both pinned exactly. For sf-mod-build 0.12.0
+  a full `build` of the starter with these pins ran on a Steam PC with .NET SDK 11.0.101 and passed sf-mod-check
+  0.35.1's release check; the built mod was not loaded in the game.
   The builder needs the .NET 10 SDK. BuildKit 0.6.0 and later have quest helpers you can use for the quests you add (the
   starter's own quest doesn't use them).
 - A commented-out `"assets"` line in `sfmod.json`, for when you add meshes, textures or sounds (see

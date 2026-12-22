@@ -21,10 +21,11 @@ internal static class Retarget
         "  folder, not a project file, and moves every project in it and below. It edits only:\n" +
         "  - TargetFramework in .csproj, .fsproj, .vbproj, .props and .targets files (net9.0-windows keeps -windows)\n" +
         "  - the SDK version in global.json: --sdk is the new one. Without --sdk that version is listed\n" +
-        "  Everything else that names the old version is listed with its line for you to change: the SDK versions in\n" +
+        "  Other places that name the old version are listed with their lines for you to change: the SDK versions in\n" +
         "  .github/workflows (a workflow may still need the old .NET), lock files (only a restore can make them), docs,\n" +
         "  scripts, output paths, conditions, TargetFrameworks, RollForward and package versions. CHANGELOG, HISTORY and\n" +
-        "  NOTES files (.md) are history and get one line with a count.\n" +
+        "  NOTES files (.md) are history and get one line with a count. A condition that uses the short form (net9,\n" +
+        "  as in StartsWith('net9')) is not listed.\n" +
         "  Only text files of the kinds the README names are searched (code, scripts, data, docs, .iss, .nuspec, Dockerfile).\n" +
         "  A workflow that sets up .NET gets a WARNING when no global.json in the top folder names an SDK version and\n" +
         "  the workflow doesn't mention one.\n" +

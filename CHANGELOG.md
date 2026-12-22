@@ -5,6 +5,7 @@
 ### Fixes
 
 - **`voice` could keep a recording you had taken back out.** When a run failed after Wwise had converted a new WAV (at the lip files, for example) and you then put the old WAV back, the next run called the line unchanged and left the rejected recording in the build. The same happened to a lip file made from `voice.spoken` words you then removed, and to a WAV put back over a `voice.reuse` copy. Now a failed run's lines are always made again. 0.10.0 and 0.11.0 have this bug (0.9.0 has the same kind of code and wasn't tested). If you stay on one of them, delete `.build\voice` after a failed `voice` run. If you undid a change after a failed run and have built since, delete `.build\voice` and build again.
+- `retarget --help` said everything else that names the old version is listed. A condition that uses the short form, such as `StartsWith('net9')`, is not; the help now says so, as the README's Known limits already did.
 
 ## 0.11.0 (2026-12-22)
 

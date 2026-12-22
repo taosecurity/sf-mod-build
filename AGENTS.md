@@ -27,9 +27,9 @@ background; this file has what to run.
    Versions before it was renamed were called sfmodcheck (`sfmodcheck.exe`), and sf-mod-build finds either name.
    Put it on PATH or pass it with `--checker`. `check.movedRefs` needs sf-mod-check 0.31.0 or later.
 5. The starter project's builder pins `Taosecurity.Starfield.BuildKit` `[0.9.1]` and `Mutagen.Bethesda.Starfield`
-   `[0.55.0]` from nuget.org (the first build downloads them). For sf-mod-build 0.11.0 a full `build` of the
-   starter with these pins was not run (restore, `doctor`, and `validate` passed); don't change the pins unless the
-   person asks.
+   `[0.55.0]` from nuget.org (the first build downloads them). For sf-mod-build 0.12.0 a full `build` of the
+   starter with these pins ran on a Steam PC with .NET SDK 11.0.101 and passed sf-mod-check 0.35.1's release check
+   (the built mod was not loaded in the game); don't change the pins unless the person asks.
 
 ## 3. Install
 
@@ -51,6 +51,9 @@ One of:
    ```
 
    Or run it without installing: `dotnet run --project src\SfModBuild -c Release -- <command>`.
+
+   To run the tests: `dotnet test sf-mod-build.sln -c Release`, with `TEMP` and `TMP` set to a folder without a space
+   in its path (the tests' stand-in builder can't read such a path; the tool itself builds in one).
 
 Then the template, from the repo:
 
