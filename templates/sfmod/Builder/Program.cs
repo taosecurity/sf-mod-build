@@ -2,7 +2,7 @@
 //   dotnet run -c Release --project Builder -- <Starfield Data folder> <output folder> <script source folder>
 // (the arguments come from builder.args in sfmod.json).
 //
-// Records (all new, prefix MYM_; no vanilla record is edited; Starfield.esm is opened for lookups
+// Records (all new, named with the mod's own prefix; no vanilla record is edited; Starfield.esm is opened for lookups
 // and becomes a master once a record points into it):
 //   QUST MYM_Quest          starts with the game, runs MYM:StarterQuestScript
 //   GMOP MYM_Option_Debug   Settings > Gameplay Options: "Show Debug Messages (PC only)", off by default

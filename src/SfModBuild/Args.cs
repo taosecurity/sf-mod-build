@@ -4,8 +4,10 @@
 namespace SfModBuild;
 
 /// <summary>What a command accepts: options that take a value, and flags that don't. A value option also in
-/// Repeatable may be given more than once.</summary>
-internal sealed record ArgSpec(IReadOnlyCollection<string> ValueOptions, IReadOnlyCollection<string> Flags, int MaxPositionals = 0, IReadOnlyCollection<string>? Repeatable = null);
+/// Repeatable may be given more than once. Texts says what an option takes, with an example, where the command means
+/// something else by it than the others do (--from).</summary>
+internal sealed record ArgSpec(IReadOnlyCollection<string> ValueOptions, IReadOnlyCollection<string> Flags, int MaxPositionals = 0,
+    IReadOnlyCollection<string>? Repeatable = null, IReadOnlyDictionary<string, (string What, string Example)>? Texts = null);
 
 /// <summary>The parsed command line of one command.</summary>
 internal sealed class ParsedArgs
@@ -54,7 +56,8 @@ internal static class Args
                     if (v == null)
                     {
                         var empty = inline != null || (i + 1 < a.Length && a[i + 1].Trim().Length == 0);
-                        error = $"{name} needs {What(name)} after it{(empty ? " (it was given an empty value)" : "")}, for example: {name} {Example(name)}";
+                        var (what, example) = spec.Texts?.TryGetValue(name, out var own) == true ? own : (What(name), Example(name));
+                        error = $"{name} needs {what} after it{(empty ? " (it was given an empty value)" : "")}, for example: {name} {example}";
                         return null;
                     }
                     if (spec.Repeatable?.Contains(name) == true)
@@ -126,6 +129,9 @@ internal static class Args
         "--namespace" => "the old and new script namespace",
         "--exceptions" => "the names to keep (a bej-exceptions.txt)",
         "--keep" => "a name to keep (or a prefix ending in *)",
+        "--sdk" => "the new .NET SDK version",
+        "--package" => "a package and its new version",
+        "--runtimeconfig" => "the program's runtimeconfig.json",
         _ => "a value",
     };
 
@@ -142,6 +148,9 @@ internal static class Args
         "--namespace" => "MyMod=BejMM",
         "--exceptions" => "bej-exceptions.txt",
         "--keep" => "MyMod_WORK",
+        "--sdk" => "10.0.405",
+        "--package" => "xunit=2.9.3",
+        "--runtimeconfig" => "bin\\Release\\net10.0\\MyTool.runtimeconfig.json",
         _ => "<value>",
     };
 }

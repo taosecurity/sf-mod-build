@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.10.0 (unreleased)
+
+### What's new
+
+- **`sf-mod-build retarget`** moves a .NET tool's folder from one .NET version to the next (`--from net9.0 --to net10.0`). It edits TargetFramework, the SDK version in workflows and global.json (`--sdk`), and the packages you name (`--package`), and lists every other place it finds that names the old version with its line. A dry run unless `--write`. `--runtimeconfig` checks that the program's runtimeconfig is for the target version and that README.md and AGENTS.md don't promise a newer .NET than it starts on.
+- **`voice.spoken`** in `sfmod.json` gives the words a recording says for a line whose subtitle differs (a subtitle with "18,000 credits", a voice that says "eighteen thousand credits"), keyed `<voice type>/<FILENAME>`. Only LipGenerator gets them; the subtitle and the plugin don't change. An entry that matches no line with a WAV gets a WARNING, and lines with no entry are not remade after the update.
+
+### Example
+
+`sf-mod-build retarget . --from net9.0 --to net10.0 --sdk 10.0.405 --package Made.Up.Kit=0.8.0` on a made-up tool prints `changed  MyTool.csproj: TargetFramework, Made.Up.Kit [0.3.1] -> [0.8.0]` and `changed  .github\workflows\ci.yml: 1 SDK version`, lists what is left by hand, and ends `RESULT: OK, dry run: would make 3 edits in 2 files; 2 places left by hand. Run again with --write to make the edits`. In `sfmod.json`, `"voice": { "source": "Voice", "spoken": { "npcfmyvoice/0001A2B3": "Eighteen thousand credits." } }` makes that line's lip file from those words.
+
+### Fixes
+
+- `rename --write` no longer writes through a link that is already at its temporary file's name (`<file>.sfmb-rename.tmp`).
+- A `rename` dry run redirected into the project folder no longer warns that its own report couldn't be read.
+- `rename --help`: two sentences that ran together end with periods.
+- Renaming the starter template's prefix no longer lists a name "made in code" for the starter's header comment.
+
+### Changes
+
+- The `sfmod` template's builder pins `Taosecurity.Starfield.BuildKit` `[0.9.1]` (was 0.8.1); `Mutagen.Bethesda.Starfield` stays `[0.55.0]`.
+- Every CI and release job pins the .NET SDK to 10.0.405.
+- `--log` also refuses names ending in `.fsproj`, `.vbproj`, `.props`, `.targets`, `.yml` and `.yaml`.
+
 ## 0.9.0 (2026-12-17)
 
 ### What's new

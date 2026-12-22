@@ -11,6 +11,8 @@
 //   5. Both go into voice.out\data\Sound\Voice\<plugin>\<voice type>\, which pack puts in "<plugin> - Main.ba2"
 //      (uncompressed). Files there that no current line with a WAV has are deleted, so the WAVs must stay.
 //      A line with no text gets its .wem but no lip file (LipGenerator needs the words).
+//      voice.spoken (0.10.0) gives a line the words its recording says when they differ from its text ("18,000");
+//      only LipGenerator gets them, so the plugin and its subtitle stay as they are.
 // Lines another plugin owns (0.7.0):
 //   - voice.reuse: a line of mine with no WAV (and no shipped .wem) takes the recording with the same voice type and
 //     number from the first listed plugin that has one, copied as it is: the .wem, and the .ffxanim when there is one
@@ -47,6 +49,8 @@ internal static class Voice
         "  Creation Kit's LipGenerator and ffxc make the lip files; they go into voice.out\\data, which pack puts in Main.\n" +
         "  voice.reuse copies another plugin's recording (same voice type and number) for a line with no WAV;\n" +
         "  voice.replace makes new recordings for a master's lines from WAVs in voice.source\\Sound\\Voice\\<master>.\n" +
+        "  voice.spoken gives LipGenerator the words a recording says when the subtitle differs (\"18,000 credits\").\n" +
+        "  example, in sfmod.json: \"voice\": { \"source\": \"Voice\", \"spoken\": { \"npcfmyvoice/0001A2B3\": \"Eighteen thousand credits.\" } }\n" +
         "  --wwise: the Wwise folder (such as C:\\Audiokinetic\\Wwise2021.1.14.8108) or its WwiseConsole.exe\n" +
         "  (default: WWISEROOT, then the Audiokinetic folder on each drive); unchanged lines are skipped\n" +
         "  with \"xbox\": true it also makes the Xbox and PlayStation copies of every voice .wem (WEM Opus) in\n" +
@@ -83,6 +87,9 @@ internal static class Voice
     {
         public string Key => VoiceType + "\\" + File;
     }
+
+    /// <summary>The key of a replaced master's line in voice.spoken (my own lines use Line.Key as it is).</summary>
+    public static string SpokenKey(string master, string line) => master + "\\" + line;
 
     static readonly Regex VoiceTypeName = new("^[a-z0-9_]+$");
     static readonly Regex FileNumber = new("^[0-9A-F]{8}$");
@@ -325,6 +332,24 @@ internal static class Voice
             stdout.WriteLine($"WARNING  {noWav.Count} line(s) have no WAV{(wavRoot != null ? $" in {wavRoot}" : "")}{(voice.Reuse.Count > 0 ? " and no recording to reuse" : "")}, so they stay silent: {Few(noWav)}. Fix: make each one as <voice type>\\<FILENAME>.wav (the voice-lines list is {Path.Combine(voice.Out, "lines.tsv")}){(voice.Reuse.Count > 0 ? ", or check that a voice.reuse plugin has a recording with the same voice type and number" : "")}.");
         }
 
+        // voice.spoken: from here on such a line's text is what its recording says; it feeds only the lip file and the
+        // cache key
+        var fromSpoken = new List<Line>();
+        var unusedSpoken = new HashSet<string>(voice.Spoken.Keys, StringComparer.OrdinalIgnoreCase);
+        foreach (var g in groups)
+            for (var i = 0; i < g.Items.Count; i++)
+            {
+                var line = g.Items[i].Line;
+                var spokenKey = g.Owner == project.Plugin ? line.Key : SpokenKey(g.Owner, line.Key);
+                if (!voice.Spoken.TryGetValue(spokenKey, out var words)) continue;
+                unusedSpoken.Remove(spokenKey);
+                Log.Write($"voice: {spokenKey}: lip text \"{words}\" (voice.spoken) instead of \"{line.Text}\"");
+                g.Items[i] = g.Items[i] with { Line = line with { Text = words } };
+                fromSpoken.Add(g.Items[i].Line);
+            }
+        if (unusedSpoken.Count > 0)
+            stdout.WriteLine($"WARNING  {unusedSpoken.Count} voice.spoken entr{(unusedSpoken.Count == 1 ? "y matches" : "ies match")} no line with a WAV and {(unusedSpoken.Count == 1 ? "isn't" : "aren't")} used: {Few(unusedSpoken.Order(StringComparer.OrdinalIgnoreCase).Select(k => k.Replace('\\', '/')).ToList())}. Fix: check the voice type and the FILENAME (the voice-lines list is {Path.Combine(voice.Out, "lines.tsv")}), or remove the entry from voice.spoken.");
+
         // 5. the face set of each voice type that has a line with text (LipGenerator needs the line's words, so a
         // line with no text, such as a sigh or a laugh, gets its .wem but no lip file)
         var work = groups.SelectMany(g => g.Items).ToList();
@@ -344,7 +369,7 @@ internal static class Voice
         string FaceOf(Line l) => l.Text.Length == 0 ? "none" : faces[l.VoiceType];
         var noText = work.Where(w => w.Line.Text.Length == 0 && !(voice.Faces.TryGetValue(w.Line.VoiceType, out var f) && f == "none")).Select(w => w.Line.Key).ToList();
         if (noText.Count > 0)
-            stdout.WriteLine($"WARNING  {noText.Count} line(s) have no text, so they get a .wem but no lip file: {Few(noText)}. Fix: give the line its words in the plugin if the face should move.");
+            stdout.WriteLine($"WARNING  {noText.Count} line(s) have no text, so they get a .wem but no lip file: {Few(noText)}. Fix: give the line its words in the plugin, or in voice.spoken, if the face should move.");
         var replacedNoLip = work.Where(w => w.Owner != project.Plugin && FaceOf(w.Line) == "none").Select(w => w.Owner + "\\" + w.Line.Key).ToList();
         if (replacedNoLip.Count > 0)
             stdout.WriteLine($"WARNING  {replacedNoLip.Count} replaced line(s) get no lip file of their own (no text, or the face set \"none\"), so the master's lip file plays with the new recording and the lips won't match: {Few(replacedNoLip)}.");
@@ -378,6 +403,8 @@ internal static class Voice
         var ownTodo = todo[groups[0]].Count;
         var shippedNote = (inAssets > 0 ? $", {inAssets} already in assets.source" : "") + (inArchives > 0 ? $", {inArchives} already in an archives source" : "");
         stdout.WriteLine($"lines    {lines.Count} voiced line(s): {own.Count} with a WAV ({ownTodo} to make, {own.Count - ownTodo} unchanged){(voice.Reuse.Count > 0 ? $", {reused.Count} reused" : "")}{shippedNote}, {unfilled.Count} without");
+        if (fromSpoken.Count(l => FaceOf(l) != "none") is > 0 and var lipSpoken)
+            stdout.WriteLine($"spoken   {lipSpoken} line(s) get their lip file from voice.spoken, not the subtitle");
         foreach (var g in groups.Skip(1))
             stdout.WriteLine($"replace  {g.Owner}: {g.Items.Count} line(s) with a new recording ({todo[g].Count} to make, {g.Items.Count - todo[g].Count} unchanged)");
 

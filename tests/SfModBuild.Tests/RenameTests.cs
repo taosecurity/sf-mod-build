@@ -497,6 +497,31 @@ public class RenameTests
         finally { File.SetAttributes(b, FileAttributes.Normal); }
     }
 
+    /// <summary>0.9.0 security review: a link already at the temp file's name must not be written through, so the file
+    /// it shares or points to (outside the project) stays as it was.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WriteDoesNotFollowALinkAtTheTempFilesName(bool symbolic)
+    {
+        using var t = new TempDir();
+        var outside = t.File("outside.txt", "not the mod's");
+        var source = t.File("mod/Builder/A.cs", "var q = \"MyMod_Quest\";\n");
+        var temp = source + ".sfmb-rename.tmp";
+        if (symbolic)
+        {
+            try { File.CreateSymbolicLink(temp, outside); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; } // no file symlinks without admin or Developer Mode
+        }
+        else if (!AssetsTests.HardLink(temp, outside)) return;
+        Assert.Equal(0, RunApp(out var o, "rename", Path.Combine(t.Path, "mod"), "--from", "MyMod_", "--to", "BejMM_", "--write"));
+        Assert.Contains("RESULT: OK, renamed", o);
+        Assert.Equal("not the mod's", File.ReadAllText(outside));
+        Assert.Equal("var q = \"BejMM_Quest\";\n", File.ReadAllText(source));
+        Assert.Null(new FileInfo(source).LinkTarget);
+        Assert.False(File.Exists(temp));
+    }
+
     [Fact]
     public void WriteKeepsTheByteOrderMarkAndLineEnds()
     {
@@ -699,6 +724,26 @@ public class RenameTests
         foreach (var (k, v) in saved) Assert.Equal(v, File.ReadAllBytes(Path.Combine(root, k)));
     }
 
+    /// <summary>0.9.0 release check: while "rename ... > rename-plan.txt" runs, the shell holds the report open for
+    /// writing, empty or with its first lines in it. That is the run's own output, so it gets no WARNING; another file
+    /// a program holds open for writing still does.</summary>
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("rename: C:\\Mods\\MyMod\n  names: MyMod_... to BejMM_...\n", false)]
+    [InlineData("name\tworld\nMyMod_Cave\tCaveWorld\n", true)]
+    public void TheReportThisRunIsWritingGetsNoWarning(string soFar, bool warns)
+    {
+        if (!OperatingSystem.IsWindows()) return;   // elsewhere a file open for writing can still be read
+        using var t = new TempDir();
+        var root = MakeMod(t);
+        using var held = new FileStream(Path.Combine(root, "rename-plan.txt"), FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite);
+        held.Write(Encoding.UTF8.GetBytes(soFar));
+        held.Flush();
+        Assert.Equal(0, RunApp(out var o, "rename", root, "--from", "MyMod_", "--to", "BejMM_", "--keep", "MyMod_WORK"));
+        Assert.Equal(warns, o.Contains("WARNING  rename-plan.txt couldn't be read; not changed"));
+        Assert.DoesNotContain("changed  rename-plan.txt", o);
+    }
+
     /// <summary>Code review round 10 (0.9.0): EditorIDs and Papyrus ignore case, so a name bej-exceptions.txt or --keep
     /// lists is kept wherever a file spells it in another case (a script property MyMod_QUEST for the record MyMod_Quest),
     /// and a prefix entry keeps names in any case too.</summary>
@@ -774,5 +819,6 @@ public class RenameTests
         Assert.Equal(0, RunApp(out var h, "rename", "--help"));
         Assert.Contains("--exceptions", h);
         Assert.Contains("without --write nothing is written", h);
+        Assert.Contains("point into the script folder by hand.\n  A text file that holds old names", h.Replace("\r\n", "\n"));
     }
 }

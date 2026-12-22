@@ -967,7 +967,7 @@ public class AssetsTests
 
     /// <summary>Makes <paramref name="link"/> a symlink to <paramref name="target"/>, or a junction on Windows
     /// without admin or Developer Mode.</summary>
-    static void Link(string link, string target)
+    internal static void Link(string link, string target)
     {
         try { Directory.CreateSymbolicLink(link, target); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -993,7 +993,7 @@ public class AssetsTests
 
     /// <summary>Makes <paramref name="link"/> a hard link to the file <paramref name="target"/>; false where this
     /// system can't (not Windows, Linux or macOS).</summary>
-    static bool HardLink(string link, string target)
+    internal static bool HardLink(string link, string target)
     {
         if (OperatingSystem.IsWindows())
         {

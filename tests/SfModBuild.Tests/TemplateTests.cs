@@ -65,10 +65,22 @@ public class TemplateTests
     public void TemplateBuilderPinsExactVersions()
     {
         var csproj = Read("Builder", "MyMod.Builder.csproj");
-        Assert.Contains("<PackageReference Include=\"Taosecurity.Starfield.BuildKit\" Version=\"[0.8.1]\" />", csproj);
+        Assert.Contains("<PackageReference Include=\"Taosecurity.Starfield.BuildKit\" Version=\"[0.9.1]\" />", csproj);
         Assert.Contains("<PackageReference Include=\"Mutagen.Bethesda.Starfield\" Version=\"[0.55.0]\" />", csproj);
         Assert.Contains("<TargetFramework>net10.0</TargetFramework>", csproj);
         Assert.Contains("<RollForward>Major</RollForward>", csproj);
+    }
+
+    /// <summary>The starter makes no name in code, so renaming its prefix must not list one (0.9.0 listed the prefix
+    /// in the builder's header comment).</summary>
+    [Fact]
+    public void RenamingTheStartersPrefixListsNoNameMadeInCode()
+    {
+        var o = new StringWriter();
+        var code = App.Run(["rename", Template, "--from", "MYM_", "--to", "BejMYM_"], new FakeHostEnv(), o);
+        Assert.True(code == 0, o.ToString());
+        Assert.Contains("changed  Builder", o.ToString());
+        Assert.DoesNotContain("a name made in code", o.ToString());
     }
 
     [Fact]

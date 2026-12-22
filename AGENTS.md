@@ -1,6 +1,6 @@
 # AGENTS.md: sf-mod-build for AI assistants
 
-Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.9.0. The README has the
+Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.10.0. The README has the
 background; this file has what to run.
 
 ## 1. What it is for
@@ -26,9 +26,9 @@ background; this file has what to run.
    https://github.com/taosecurity/sf-mod-check/releases (`sf-mod-check.exe`).
    Versions before it was renamed were called sfmodcheck (`sfmodcheck.exe`), and sf-mod-build finds either name.
    Put it on PATH or pass it with `--checker`. `check.movedRefs` needs sf-mod-check 0.31.0 or later.
-5. The starter project's builder pins `Taosecurity.Starfield.BuildKit` `[0.8.1]` and `Mutagen.Bethesda.Starfield`
-   `[0.55.0]` from nuget.org (the first build downloads them). sf-mod-build 0.9.0 was tested with BuildKit 0.8.1;
-   don't change the pin unless the person asks.
+5. The starter project's builder pins `Taosecurity.Starfield.BuildKit` `[0.9.1]` and `Mutagen.Bethesda.Starfield`
+   `[0.55.0]` from nuget.org (the first build downloads them). sf-mod-build 0.10.0 was tested with
+   BuildKit 0.9.1; don't change the pin unless the person asks.
 
 ## 3. Install
 
@@ -116,7 +116,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   first: `sf-mod-build plugin`, then `sf-mod-check voice-lines dist\<Plugin>.esm --out lines.tsv`. Never install
   Wwise for the person or accept its license for them: they install it with the Audiokinetic Launcher in their own
   window and register the mod as a project there. LipGenerator reads each line's text as the plugin has it (the
-  subtitle), so a subtitle with digits where the voice says words gets a looser lip match; suggest words.
+  subtitle), so where the voice says words and the subtitle has digits ("18,000 credits"), add the spoken words to
+  `voice.spoken`, keyed `<voice type>/<FILENAME>`.
 - Voice files for lines another plugin owns (0.7.0, PC and English voices only; no console copy of a reused line comes from a console archive). **Reuse**: a new line of the mod
   that should sound like an existing recording (same voice type and number) gets `"reuse": [{ "from":
   "Starfield.esm" }]` in the `voice` section; lines with no WAV take that plugin's `.wem` (and its `.ffxanim`, with a
@@ -183,6 +184,15 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   version. No older build is a WARNING. Example: `BejMovedDemo-spike-0.1.1.zip` next to `BejMovedDemo-0.1.0.zip` prints
   `moved references: comparing ... (a spike: a move is a WARNING)` and `WARNING  1 persistent reference moved since
   BejMovedDemo-0.1.0.zip`. Default `false`: nothing changes.
+- Move a .NET tool's folder (such as a mod's builder) to the next .NET version: `sf-mod-build retarget [folder]
+  --from net9.0 --to net10.0 [--sdk 10.0.405] [--package <id>=<version>]... [--write]`. Ask the person for the SDK and
+  package versions; the command never looks them up. Without `--write` it only lists what would change: show the person
+  the list, and add `--write` only when they agree. It edits TargetFramework, the named packages and the SDK version in
+  workflows and global.json; every `by hand` line is left for you (a lock file is remade with `dotnet restore <project>
+  --force-evaluate`, never by hand). After building, check what the program needs with `sf-mod-build retarget [folder]
+  --to net10.0 --runtimeconfig <program>.runtimeconfig.json` (exit 1: the file or the README or AGENTS.md disagrees).
+  Example: on a made-up tool `MyTool` the dry run ends `RESULT: OK, dry run: would make 3 edits in 2 files; 2 places
+  left by hand. ...`.
 - Help: `sf-mod-build --help`, `sf-mod-build <command> --help`, `sf-mod-build --version`.
 
 ## 6. Inputs
@@ -237,11 +247,13 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   content (whole heading, letter case aside); `dropSentences` lists whole sentences to leave out, each present exactly
   once (from a sentence's start through its `.`, `!` or `?`, or to a line end; a whole list item with its marker, `- ` or `1. `). A drop that matches nothing, or a
   sentence given only in part, is exit 2. Without `--out` the text goes to stdout in UTF-8.
-- Optional `voice`: `{ "source", "faces", "out", "wwiseProject", "conversion", "reuse", "replace" }`. `source` (required unless the section only reuses) is the WAV
+- Optional `voice`: `{ "source", "faces", "out", "wwiseProject", "conversion", "reuse", "replace", "spoken" }`. `source` (required unless the section only reuses) is the WAV
   folder (only read; refused when it is, holds or is inside dist, stage, `creationsOut`, `voice.out`, `assets.source`,
   `assets.xboxTextures` or an `archives` source, and it must
   keep the WAVs: a line whose WAV is gone loses its made files at the next run); `faces` maps a voice type EditorID to `"female"`, `"male"` or `"none"` (default: the voice
-  type's sex from voice-lines; unknown sex gets no lip files and a WARNING); `out` (default `.build/voice`) must be
+  type's sex from voice-lines; unknown sex gets no lip files and a WARNING); `spoken` maps `<voice type>/<FILENAME>`
+  (`<master>/<voice type>/<FILENAME>` for a replaced line) to the words the recording says, which LipGenerator gets
+  instead of the subtitle (an entry that matches no line with a WAV gets a WARNING and isn't used); `out` (default `.build/voice`) must be
   inside the mod's folder and apart from dist, stage, creations-out and every packed folder; `wwiseProject` is the
   person's own `.wproj` (default: a copy of the Creation Kit's `Tools\wwise\Starfield` in `<out>\wwise`);
   `conversion` defaults to `"Voice Conversion"`. With `"xbox": true` it also makes the console copies (see section 5).
@@ -305,7 +317,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 
 - `--verbose`: log lines starting `log: ` on stderr.
 - `--log <file>`: the same lines with times in that file (it refuses names ending in .esm, .esp, .esl, .ba2, .zip,
-  .psc, .pex, .json, .cs or .csproj).
+  .psc, .pex, .json, .cs, .csproj, .fsproj, .vbproj, .props, .targets, .yml or .yaml).
 - On an unexpected error the tool prints `RESULT: CANNOT RUN (...)` and the log has the full error.
 
 ## 10. Limits
@@ -333,6 +345,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   `.dds` and sounds `.wem`; the Creation Kit's own tools make those. The one exception is new voice lines: the
   voice step converts the WAVs in `voice.source` with the person's own Wwise (never shipped or installed by
   sf-mod-build). A PC `.wem` is silent on Xbox and PlayStation 5, so with `"xbox": true` the voice step makes console copies (section 5).
+- `retarget` edits only what section 5 says and doesn't find a package version that comes in through another package.
+  It never restores, builds or runs anything.
 - Ships no game files; uses the Creation Kit's own tools from the person's game folder.
 - `compile` and `pack` need Windows (the Creation Kit's tools are Windows programs). A `pack` with only ready
   archives to copy (`archives` entries with `file`, and no scripts or loose files) needs neither Archive2 nor the game.

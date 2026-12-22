@@ -1263,4 +1263,108 @@ public partial class VoiceTests
             return p;
         }
     }
+
+    // ---- 0.10.0: voice.spoken, the words LipGenerator gets when the subtitle differs ----
+
+    static string SpokenJson(string spoken, string more = "") => """
+        {
+          "plugin": "MyMod.esm",
+          "version": "0.1.0",
+          "builder": { "prebuilt": "Original/MyMod.esm" },
+          "voice": { "source": "Voice", MORE"spoken": SPOKEN }
+        }
+        """.Replace("MORE", more).Replace("SPOKEN", spoken);
+
+    [Fact]
+    public void ASpokenTextGoesToLipGeneratorInsteadOfTheSubtitle()
+    {
+        using var r = new Rig(SpokenJson("""{ "npcfmyvoice/0001a2b3": "Eighteen thousand credits." }"""));
+        r.Tsv = r.Tsv.Replace("Hello there.", "18,000 credits.");
+        Assert.Equal(0, r.Run(out var o));
+        Assert.Contains(r.LipArgs, a => a.Contains("\"Eighteen thousand credits.\""));
+        Assert.DoesNotContain(r.LipArgs, a => a.Contains("18,000"));
+        // the other line keeps its subtitle, and the list of lines keeps the plugin's text
+        Assert.Contains(r.LipArgs, a => a.Contains("She said 'run'."));
+        Assert.Contains("18,000 credits.", File.ReadAllText(r.Mod(".build", "voice", "lines.tsv")));
+        Assert.Contains("spoken   1 line(s) get their lip file from voice.spoken", o);
+        Assert.DoesNotContain("WARNING", o);
+    }
+
+    [Fact]
+    public void OnlyTheLineWhoseSpokenTextChangedIsMadeAgain()
+    {
+        using var r = new Rig();
+        Assert.Equal(0, r.Run(out _));
+        File.WriteAllText(r.Sfmod, SpokenJson("""{ "npcfmyvoice/0001A2B3": "Hello, there." }"""));
+        Assert.Equal(0, r.Run(out var o));
+        Assert.Contains("1 to make, 1 unchanged", o);
+        Assert.Equal(0, r.Run(out o));
+        Assert.Contains("0 to make, 2 unchanged", o);
+        // taking the entry out goes back to the subtitle
+        File.WriteAllText(r.Sfmod, Json);
+        r.LipArgs.Clear();
+        Assert.Equal(0, r.Run(out o));
+        Assert.Contains("1 to make, 1 unchanged", o);
+        Assert.Contains("Hello there.", Assert.Single(r.LipArgs));
+    }
+
+    [Fact]
+    public void ASpokenTextGivesALineWithNoSubtitleALipFile()
+    {
+        using var r = new Rig(SpokenJson("""{ "npcfmyvoice/0001A2B5": "Ahh." }"""));
+        r.Tsv += Row("npcfmyvoice", "0001A2B5", "");
+        r.Wav("npcfmyvoice", "0001A2B5", "a sigh");
+        Assert.Equal(0, r.Run(out var o));
+        Assert.DoesNotContain("have no text", o);
+        Assert.True(File.Exists(r.Data("npcfmyvoice", "0001A2B5.ffxanim")));
+    }
+
+    [Fact]
+    public void ASpokenEntryForAReplacedLineNamesTheMaster()
+    {
+        using var r = new Rig(SpokenJson("""{ "HelperCrew.esm/npcfmyvoice/0001A2B3": "Two hundred." }""", "\"replace\": [\"HelperCrew.esm\"], "));
+        r.Masters("Starfield.esm", "HelperCrew.esm");
+        var masters = r.T.Dir("masters");
+        r.T.File(Path.Combine("masters", "HelperCrew.esm"), "made-up master");
+        r.PluginTsv["HelperCrew.esm"] = Header + Row("npcfmyvoice", "0001A2B3", "200.");
+        r.T.File(Path.Combine("mod", "Voice", "Sound", "Voice", "HelperCrew.esm", "npcfmyvoice", "0001A2B3.wav"), "new take of hers");
+        Assert.Equal(0, r.Run(out var o, "--masters-dir", masters));
+        Assert.Contains(r.LipArgs, a => a.Contains("Two hundred."));
+        // my own line with the same number keeps its own words
+        Assert.Contains(r.LipArgs, a => a.Contains("Hello there."));
+        Assert.DoesNotContain("WARNING", o);
+    }
+
+    [Fact]
+    public void ASpokenEntryThatMatchesNoLineIsAWarningInVoiceAndOneWithNoWavInValidate()
+    {
+        using var r = new Rig(SpokenJson("""{ "npcfmyvoice/0001A2B3": "Hi.", "npcfmyvoice/000000EE": "No WAV.", "npcfmyvoice/000000FF": "No line." }"""));
+        r.Wav("npcfmyvoice", "000000FF", "a WAV of no line");
+        Assert.Equal(0, r.Run(out var o));
+        Assert.Contains("WARNING  2 voice.spoken entries match no line with a WAV and aren't used: npcfmyvoice/000000EE, npcfmyvoice/000000FF.", o);
+        Assert.Contains("spoken   1 line(s)", o);
+        var sw = new StringWriter();
+        Assert.Equal(0, App.Run(new[] { "validate", r.Sfmod }, r.Env, sw));
+        Assert.Contains("voice.spoken.npcfmyvoice/000000EE: there is no WAV", sw.ToString());
+        Assert.DoesNotContain("voice.spoken.npcfmyvoice/0001A2B3", sw.ToString());
+        Assert.Contains("spoken text for 3 line(s)", sw.ToString());
+        Assert.Contains("RESULT: OK (with 1 WARNING(S)", sw.ToString());
+    }
+
+    [Theory]
+    [InlineData("[]", "voice.spoken", "not an object")]
+    [InlineData("{ \"0001A2B3\": \"Hi.\" }", "voice.spoken.0001A2B3", "isn't a line")]
+    [InlineData("{ \"npcfmyvoice/1A2B3\": \"Hi.\" }", "voice.spoken.npcfmyvoice/1A2B3", "isn't a line")]
+    [InlineData("{ \"npcfmyvoice/0001A2B3\": \"  \" }", "voice.spoken.npcfmyvoice/0001A2B3", "no words")]
+    [InlineData("{ \"npcfmyvoice/0001A2B3\": 18000 }", "voice.spoken.npcfmyvoice/0001A2B3", "no words")]
+    [InlineData("{ \"npcfmyvoice/0001A2B3\": \"Hi.\\nThere.\" }", "voice.spoken.npcfmyvoice/0001A2B3", "line break")]
+    [InlineData("{ \"npcfmyvoice/0001A2B3\": \"Hi.\", \"NPCFMYVOICE\\\\0001a2b3\": \"Hey.\" }", "voice.spoken.NPCFMYVOICE\\0001a2b3", "given twice")]
+    [InlineData("{ \"HelperCrew.esm/npcfmyvoice/0001A2B3\": \"Hi.\" }", "voice.spoken.HelperCrew.esm/npcfmyvoice/0001A2B3", "isn't in voice.replace")]
+    public void BadSpokenEntriesAreProblems(string spoken, string field, string expected)
+    {
+        using var r = new Rig(SpokenJson(spoken));
+        var problems = new List<ProjectProblem>();
+        Assert.Null(SfModProject.Load(r.Sfmod, problems));
+        Assert.Contains(problems, x => !x.IsWarning && x.Field == field && x.Problem.Contains(expected));
+    }
 }

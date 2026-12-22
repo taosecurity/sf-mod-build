@@ -157,7 +157,7 @@ and press Enter. A Command Prompt window opens in that folder, ready for the com
 
 Pick one way to install the tool:
 
-- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.9.0.nupkg` from the
+- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.10.0.nupkg` from the
   [release](https://github.com/taosecurity/sf-mod-build/releases) into a folder of its own, open a Command Prompt
   in that folder, and run:
 
@@ -166,14 +166,14 @@ Pick one way to install the tool:
   ```
 
   Update later with `dotnet tool update --global sf-mod-build --add-source <that folder>`.
-- **As a program**: download `sf-mod-build-0.9.0-win-x64.zip` from the release and check it against
-  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.9.0-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
+- **As a program**: download `sf-mod-build-0.10.0-win-x64.zip` from the release and check it against
+  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.10.0-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
   `sha256sum -c SHA256SUMS` in the download folder checks every file, from 0.2.1 on). Right-click the zip,
   choose **Extract All...**, and put that folder on PATH (or call `sf-mod-build.exe` by its full path).
 - **From source**: `dotnet build src\SfModBuild -c Release`; the program is
   `src\SfModBuild\bin\Release\net10.0\sf-mod-build.exe`.
 
-Then install the starter template. Unzip `sf-mod-build-template-0.9.0.zip` from the release into a folder of its
+Then install the starter template. Unzip `sf-mod-build-template-0.10.0.zip` from the release into a folder of its
 own, for example `C:\Tools\sfmod-template`, and give that folder to `dotnet new install`:
 
 ```
@@ -217,8 +217,8 @@ You get these files:
 
 - `sfmod.json`, the project file.
 - A `Builder` project that makes a small light master with one quest. It uses the nuget packages
-  `Taosecurity.Starfield.BuildKit` 0.8.1 and `Mutagen.Bethesda.Starfield` 0.55.0, both pinned exactly: 0.8.1 is the
-  BuildKit version sf-mod-build 0.9.0 was tested with, and the builder needs the .NET 10 SDK. BuildKit 0.6.0 and later have quest helpers you can use for
+  `Taosecurity.Starfield.BuildKit` 0.9.1 and `Mutagen.Bethesda.Starfield` 0.55.0, both pinned exactly. sf-mod-build 0.10.0 was tested
+  with BuildKit 0.9.1, and the builder needs the .NET 10 SDK. BuildKit 0.6.0 and later have quest helpers you can use for
   the quests you add (the starter's own quest doesn't use them).
 - A commented-out `"assets"` line in `sfmod.json`, for when you add meshes, textures or sounds (see
   [Loose files](#loose-files-meshes-textures-and-sounds)).
@@ -249,6 +249,7 @@ when it isn't found by itself. Every command has `--help`.
 | `sf-mod-build repack <zip> --set <name in zip>=<file>... --out <new zip>` | Writes a copy of a zip that passed its tests with only its text entries (`.md` and `.txt`) replaced, and proves the rest unchanged (see [Change a zip's text without a rebuild](#change-a-zips-text-without-a-rebuild-repack)). |
 | `sf-mod-build description [<sfmod.json>] [--features <file>] [--out <file>]` | Turns the mod's FEATURES Markdown into the plain text of the Creation Kit's Description box and counts it against the box's 10,000 characters (see [The Creations description](#the-creations-description-description)). |
 | `sf-mod-build rename [<folder>] --from <old prefix> --to <new prefix> [--namespace <OLD>=<NEW>] [--exceptions <file>] [--keep <name or prefix*>]... [--write]` | Renames the mod's own record names (an EditorID prefix) and script namespace in its source files and `ids.lock.json` keys, keeping the names `bej-exceptions.txt` lists. A dry run unless `--write`; see [Rename a mod's names](#rename-a-mods-names-rename). |
+| `sf-mod-build retarget [<folder>] --from <netN.0> --to <netN.0> [--sdk <version>] [--package <id>=<version>]... [--write]` | Moves a .NET tool's folder (such as a mod's builder) from one .NET version to the next, and lists what's left to change by hand. A dry run unless `--write`. With `--to <netN.0> --runtimeconfig <file>` it only checks which .NET the built program starts on. See [Move a tool to the next .NET version](#move-a-tool-to-the-next-net-version-retarget). |
 | `sf-mod-build --version` | The version. |
 
 Options for every command: `--verbose` (troubleshooting log on stderr), `--log <file>` (the same log with times, in
@@ -813,6 +814,7 @@ The fields:
 | `replace` | A list of master plugins whose lines get your WAVs (see above). |
 | `source` (required unless the section only reuses) | The folder of WAVs, `<voice type>\<FILENAME>.wav`, or Voice Cloner's output folder. It is only read, so it may be anywhere, but it must not be, hold or be inside dist, stage, `creationsOut` or `voice.out` (a build empties them) or a folder pack ships as it is (`assets.source`, `assets.xboxTextures` or an `archives` source). |
 | `faces` | The face set per voice type, `"female"`, `"male"` or `"none"` (no lip file, for a robot voice): `{ "npcfmyvoice": "female" }`. The default is the voice type's sex. A voice type whose sex isn't known gets no lip files, with a WARNING. |
+| `spoken` | The words a recording says, for a line whose subtitle differs: `{ "npcfmyvoice/0001A2B3": "Eighteen thousand credits." }` (`<voice type>/<FILENAME>`; for a replaced line, `HelperCrew.esm/npcfhelper/0001A2B3`). Only LipGenerator gets them; the subtitle doesn't change. An entry that matches no line with a WAV isn't used and gets a WARNING; `validate` warns when its WAV is missing. |
 | `out` | The voice step's own folder (default `.build/voice`). It must be inside the mod's folder and apart from dist, stage, creations-out and the folders that are packed. |
 | `wwiseProject` | Your own Wwise project (a `.wproj` or the folder that holds it), for example the copy you registered with Audiokinetic. The default is a copy of the Creation Kit's `Tools\wwise\Starfield` in `<out>\wwise`, made again when the Creation Kit's project changes. |
 | `conversion` | The Wwise conversion setting (default `"Voice Conversion"`). |
@@ -831,7 +833,8 @@ Limits of this version:
 - A quote in a line's text reaches LipGenerator as an apostrophe. The lip timing doesn't depend on it.
 - LipGenerator reads the line's text as the plugin has it, which is the subtitle. When the subtitle has digits and the
   voice says words ("18,000 credits", spoken as "eighteen thousand credits"), the lip file is made from the digits
-  and comes out different from one made from the spoken words. For the closest lip match, write such lines in words.
+  and comes out different from one made from the spoken words. For the closest lip match, give such lines their words
+  in `spoken`.
 
 ## Check scripts, change a zip's text, write the Creations description
 
@@ -986,8 +989,71 @@ WARNING  1 persistent reference moved since BejMovedDemo-0.1.0.zip (the moved-re
 RESULT: OK, BejMovedDemo-spike-0.1.1.zip passed the release check
 ```
 
+### Move a tool to the next .NET version: `retarget`
+
+`sf-mod-build retarget` moves a .NET tool's folder, such as a mod's builder, from one .NET version to the next. It
+edits only three kinds of place:
+
+- `TargetFramework` in `.csproj`, `.fsproj`, `.vbproj`, `.props` and `.targets` files, when its whole value is
+  `--from` (`net9.0-windows` keeps `-windows`);
+- the version of each package you name with `--package <id>=<version>`, when it is one version or an exact pin (a
+  pin's brackets stay);
+- the SDK version in `.github/workflows` (a one-line key with `dotnet` in it, such as `dotnet-version: 9.0.x`) and
+  `sdk.version` in `global.json`. `--sdk` is the new one. Without it, `9.0.x` becomes `10.0.x` and an exact version
+  is listed.
+
+Every other place it finds that names the old version is listed with its file and line, for you to change: lock files
+(only a restore can make them), docs, scripts, code, output paths, conditions, `TargetFrameworks`, lists of SDKs and
+the packages you didn't name. A workflow that sets up .NET but makes no `global.json` gets a WARNING with the steps to
+paste. It is a dry run unless `--write`, uses no network, runs no other program and never looks up a version: you
+name each one. Exit codes: 0 edited (or would edit, or nothing to edit), 1 a problem stopped it (nothing written),
+2 it couldn't run. Example, a made-up tool `MyTool` (folder name shortened):
+
+```
+> sf-mod-build retarget . --from net9.0 --to net10.0 --sdk 10.0.405 --package Made.Up.Kit=0.8.0
+retarget: C:\Work\MyTool
+  target: net9.0 to net10.0, SDK 10.0.405
+  dry run: nothing is written (add --write to change the files)
+changed  MyTool.csproj: TargetFramework, Made.Up.Kit [0.3.1] -> [0.8.0]
+changed  .github\workflows\ci.yml: 1 SDK version
+by hand  MyTool.csproj: no RollForward: unless .NET is built in, the program starts only on its own major .NET version, not a newer one. <RollForward>Major</RollForward> allows a newer one; check that the docs say the same
+by hand  README.md:3: Needs the .NET 9 runtime or later.
+history  CHANGELOG.md: 1 line names the old .NET or package versions; not listed
+WARNING  .github\workflows\ci.yml sets up .NET but makes no global.json, so when the runner also has a newer SDK, dotnet uses that one. Paste the two steps below, the first before setup-dotnet and the second after it
+      - name: Pin the .NET SDK (global.json)
+        shell: bash
+        run: printf '{"sdk":{"version":"%s","rollForward":"disable"}}\n' "10.0.405" > global.json
+      - name: The pinned SDK is the one in use
+        shell: bash
+        run: v=$(dotnet --version); [ "$v" = "10.0.405" ] || { echo "dotnet uses SDK $v, not 10.0.405"; exit 1; }
+RESULT: OK, dry run: would make 3 edits in 2 files; 2 places left by hand. Run again with --write to make the edits
+```
+
+`--runtimeconfig` checks what the built program needs. Give it the `<program>.runtimeconfig.json` that ships with the
+program (for a single-file exe, the one in `bin\Release\<version>\<rid>\`). It writes nothing, and it is a PROBLEM
+(exit 1) when the file names another major version than `--to`, or when the folder's `README.md` or `AGENTS.md`
+promises a newer .NET than the program starts on:
+
+```
+> sf-mod-build retarget . --to net10.0 --runtimeconfig MyTool.runtimeconfig.json
+retarget: C:\Work\MyTool
+  runtime check of C:\Work\MyTool\MyTool.runtimeconfig.json for net10.0; nothing is written
+runtime  The program needs the .NET 10 runtime; a newer major version alone won't run it.
+PROBLEM  README.md:3: says ".NET 9 runtime or later", which MyTool.runtimeconfig.json doesn't allow. Say "The program needs the .NET 10 runtime; a newer major version alone won't run it." Or put <RollForward>Major</RollForward> in the project and build again
+RESULT: NOT OK (1 problem)
+```
+
 ## Known limits
 
+- `retarget` doesn't find the version of a package that comes in through another one (Mutagen through BuildKit) in
+  docs and comments, since no `--package` names it, and it doesn't look at action versions in workflows.
+- `retarget` lists the lines that name a package's old version only in the run that changes it; after `--write` the
+  old version isn't known any more, so keep the dry run's report.
+- `retarget` skips folders that start with "." apart from the top folder's `.github\workflows` (so `.config` and
+  `.devcontainer` are not looked at).
+- `retarget --runtimeconfig` reads only the `README.md` and `AGENTS.md` in the folder itself. A sentence that also
+  talks about building or the SDK is listed to check, never a PROBLEM.
+- A short package version (`1.0.0`) can match `retarget` lines about something else; they are only listed.
 - The voice cache hash leaves out the Wwise project and face-set files, and the Creation Kit project copy is remade only when `Starfield.wproj` changes. Delete `.build\voice` after changing either.
 - A `WWISEROOT` that points at another Wwise version wins over an installed 2021.1; a WARNING names it.
 - `doctor`'s lip item doesn't check the `.facefx` files, and a line with no letters, such as "...", still goes to LipGenerator.

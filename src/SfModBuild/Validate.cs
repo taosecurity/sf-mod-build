@@ -83,7 +83,8 @@ internal static class Validate
             }
             if (p.Voice.Source != null)
                 o.WriteLine($"          Wwise project {p.Voice.WwiseProject ?? "a copy of the Creation Kit's Tools\\wwise\\Starfield"}, conversion \"{p.Voice.Conversion}\"" +
-                (p.Voice.Faces.Count > 0 ? $"; faces {string.Join(", ", p.Voice.Faces.Select(f => $"{f.Key} {f.Value}"))}" : ""));
+                (p.Voice.Faces.Count > 0 ? $"; faces {string.Join(", ", p.Voice.Faces.Select(f => $"{f.Key} {f.Value}"))}" : "") +
+                (p.Voice.Spoken.Count > 0 ? $"; spoken text for {p.Voice.Spoken.Count} line(s)" : ""));
         }
         foreach (var a in p.Archives)
             o.WriteLine(a.File != null ? $"archive:  \"{a.Name}\" copied from {a.File}"

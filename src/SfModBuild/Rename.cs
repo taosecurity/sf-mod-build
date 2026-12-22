@@ -38,8 +38,8 @@ internal static class Rename
         "  folders included), and in sfmod.json OLD/ and OLD\\ in paths, OLD at the end of one and \"OLD\" in its namespaces\n" +
         "  lists. Every other OLD/, OLD\\, path ending in OLD and \"OLD\" as a whole string (a .ppj's Folder, a builder's\n" +
         "  Path.Combine(scripts, \"OLD\", ...), a path in a script) is listed with its line and left, since an asset folder\n" +
-        "  named OLD isn't moved: change the ones that point into the script folder by hand\n" +
-        "  a text file that holds old names but is UTF-16 or isn't UTF-8 stops it with a PROBLEM: save it as UTF-8\n" +
+        "  named OLD isn't moved: change the ones that point into the script folder by hand.\n" +
+        "  A text file that holds old names but is UTF-16 or isn't UTF-8 stops it with a PROBLEM: save it as UTF-8.\n" +
         "  kept: every name the project's bej-exceptions.txt lists (or --exceptions <file>; \"Name*\" is a prefix) and each --keep,\n" +
         "  in any letter case; a subfolder with its own bej-exceptions.txt is left alone with a WARNING: rename it on its own\n" +
         "  the prefix alone (a name put together in code, \"MyMod_\" + x) is renamed too and listed with its line: check\n" +
@@ -57,12 +57,13 @@ internal static class Rename
 
     public const string ExceptionsFile = "bej-exceptions.txt";
 
-    // sf-mod-build's own output saved in the project: a rename report (its first line is "rename: <folder>") or a
-    // --log file (its first line is the byline after a time). Its new names aren't the project's, so it's skipped
-    static readonly Regex OwnOutput = new(@"\A\uFEFF?(rename: |\s*\d+[.,]\d\ds  sf-mod-build \S+ by )", RegexOptions.CultureInvariant);
+    // sf-mod-build's own output saved in the project: a rename or retarget report (its first line is
+    // "rename: <folder>") or a --log file (its first line is the byline after a time). Its new names aren't the
+    // project's, so it's skipped
+    internal static readonly Regex OwnOutput = new(@"\A\uFEFF?(rename: |retarget: |\s*\d+[.,]\d\ds  sf-mod-build \S+ by )", RegexOptions.CultureInvariant);
 
     /// <summary>Text files the rename reads and may change. Markdown is left out on purpose (history).</summary>
-    static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".cs", ".csx", ".fs", ".vb", ".psc", ".py", ".json", ".jsonc", ".tsv", ".csv", ".txt", ".sh", ".ps1", ".bat",
         ".cmd", ".xml", ".toml", ".yaml", ".yml", ".ini", ".ppj", ".csproj", ".props", ".targets",
@@ -71,7 +72,7 @@ internal static class Rename
     static readonly Regex NamespacesList = new("\"namespaces\"\\s*:\\s*\\[[^\\]]*\\]", RegexOptions.CultureInvariant);
     static readonly HashSet<string> BuiltExtensions = new(StringComparer.OrdinalIgnoreCase) { ".esm", ".esp", ".esl", ".pex" };
     static readonly HashSet<string> SkippedFolders = new(StringComparer.OrdinalIgnoreCase) { "bin", "obj", "node_modules", "dist" };
-    const long MaxTextBytes = 16L * 1024 * 1024;
+    internal const long MaxTextBytes = 16L * 1024 * 1024;
     const long MaxBuiltBytes = 256L * 1024 * 1024;
 
     static readonly Regex Identifier = new("^[A-Za-z0-9_]+$", RegexOptions.CultureInvariant);
@@ -176,16 +177,9 @@ internal static class Rename
             stdout.WriteLine($"RESULT: OK, dry run: would rename {summary}. Run again with --write to change them");
             return ExitCodes.Ok;
         }
-        string? pending = null;
         try
         {
-            foreach (var f in plan.Files)
-            {
-                pending = f.Path + ".sfmb-rename.tmp";
-                File.WriteAllBytes(pending, f.NewBytes);
-                File.Move(pending, f.Path, overwrite: true);
-                pending = null;
-            }
+            foreach (var f in plan.Files) ReplaceFile(f.Path, f.NewBytes, ".sfmb-rename.tmp");
             foreach (var (a, b) in plan.FileMoves)
                 File.Move(Path.Combine(root, a), Path.Combine(root, b));
             foreach (var (a, b) in plan.Folders)
@@ -194,13 +188,31 @@ internal static class Rename
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Log.Write($"rename: {ex}");
-            if (pending != null) try { File.Delete(pending); } catch (Exception de) when (de is IOException or UnauthorizedAccessException) { }
             // the files written so far hold the new names, which a second run takes for clashes, so it can't just go on
             stdout.WriteLine($"RESULT: CANNOT WRITE ({ex.Message}). Files before it may already be renamed: put the project back as it was (from git or your copy), fix what stopped it, then run the same command again");
             return ExitCodes.BadInput;
         }
         stdout.WriteLine($"RESULT: OK, renamed {summary}. Next: compile and build again, then compare the plugin with the last build (sf-mod-check diff) to see that no FormID moved");
         return ExitCodes.Ok;
+    }
+
+    /// <summary>Writes a file by way of a new one beside it (its name and the ending given), so a write that fails leaves
+    /// the old file whole. retarget uses it too.</summary>
+    internal static void ReplaceFile(string path, byte[] bytes, string tempEnding)
+    {
+        var temp = path + tempEnding;
+        // a link already at that name is deleted, never written through (File.Delete is quiet when nothing is there)
+        File.Delete(temp);
+        try
+        {
+            using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write)) fs.Write(bytes);
+            File.Move(temp, path, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            try { File.Delete(temp); } catch (Exception de) when (de is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     static int Cannot(TextWriter stdout, string why)
@@ -267,6 +279,7 @@ internal static class Rename
             if (!isDoc && !TextExtensions.Contains(ext)) continue;
             if (size > MaxTextBytes) { Log.Write($"rename: {rel} skipped (over 16 MB)"); continue; }
             var data = ReadBytes(file);
+            if (data == null && IsReportBeingWritten(file)) { Log.Write($"rename: {rel} skipped (a report being written)"); continue; }
             if (data == null) { plan.Warnings.Add($"{Common.OneLine(rel)} couldn't be read; not changed"); continue; }
             // UTF-16 text (Windows PowerShell 5's > and Out-File write it) isn't changed, so one that holds old names
             // stops the rename: the other files would name the new names while it still names the old ones
@@ -473,18 +486,34 @@ internal static class Rename
         return false;
     }
 
-    static byte[]? ReadBytes(string file)
+    internal static byte[]? ReadBytes(string file)
     {
         try { return File.ReadAllBytes(file); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"rename: {file}: {e.Message}"); return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"{file}: {e.Message}"); return null; }
+    }
+
+    /// <summary>True for a file another program holds open for writing that is empty or starts like sf-mod-build's own
+    /// output: the shell holds this run's report ("rename ... > rename-plan.txt") that way while the run goes on.</summary>
+    internal static bool IsReportBeingWritten(string file)
+    {
+        try
+        {
+            using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(fs, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            var start = new char[256];
+            var n = reader.ReadBlock(start, 0, start.Length);
+            return n == 0 || OwnOutput.IsMatch(new string(start, 0, n));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     static readonly EnumerationOptions Shallow = new() { RecurseSubdirectories = false, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
 
     /// <summary>Every folder under root (root left out) that the rename looks in: no linked folders, none starting with
     /// "." and none named bin, obj, node_modules or dist. A folder with its own bej-exceptions.txt (other than the list
-    /// this run uses) is a sub-project: it and everything in it is left out and added to subProjects.</summary>
-    static IEnumerable<string> Folders(string root, string? ownList, List<string> subProjects)
+    /// this run uses) is a sub-project: it and everything in it is left out and added to subProjects. Without that list
+    /// (retarget) there are no sub-projects.</summary>
+    internal static IEnumerable<string> Folders(string root, string? ownList = null, List<string>? subProjects = null)
     {
         var stack = new Stack<string>();
         stack.Push(root);
@@ -495,7 +524,7 @@ internal static class Rename
             {
                 var name = Path.GetFileName(sub);
                 if (name.StartsWith('.') || SkippedFolders.Contains(name)) continue;
-                if (Directory.EnumerateFiles(sub, "*", Shallow).Any(f => Path.GetFileName(f).Equals(ExceptionsFile, StringComparison.OrdinalIgnoreCase)
+                if (subProjects != null && Directory.EnumerateFiles(sub, "*", Shallow).Any(f => Path.GetFileName(f).Equals(ExceptionsFile, StringComparison.OrdinalIgnoreCase)
                         && !string.Equals(Path.GetFullPath(f), ownList, StringComparison.OrdinalIgnoreCase)))
                 {
                     subProjects.Add(sub);
@@ -507,7 +536,7 @@ internal static class Rename
         }
     }
 
-    static IEnumerable<string> Files(string root, IEnumerable<string> folders) =>
+    internal static IEnumerable<string> Files(string root, IEnumerable<string> folders) =>
         new[] { root }.Concat(folders)
             .SelectMany(d => Directory.EnumerateFiles(d, "*", Shallow))
             .OrderBy(f => f, StringComparer.Ordinal);

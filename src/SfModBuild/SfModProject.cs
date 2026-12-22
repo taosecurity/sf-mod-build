@@ -67,6 +67,8 @@
 //                                                  also with its Sound\Voice\<plugin>\ folders above them)
 //       "faces": { "npcfmyvoice": "female" },      the lip face set per voice type: female, male or none (default:
 //                                                  the voice type's sex from sf-mod-check voice-lines)
+//       "spoken": { "npcfmyvoice/0001A2B3":        the words a line's recording says, for its lip file, when the
+//                   "Eighteen thousand." },        subtitle differs ("18,000."); <master>/ first for a replaced line
 //       "out": ".build/voice",                     where the voice step works and keeps the .wem and .ffxanim files
 //       "wwiseProject": "Wwise/Starfield",         your own Wwise project (a .wproj or its folder); default: a copy of
 //                                                  the Creation Kit's Tools\wwise\Starfield in out
@@ -165,6 +167,9 @@ internal sealed class SfModProject
         public string DataPs => System.IO.Path.Combine(Out, "data-ps");
         /// <summary>Face set per voice type (lower case): "female", "male" or "none".</summary>
         public required IReadOnlyDictionary<string, string> Faces { get; init; }
+        /// <summary>voice.spoken: the words LipGenerator gets instead of the line's text, by line: "voicetype\FILENAME",
+        /// or "master\voicetype\FILENAME" for a replaced line (see Voice.SpokenKey).</summary>
+        public IReadOnlyDictionary<string, string> Spoken { get; init; } = new Dictionary<string, string>();
         /// <summary>The modder's own .wproj, or null to use a copy of the Creation Kit's project.</summary>
         public string? WwiseProject { get; init; }
         public required string Conversion { get; init; }
@@ -307,7 +312,7 @@ internal sealed class SfModProject
 
     static readonly string[] TopFields = { "$schema", "name", "version", "plugin", "scripts", "builder", "steps", "dist", "stage", "xbox", "creationsOut", "assets", "archives", "parts", "zip", "check", "voice", "creations" };
     static readonly string[] CreationsFields = { "features", "drop", "dropSentences" };
-    static readonly string[] VoiceFields = { "source", "faces", "out", "wwiseProject", "conversion", "reuse", "replace" };
+    static readonly string[] VoiceFields = { "source", "faces", "out", "wwiseProject", "conversion", "reuse", "replace", "spoken" };
     static readonly string[] ReuseFields = { "from", "sources" };
     public static readonly string[] FaceKinds = { "female", "male", "none" };
     static readonly string[] PartFields = { "plugin", "scripts", "zipPart" };
@@ -957,12 +962,13 @@ internal sealed class SfModProject
             var replace = Replace(v, plugin);
             if (replace.Count > 0 && (!v.TryGetProperty("source", out var given) || given.ValueKind == JsonValueKind.Null))
                 Error("voice.replace", "it needs WAVs, but voice.source isn't given.", "add \"source\": \"Voice\" with the new recordings under Voice\\Sound\\Voice\\<master>\\<voice type>\\<FILENAME>.wav.");
+            var spoken = Spoken(v, plugin, source, replace);
             var files = new List<SfModProject.AssetFile>();
             if (output != null && Directory.Exists(Path.Combine(output, "data")))
                 files = ScanAssets(Path.Combine(output, "data"), "voice.out");
             ok = problems.Count(x => !x.IsWarning) == before;
             if (!ok || output == null || (source == null && reuse.Count == 0 && !consoleOnly)) return null;
-            return new SfModProject.VoiceSection { Source = source, Out = output, Faces = faces, WwiseProject = wproj, Conversion = conversion, Files = files, Reuse = reuse, Replace = replace };
+            return new SfModProject.VoiceSection { Source = source, Out = output, Faces = faces, WwiseProject = wproj, Conversion = conversion, Files = files, Reuse = reuse, Replace = replace, Spoken = spoken };
         }
 
         /// <summary>A plugin file name for voice.reuse and voice.replace: .esm, .esp or .esl, no folders. The game's own
@@ -1042,6 +1048,49 @@ internal sealed class SfModProject
                 if (from != null) list.Add(new SfModProject.ReuseEntry(from, sources));
             }
             return list;
+        }
+
+        /// <summary>voice.spoken: { "voicetype/FILENAME": "the words" }, with "master/" first for a replaced line. An
+        /// entry with no WAV is a WARNING (which only validate prints; the voice step says it for every unused entry).</summary>
+        Dictionary<string, string> Spoken(JsonElement v, string? plugin, string? source, List<string> replace)
+        {
+            var spoken = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (!v.TryGetProperty("spoken", out var sv) || sv.ValueKind == JsonValueKind.Null) return spoken;
+            const string example = "\"spoken\": { \"npcfmyvoice/0001A2B3\": \"Eighteen thousand credits.\" }";
+            if (sv.ValueKind != JsonValueKind.Object)
+            {
+                Error("voice.spoken", $"it is a {Kind(sv)}, not an object.", $"write it like {example}.");
+                return spoken;
+            }
+            var wavs = new Dictionary<string, Dictionary<string, string>>(); // each WAV folder is listed once
+            foreach (var e in sv.EnumerateObject())
+            {
+                var field = $"voice.spoken.{e.Name}";
+                var words = e.Value.ValueKind == JsonValueKind.String ? e.Value.GetString()!.Trim() : "";
+                var parts = e.Name.Split('/', '\\');
+                if (parts.Length is not (2 or 3) || !Regex.IsMatch(parts[^2], @"^[A-Za-z0-9_]+\z") || !Regex.IsMatch(parts[^1], @"^[0-9A-Fa-f]{8}\z"))
+                    Error(field, "it isn't a line (<voice type>/<FILENAME>, the FILENAME being 8 hex digits).", $"write it like {example}, with the voice type and FILENAME of the WAV.");
+                else if (parts.Length == 3 && !replace.Contains(parts[0], StringComparer.OrdinalIgnoreCase))
+                    Error(field, $"\"{parts[0]}\" isn't in voice.replace.", "for a line of this mod's own plugin, write only <voice type>/<FILENAME>; for a master's line, add the master to voice.replace.");
+                else if (words.Length == 0)
+                    Error(field, "it has no words (it must be a text).", $"give the words the recording says, for example {example}, or remove the entry.");
+                else if (words.Any(char.IsControl))
+                    Error(field, "its text has a line break or another control character.", "write the words on one line.");
+                else
+                {
+                    var line = parts[^2] + "\\" + parts[^1];
+                    if (!spoken.TryAdd(parts.Length == 3 ? SfModBuild.Voice.SpokenKey(parts[0], line) : line, words))
+                    {
+                        Error(field, "this line is given twice.", "keep one of them.");
+                        continue;
+                    }
+                    var root = source == null || plugin == null ? null : parts.Length == 3 ? SfModBuild.Voice.ReplaceRoot(source, parts[0]) : SfModBuild.Voice.WavRoot(source, plugin);
+                    if (root != null && !wavs.ContainsKey(root)) wavs[root] = SfModBuild.Voice.IndexWavs(root);
+                    if (root == null || !wavs[root].ContainsKey(line))
+                        Warn(field, $"there is no WAV {line}.wav{(root != null ? $" in {root}" : "")}, so the entry isn't used.", "check the voice type and the FILENAME, or remove the entry.");
+                }
+            }
+            return spoken;
         }
 
         /// <summary>voice.replace: a list of master plugin names whose lines get new recordings.</summary>

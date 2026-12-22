@@ -29,6 +29,8 @@ sf-mod-build runs on your own computer. It collects no data and sends nothing an
 - The game's script sources, copied once from the Creation Kit's own zip to `%LOCALAPPDATA%\sf-mod-build\vanilla\`
   (on Linux `$XDG_DATA_HOME/sf-mod-build/vanilla/`, by default `~/.local/share/sf-mod-build/vanilla/`). That copy is the game's data from your own install; it stays on your
   computer. Delete the folder at any time and the next compile makes it again.
+- With `rename --write` or `retarget --write`: the changes each one lists, in the source files of the folder you give
+  it. Without `--write` neither writes into your project.
 - A log file, only when you ask for one with `--log <file>`. The log lists the paths of your mod, the game and the
   tools it ran, so it can include your Windows user name; read it before you share it. `--verbose` prints the same
   lines on the console instead.
