@@ -202,20 +202,20 @@ internal static class Bump
     static string Exact(string version) => string.Join(Dot, version.Split('.'));
 
     /// <summary>A place's text as a search, with a group (p0, p1, ...) for each placeholder. The place's own text says
-    /// where a version starts and ends. Only where the place starts or ends with a version, or with nothing but dots and
-    /// digits beside one ("0.{version}", "{version}."), could a longer version go on, so what is around it counts too.</summary>
+    /// where a version starts and ends. Only where the place starts or ends with one, or with nothing but dots and
+    /// digits beside it ("0.{version}", "{version}."), could a longer version go on, so what is around it counts too.</summary>
     static Regex Search(string pattern, string version, string number)
     {
         var (sb, last, n) = (new StringBuilder(), 0, 0);
-        if (Regex.IsMatch(pattern, @"\A(?:\{version\}|[0-9.\\]+\{)")) sb.Append(Starts);
+        if (Regex.IsMatch(pattern, @"\A[0-9.\\]*\{(?:version|number)\}")) sb.Append(Starts);
         foreach (Match m in Placeholder.Matches(pattern))
         {
             sb.Append(Regex.Escape(pattern[last..m.Index]));
-            sb.Append($"(?<p{n++}>{(m.Groups[1].Value == "version" ? version : $"(?<![0-9]){number}(?![0-9])")})");
+            sb.Append($"(?<p{n++}>{(m.Groups[1].Value == "version" ? version : number)})");
             last = m.Index + m.Length;
         }
         sb.Append(Regex.Escape(pattern[last..]));
-        if (Regex.IsMatch(pattern, @"(?:\{version\}|\}[0-9.\\]+)\z")) sb.Append(pattern[^1] == '.' ? "(?![0-9])" : Ends);
+        if (Regex.IsMatch(pattern, @"\{(?:version|number)\}[0-9.\\]*\z")) sb.Append(pattern[^1] == '.' ? "(?![0-9])" : Ends);
         return new Regex(sb.ToString(), RegexOptions.CultureInvariant);
     }
 

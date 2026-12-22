@@ -1,8 +1,8 @@
 // sf-mod-build description --check <description file> --format <format file> [--live <saved text>]: checks a Nexus
 // Mods description (BBCode) against a house format the user writes in a JSON file, and compares its sentences with a
 // copy of the live page's text that the user saved. Offline and read only: it writes no file.
-// The format file's keys, all optional (but at least one): "header" (a header line with {title} where the name goes),
-// "sections" (the header names, in order; needs header), "listIntro" (true: a sentence before each list), "itemEnd"
+// The format file's keys, all optional (but at least one): "header" (a header line with {title} where the name goes)
+// and "sections" (the header names, in order), which go together, "listIntro" (true: a sentence before each list), "itemEnd"
 // (the characters a list item may end with), "lines" (lines that must be there), "strayBrackets" (true: no [ or ]
 // but BBCode tags), "forbidden" (text that may not appear), "allowed" (names that may, though they hold a bracket or
 // a forbidden mark). A [list] inside a list is always a PROBLEM: Nexus shows the outer list's later items twice.
@@ -36,8 +36,10 @@ internal static class DescriptionCheck
     // the tags that stay within a line; the page starts a new line at every other one
     static readonly Regex InlineTag = new(@"^\[/?(?:b|i|u|s|url|color|size|font|img)\b", RegexOptions.IgnoreCase);
 
-    // tags at the end of a text that show nothing themselves; an editor may put them on a line of their own
-    static readonly Regex EndTags = new(@"(?:\s*\[/?(?:b|i|u|s|url|color|size|font|center|left|right)(?:=[^\[\]\n]*)?\])+\z", RegexOptions.IgnoreCase);
+    // tags, pictures and videos at the end of a text, which may be on lines of their own: they say nothing themselves
+    static readonly Regex EndTags = new(
+        @"(?:\s*(?:\[/?(?:b|i|u|s|url|color|size|font|center|left|right|spoiler)(?:=[^\[\]\n]*)?\]|\[(img|youtube)(?:=[^\[\]\n]*)?\][^\[\]]*\[/\1\]))+\z",
+        RegexOptions.IgnoreCase);
 
     static string Visible(string s) => Tag.Replace(Media.Replace(s, ""), "").Trim();
 
@@ -148,6 +150,7 @@ internal static class DescriptionCheck
         catch (JsonException e) { error = $"it isn't valid JSON (line {e.LineNumber + 1})"; return null; }
         if (header != null && header.Split("{title}").Length != 2) { error = "\"header\" must hold {title} once, where a section's name goes"; return null; }
         if (sections.Count > 0 && header == null) { error = "\"sections\" needs \"header\", the form of a header line"; return null; }
+        if (header != null && sections.Count == 0) { error = "\"header\" needs \"sections\", the names of the headers in order"; return null; }
         if (sections.Distinct(StringComparer.Ordinal).Count() != sections.Count) { error = "\"sections\" names a section twice"; return null; }
         if (sections.Count == 0 && !listIntro && itemEnd == null && lines.Count == 0 && !stray && forbidden.Count == 0)
         { error = "it asks for no check. Fix: set sections, listIntro, itemEnd, lines, strayBrackets or forbidden"; return null; }

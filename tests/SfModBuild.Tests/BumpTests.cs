@@ -184,6 +184,16 @@ public class BumpTests
     }
 
     [Fact]
+    public void ADigitOfThePlacesOwnMayStandBesideTheNumber()
+    {
+        using var t = new TempDir();
+        t.File("sfmod.json", Project("\"number\": [1000, 100, 1], \"places\": { \"a.psc\": [\"BuildId = 0{number}\", \"{number} is the build\"] }"));
+        t.File("a.psc", "Int Property BuildId = 0807 Auto Const\n; 807 is the build, 1807 is the build of another mod\n");
+        Assert.Equal(0, Bump(out _, t.Path, "0.8.8", "--write"));
+        Assert.Equal("Int Property BuildId = 0808 Auto Const\n; 808 is the build, 1807 is the build of another mod\n", Read(t.Path, "a.psc"));
+    }
+
+    [Fact]
     public void APlaceThatEndsAtTheVersionDoesntTakeALongerOne()
     {
         using var t = new TempDir();

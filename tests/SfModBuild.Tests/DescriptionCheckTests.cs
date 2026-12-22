@@ -179,6 +179,7 @@ public class DescriptionCheckTests
     [InlineData("{ \"listIntro\": \"yes\" }", "\"listIntro\" must be true or false")]
     [InlineData("{ \"sections\": [\"About\"] }", "\"sections\" needs \"header\"")]
     [InlineData("{ \"header\": \"==\", \"strayBrackets\": true }", "must hold {title} once")]
+    [InlineData("{ \"header\": \"[b]{title}[/b]\", \"listIntro\": true }", "\"header\" needs \"sections\"")]
     [InlineData("{ }", "it asks for no check")]
     [InlineData("{ \"lines\": [", "it isn't valid JSON")]
     public void A_wrong_format_file_is_refused(string format, string says)
@@ -228,11 +229,18 @@ public class DescriptionCheckTests
         Assert.Contains("the list item \"It glows\" doesn't end with one of .", output);
     }
 
-    [Fact]
-    public void The_sentence_before_a_list_may_end_in_an_image()
+    [Theory]
+    [InlineData("It does this: [img]https://x.example/a.png[/img]\n[list]", true)]
+    [InlineData("It does this:\n[img]https://x.example/a.png[/img]\n[list]", true)]
+    [InlineData("It does this:\n\n[center][url=https://x.example][img=200x100]https://x.example/a.png[/img][/url]\n[youtube]abc123XYZ[/youtube][/center]\n[list]", true)]
+    [InlineData("It does this:\n[spoiler]\n[list]", true)]
+    [InlineData("[img]https://x.example/a.png[/img]\n[list]", false)]
+    [InlineData("Features\n[img]https://x.example/a.png[/img]\n[list]", false)]
+    public void An_image_video_or_spoiler_between_the_sentence_and_the_list_is_passed_over(string before, bool ok)
     {
-        var code = RunCheck(out var output, "It does this: [img]https://x.example/a.png[/img]\n[list]\n[*]Glow\n[/list]", "{ \"listIntro\": true }");
-        Assert.True(code == 0, output);
+        var code = RunCheck(out var output, $"{before}\n[*]Glow\n[/list]", "{ \"listIntro\": true }");
+        Assert.True(code == (ok ? 0 : 1), output);
+        Assert.Contains(ok ? "RESULT: OK" : "RESULT: PROBLEMS (1 PROBLEM(S))", output);
     }
 
     /// <summary>A tag on a line of its own, as editors write them, isn't the text before the list.</summary>
