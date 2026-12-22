@@ -35,6 +35,7 @@ The versions named are the released ones that were run and showed the fault. Old
 
 ### Changes
 
+- After a failed or stopped `compile` or `voice`, `zip` and `kit` run by themselves still take the archives of the last `pack` that ended OK, as before. They now print a WARNING that names the failed step and says so. The `RESULT` line and the exit code stay the same.
 - A `description --check` format file or a `zip.folder` that 0.12.0 took can now be refused (see above).
 - A `steps.afterPlugin` or `steps.afterPack` command that itself runs `sf-mod-build zip` or `kit` is now refused, because its step hasn't ended yet.
 - `pack` exits 2 for a script added after the last `compile`: run `compile` again.

@@ -286,6 +286,8 @@ internal static class Kit
         }
         foreach (var i in items) stdout.WriteLine($"in kit   {Common.OneLine(i.Name)}");
         stdout.WriteLine($"in kit   {Manifest}");
+        // --zip may name an older zip than the last pack's
+        if (top.Any(IsArchive) && Common.OlderArchives(project, Common.OneLine(zipName), "an earlier pack") is { } older) stdout.WriteLine(older);
         stdout.WriteLine($"RESULT: OK, the {site} kit of {Common.OneLine(zipName)} is in {output} ({items.Count + 1} files). Next: upload it yourself, then file it with sf-mod-build kit --archive");
         return ExitCodes.Ok;
     }

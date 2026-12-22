@@ -487,6 +487,7 @@ internal static class Zip
                     if (old != null && !made.Contains(old))
                         stdout.WriteLine($"note: {old} in {Path.GetFullPath(project.ZipFolder)} is from an earlier build and wasn't touched; delete it if its plugin is gone");
         }
+        if (Common.OlderArchives(project, jobs.Count == 1 ? Path.GetFileName(jobs[0].ZipPath) : "these zips", "the last pack") is { } older) stdout.WriteLine(older);
         if (jobs.Count == 1)
             stdout.WriteLine($"RESULT: OK, {jobs[0].ZipPath} written ({jobs[0].Entries.Count} files, {new FileInfo(jobs[0].ZipPath).Length} bytes)");
         else

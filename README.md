@@ -326,7 +326,9 @@ dist) leaves none. No mark goes in a zip or a Creations set.
 
 - After a failed `compile` or `voice`, `zip` and `kit` run by themselves still take the archives of the last `pack` that
   ended OK. That is on purpose: those are whole, and hold nothing of the failed run. They are older than your sources, so
-  run `pack` before `zip`. When there is no such archive in dist, `zip` refuses (exit 2).
+  both print a WARNING that names the failed step and says so. The `RESULT` line and the exit code (0) stay the same. To
+  get your newest files, run that step until it ends OK, then `pack` and `zip`. When there is no such archive in dist,
+  `zip` refuses (exit 2).
 - When a `steps.afterPack` command failed or was stopped and you then change it in `sfmod.json` or take it out, `pack`,
   `zip` and `kit` refuse until you run `build` (or `plugin`, then the steps after it). Only that clears what the old
   command left in dist.

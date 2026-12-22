@@ -305,6 +305,19 @@ internal static class Common
         return $"the last {last} step didn't end OK, so the files in {project.Dist} may be wrong or incomplete; it left {mark}. Fix: run sf-mod-build {last} until it ends OK, then the steps after it again (sf-mod-build build runs them all)";
     }
 
+    /// <summary>The WARNING of zip and kit when they go ahead after a failed or killed compile or voice (its mark is there):
+    /// pack has refused since, so the zip's archives are from before that run. Null when neither mark is there.</summary>
+    public static string? OlderArchives(SfModProject project, string zip, string pack)
+    {
+        var failed = new List<(string Step, string Mark)>();
+        if (project.Scripts != null || project.Parts.Any(x => x.Scripts != null)) failed.Add(("compile", Compile.UnfinishedMark(project)));
+        if (project.Voice is { } voice) failed.Add(("voice", Voice.UnfinishedMark(voice)));
+        failed.RemoveAll(x => !File.Exists(x.Mark));
+        if (failed.Count == 0) return null;
+        var one = failed.Count == 1;
+        return $"WARNING  the last {string.Join(" and ", failed.Select(x => x.Step))} {(one ? "step" : "steps")} didn't end OK (left: {string.Join(" and ", failed.Select(x => x.Mark))}), so the archives in {zip} are from {pack} that ended OK before that. Fix: run {string.Join(" and ", failed.Select(x => "sf-mod-build " + x.Step))} until {(one ? "it ends" : "both end")} OK, then pack and zip again (sf-mod-build build runs them all), and test the new zip";
+    }
+
     /// <summary>A command as sfmod.json gives it, on one line.</summary>
     static string CommandLine(IReadOnlyList<string> command) => OneLine(Plugin.Shown(command));
 

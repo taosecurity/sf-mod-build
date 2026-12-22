@@ -153,7 +153,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   `steps` commands included). Run the named step until it ends OK, then the steps after it, or `build`. Never delete the
   mark files (`compile-unfinished.txt`, `voice-unfinished.txt`, `dist-unfinished.txt`). After you change or take out a
   `steps.afterPack` command that failed, run `build`: `pack`, `zip` and `kit` refuse until then. After a failed `compile`
-  or `voice`, `zip` by itself still takes the last good archives, so run `pack` first. A `steps` command can't run
+  or `voice`, `zip` and `kit` by themselves still take the last good archives and end OK, with a `WARNING` that names the
+  failed step: tell the person, run that step until it ends OK, then `pack` and `zip`. A `steps` command can't run
   `sf-mod-build zip` or `kit` itself.
 - Troubleshoot: add `--verbose`, or `--log sf-mod-build-log.txt`, to any command.
 - Console voice (0.8.0): with `"xbox": true` and a `voice` section, `sf-mod-build build` (or `voice`) also makes the

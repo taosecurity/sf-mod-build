@@ -542,6 +542,69 @@ public partial class VoiceTests
         return wrong ? "OK WITH WHAT WAS REJECTED" : "ok";
     }
 
+    static Rig FamilyRig()
+    {
+        var r = new Rig(FamilyJson);
+        r.T.File(Path.Combine("mod", "Scripts", "Source", "MYM", "Alpha.psc"), "ScriptName MYM:Alpha extends Quest\n");
+        r.T.File(Path.Combine("mod", "Builder", "Builder.csproj"), "<Project />");
+        r.T.File(Path.Combine("mod", "store.txt"), "made-up text");
+        foreach (var x in new[] { "dotnet", "python" }) r.T.File(Path.Combine("bin", Fake.ExeName(x)));
+        r.Env.Vars["LOCALAPPDATA"] = r.Env.Vars["XDG_DATA_HOME"] = r.T.Dir("appdata");
+        r.Env.Vars["SOURCE_DATE_EPOCH"] = "1796119200";
+        ZipCheckBuildTests.CompileVanillaZip(r.Game);
+        return r;
+    }
+
+    /// <summary>Every step by itself, all OK. Returns the zip's SHA-256.</summary>
+    static string BuildFamily(Rig r, Func<string, string, string, ProcessResult> real)
+    {
+        Steer(r, real, null);
+        foreach (var step in new[] { "compile", "plugin", "voice", "pack", "zip" })
+            Assert.True(Command(r, step, "", out var output) == ExitCodes.Ok, output);
+        return Zip.Sha256(r.Mod("MyMod-0.1.0.zip"));
+    }
+
+    // zip and kit go ahead with the last good archives after a failed compile or voice, so they say that they do
+    [Theory]
+    [InlineData("compile")]
+    [InlineData("voice")]
+    [InlineData("compile and voice")]
+    public void ZipAndKitWarnThatTheArchivesAreFromBeforeAFailedStep(string failed)
+    {
+        using var r = FamilyRig();
+        var real = r.Env.ExecResult!;
+        var tested = BuildFamily(r, real);
+        string[] Warnings(string step)
+        {
+            Assert.True(Command(r, step, tested, out var output) == ExitCodes.Ok, output);
+            var lines = output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            Assert.StartsWith("RESULT: OK, ", lines[^1]);
+            if (step == "kit") Directory.Delete(r.Mod("up"), recursive: true);
+            return lines.Where(x => x.StartsWith("WARNING", StringComparison.Ordinal)).ToArray();
+        }
+        Assert.Empty(Warnings("zip"));
+        Assert.Empty(Warnings("kit"));
+
+        var marks = new List<string>();
+        foreach (var step in failed.Split(" and "))
+        {
+            if (step == "voice") r.Wav("npcfmyvoice", "0001A2B3", Rejected);
+            Steer(r, real, step);
+            Assert.True(Command(r, step, "", out var ran) == ExitCodes.Failed, ran);
+            marks.Add(step == "voice" ? r.Mod(".build", "voice", "voice-unfinished.txt") : r.Mod(".build", "stage", "compile-unfinished.txt"));
+            Assert.True(File.Exists(marks[^1]));
+        }
+        foreach (var (command, pack) in new[] { ("zip", "the last pack"), ("kit", "an earlier pack") })
+        {
+            var warning = Assert.Single(Warnings(command));
+            Assert.StartsWith($"WARNING  the last {failed} ", warning);
+            Assert.All(marks, m => Assert.Contains(m, warning));
+            Assert.Contains($"the archives in MyMod-0.1.0.zip are from {pack} that ended OK before", warning);
+            Assert.Contains($"run sf-mod-build {failed.Replace(" and ", " and sf-mod-build ")} until", warning);
+        }
+        Assert.Equal(tested, Zip.Sha256(r.Mod("MyMod-0.1.0.zip")));
+    }
+
     [Theory]
     [InlineData("compile", "voice ok, pack refuses, zip ok, kit ok")]
     [InlineData("plugin", "voice refuses, pack refuses, zip refuses, kit refuses")]
@@ -554,22 +617,9 @@ public partial class VoiceTests
     {
         foreach (var killed in new[] { false, true })
         {
-            using var r = new Rig(FamilyJson);
-            r.T.File(Path.Combine("mod", "Scripts", "Source", "MYM", "Alpha.psc"), "ScriptName MYM:Alpha extends Quest\n");
-            r.T.File(Path.Combine("mod", "Builder", "Builder.csproj"), "<Project />");
-            r.T.File(Path.Combine("mod", "store.txt"), "made-up text");
-            foreach (var x in new[] { "dotnet", "python" }) r.T.File(Path.Combine("bin", Fake.ExeName(x)));
-            r.Env.Vars["LOCALAPPDATA"] = r.Env.Vars["XDG_DATA_HOME"] = r.T.Dir("appdata");
-            r.Env.Vars["SOURCE_DATE_EPOCH"] = "1796119200";
-            ZipCheckBuildTests.CompileVanillaZip(r.Game);
+            using var r = FamilyRig();
             var real = r.Env.ExecResult!;
-            string Build()
-            {
-                Steer(r, real, null);
-                foreach (var step in new[] { "compile", "plugin", "voice", "pack", "zip" })
-                    Assert.True(Command(r, step, "", out var output) == ExitCodes.Ok, output);
-                return Zip.Sha256(r.Mod("MyMod-0.1.0.zip"));
-            }
+            string Build() => BuildFamily(r, real);
             var tested = Build();
 
             var wav = File.ReadAllText(r.Mod("Voice", "npcfmyvoice", "0001A2B3.wav"));
