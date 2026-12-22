@@ -289,6 +289,27 @@ public class ArtTests
     }
 
     [Fact]
+    public void ASnapshotStoredTurnedIsRefused()
+    {
+        // a photo program may keep the pixels and only mark the picture as turned, so crop and cover would miss
+        using var t = new TempDir();
+        Shot(t);
+        using var b = SKBitmap.Decode(P(t.Path, "mod", "shots", "a.png"));
+        using var data = b.Encode(SKEncodedImageFormat.Jpeg, 95);
+        var plain = data.ToArray();
+        byte[] Marked(byte turn) => plain[..2]
+            .Concat(new byte[] { 0xFF, 0xE1, 0, 34 }).Concat("Exif\0\0II*\0"u8.ToArray())
+            .Concat(new byte[] { 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, turn, 0, 0, 0, 0, 0, 0, 0 }).Concat(plain[2..]).ToArray();
+        Pictures(t, Picture("nexus-banner", "banner.png", source: "shots/a.jpg"));
+        File.WriteAllBytes(P(t.Path, "mod", "shots", "a.jpg"), Marked(6));
+        Assert.Equal(1, Art(out var o, t, "--write"));
+        Assert.Contains("a.jpg is marked as turned (EXIF)", o);
+        Assert.False(File.Exists(Out(t, "nexus", "banner.png")));
+        File.WriteAllBytes(P(t.Path, "mod", "shots", "a.jpg"), Marked(1));   // marked as the right way up
+        Assert.Equal(0, Art(out o, t, "--write"));
+    }
+
+    [Fact]
     public void ASnapshotIsNeverWrittenOver()
     {
         using var t = new TempDir();

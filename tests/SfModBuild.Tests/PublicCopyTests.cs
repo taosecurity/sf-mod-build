@@ -220,6 +220,21 @@ public class PublicCopyTests
         File.WriteAllBytes(P(t.Path, "mod", "private-words.txt"), Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("M\u00FCller\n")).ToArray());
         Assert.Equal(1, Copy(out o, t, "--write"));
         Assert.Contains("README.md:1 has \"M\u00FCller\"", o);
+        // UTF-16 without its mark is valid UTF-8 with a NUL after each letter, so no word of it would ever be found
+        File.WriteAllBytes(P(t.Path, "mod", "private-words.txt"), Encoding.Unicode.GetBytes("Miller\n"));
+        Assert.Equal(2, Copy(out o, t, "--write"));
+        Assert.Contains("private-words.txt (publicCopy.words) isn't UTF-8 text", o);
+    }
+
+    [Fact]
+    public void AFileNamedInFilesThatAnotherListCoversIsSaid()
+    {
+        using var t = new TempDir();
+        MakeMod(t, "\"files\": [\"README.md\", \"build.sh\", \"Scripts/Source/MYM/Draft.psc\"], \"leaveOut\": [\"Scripts/Source\"], \"own\": [\"build.sh\"]");
+        Assert.Equal(0, Copy(out var o, t));
+        Assert.Contains("new      README.md", o);
+        Assert.Contains("left out build.sh (publicCopy.own covers it)", o);
+        Assert.Contains("left out Scripts/Source/MYM/Draft.psc (publicCopy.leaveOut covers it)", o);
     }
 
     [Fact]

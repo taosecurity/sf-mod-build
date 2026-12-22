@@ -979,6 +979,13 @@ internal static class Pack
         {
             stdout.WriteLine($"FAILED   {Path.GetFileName(job.Ba2)}: {failed}");
             Common.ShowLastLines(stdout, r.Output);
+            // what Archive2 had begun: zip or kit run by itself would take it for a whole archive
+            try { File.Delete(job.Ba2); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                stdout.WriteLine($"RESULT: FAILED, {job.Ba2} is cut short and couldn't be deleted ({e.Message}). Fix: close any program using it, delete it, and run again.");
+                return ExitCodes.Failed;
+            }
             stdout.WriteLine($"RESULT: FAILED, {job.Ba2} wasn't made. Fix: check the error above; close the game or the Creation Kit if either has the archive open, and run again.");
             return ExitCodes.Failed;
         }

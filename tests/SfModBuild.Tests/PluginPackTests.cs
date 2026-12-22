@@ -58,6 +58,28 @@ public partial class PluginPackTests
     static void CompiledScripts(TempDir t) =>
         t.File(Path.Combine("mod", ".build", "stage", "Scripts", "MYM", "Alpha.pex"), "made-up pex");
 
+    // 0.12.0: the archive Archive2 had begun stayed behind, where zip or kit run by itself would take it
+    [Theory]
+    [InlineData("MyMod - Main.ba2", "dist")]
+    [InlineData("MyMod - Main_xbox.ba2", "creations-out")]
+    public void AnArchiveCutShortIsDeleted(string name, string folder)
+    {
+        var (t, sfmod, game, env) = Setup(Json.Replace("\"version\"", "\"xbox\": true, \"version\""));
+        using (t)
+        {
+            CompiledScripts(t);
+            t.File(Path.Combine("mod", "dist", "MyMod.esm"), "made-up plugin");
+            env.ExecResult = (exe, args, wd) =>
+            {
+                var done = FakeArchive2(exe, args, wd);
+                return args.Contains(name) ? new ProcessResult(1, "", "it was still running after 10 minutes") : done;
+            };
+            Assert.Equal(ExitCodes.Failed, RunApp(env, out var output, "pack", sfmod, "--game", game));
+            Assert.Contains($"{name} wasn't made", output);
+            Assert.False(File.Exists(Mod(t, folder, name)));
+        }
+    }
+
     // ---- quoting and safety
 
     [Theory]

@@ -231,6 +231,8 @@ internal static class Art
             using var data = SKData.CreateCopy(File.ReadAllBytes(p.Source));
             using var codec = SKCodec.Create(data);
             if (codec == null) { problem($"{Common.OneLine(p.Source)} isn't a picture art can read. Fix: save the snapshot as .png or .jpg"); return null; }
+            // its pixels are stored another way up than a viewer shows them, so crop and cover would miss
+            if (codec.EncodedOrigin != SKEncodedOrigin.TopLeft) { problem($"{Common.OneLine(p.Source)} is marked as turned (EXIF), so crop and cover would land elsewhere than you see. Fix: open it in a paint program and save it as .png"); return null; }
             var bitmap = new SKBitmap(new SKImageInfo(codec.Info.Width, codec.Info.Height, SKImageInfo.PlatformColorType, SKAlphaType.Premul, SKColorSpace.CreateSrgb()));
             if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) is var result and not SKCodecResult.Success)
             {

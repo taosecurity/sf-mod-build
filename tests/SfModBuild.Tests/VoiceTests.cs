@@ -1189,6 +1189,33 @@ public partial class VoiceTests
         return code;
     }
 
+    // 0.12.0: after two failed runs, the PC .wem had its old bytes again, and the record pack trusts still named them for a
+    // console copy of the rejected recording
+    [Fact]
+    public void PackRefusesTheConsoleCopyOfARejectedRecording()
+    {
+        using var r = ConsoleRig(out var masters);
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        var ps = r.Console("data-ps", "MyMod.esm", "npcfmyvoice", "0001A2B3.wem");
+        var old = File.ReadAllBytes(ps);
+        r.Wav("npcfmyvoice", "0001A2B3", "a bad take");
+        File.Delete(ps);
+        Directory.CreateDirectory(ps);   // the PlayStation copy can't be written
+        Assert.NotEqual(0, r.Run(out _, "--masters-dir", masters));
+        Directory.Delete(ps);
+        File.WriteAllBytes(ps, old);
+        // the old WAV is back, and the console step fails before it makes the copies again
+        r.Wav("npcfmyvoice", "0001A2B3", "wav one");
+        File.Delete(Path.Combine(r.T.Path, "bin", Fake.ExeName("vgmstream-cli")));
+        r.T.File(Path.Combine("mod", "Assets", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem"), "a new recording");
+        Assert.NotEqual(0, r.Run(out _, "--masters-dir", masters));
+        r.T.File(Path.Combine("mod", "Assets", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B6.wem"), "an old recording");
+        Assert.EndsWith("XboxCreation wem of a bad take", Text(r.Console("data-xbox", "MyMod.esm", "npcfmyvoice", "0001A2B3.wem")));
+        Assert.Equal(ExitCodes.BadInput, Pack(r, out var o));
+        Assert.Contains("0001A2B3.wem", o);
+        Assert.Contains("doesn't name it", o);
+    }
+
     [Fact]
     public void PackPutsTheConsoleCopiesInMainXboxAndMainPs()
     {

@@ -724,6 +724,8 @@ internal static class Voice
             if (wr.ExitCode != 0) stdout.WriteLine($"note     Wwise exited with code {wr.ExitCode} but made every console .wem (the log has its messages)");
             // what is true until they are in place: every entry but theirs
             if (!Forget(cachePath, new Dictionary<string, string>(newCache, StringComparer.OrdinalIgnoreCase), todoKeys, stdout)) return ExitCodes.BadInput;
+            // and the record pack trusts
+            if (!Forget(Path.Combine(voice.Out, ConsoleMadeFile), ReadConsoleMade(voice), todo.Select(t => t.Rel.Replace('/', '\\')), stdout)) return ExitCodes.BadInput;
             foreach (var t in todo)
                 foreach (var (platform, folder) in new[] { (platforms[0], voice.DataXbox), (platforms[1], voice.DataPs) })
                 {
