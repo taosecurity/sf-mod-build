@@ -64,7 +64,7 @@ internal static class Retarget
 
     static readonly Regex XmlComment = new("<!--.*?-->", RegexOptions.CultureInvariant | RegexOptions.Singleline);
     const string Attributes = "(?<attrs>(?:\"[^\"]*\"|'[^']*'|[^>\"'])*)";
-    static readonly Regex PackageElement = new(@"<(?<kind>PackageReference|PackageVersion)\b" + Attributes + ">", RegexOptions.CultureInvariant);
+    static readonly Regex PackageElement = new(@"<(?<kind>PackageReference|PackageVersion|GlobalPackageReference)\b" + Attributes + ">", RegexOptions.CultureInvariant);
     static readonly Regex PackageId = new(@"\b(?:Include|Update)\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)')", RegexOptions.CultureInvariant);
     static readonly Regex VersionAttribute = new(@"\bVersion\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)')", RegexOptions.CultureInvariant);
     static readonly Regex VersionOverride = new(@"\bVersionOverride\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)')", RegexOptions.CultureInvariant);
@@ -261,14 +261,21 @@ internal static class Retarget
             $@"(?<![A-Za-z0-9])net{major}\.0(?!\.?[0-9]|[A-Za-z])" +
             $@"|{DotNet}{major}(?:\.0(?:\.[0-9]+)?)?{NumberEnds}" +
             $@"|dotnet/(?:[a-z\-]+[:/])?{major}(?:\.0(?:\.[0-9]+)?)?{NumberEnds}" +
+            $@"|(?<![A-Za-z0-9_])NET{major}_0(?!\w)" +   // #if NET9_0 (NET9_0_OR_GREATER stays true on a newer target)
+            $@"|(?<![A-Za-z0-9])(?:dotnet|aspnetcore)(?:-[a-z]+)*[-@]{major}(?:\.0(?:\.[0-9]+)?)?{NumberEnds}" +
+            $@"|Microsoft\.DotNet\.[a-z.]+\.{major}{NumberEnds}|-channel[ \t]+{major}\.0{NumberEnds}" +
             $@"|(?<![0-9A-Za-z_.])v?{major}\.0\.(?:x|[0-9]xx|[0-9]{{3}}){NumberEnds}", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-        // 9.x may be another program's version, so the line must say dotnet or .NET, or be an entry of a workflow's list
+        // 9.x may be another program's version, so the line must say dotnet or .NET
         readonly Regex wide = new($@"(?<![0-9A-Za-z_.])v?{major}\.x(?!\w)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-        readonly Regex entry = new($@"^\s*(?:-\s+)?[""']?{major}\.x[""']?\s*(?:#.*)?$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        // 9, 9.0 or 9.x in a workflow's list under a key that names dotnet: [8.0, 9.0], or lines that each hold one version
+        readonly Regex entry = new($@"(?<![0-9A-Za-z_.])(?={major})(?<=dotnet[\w-]*[ \t]*:[ \t]*(?:\[[^\]]*|[|>]?[+-]?[ \t]*(?:#[^\n]*)?\r?\n(?:{Entry}[0-9][\w.\-]*[""']?[ \t]*(?:#[^\n]*)?\r?\n)*{Entry})){major}(?:\.0|\.x)?{NumberEnds}",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        const string Entry = @"[ \t]*(?:-[ \t]+)?[""']?";
 
         public IEnumerable<int> In(string text, bool workflow) =>
             sure.Matches(text).Select(m => m.Index)
-                .Concat(wide.Matches(text).Select(m => m.Index).Where(i => LineAt(text, i) is var line && (SaysDotnet.IsMatch(line) || (workflow && entry.IsMatch(line)))));
+                .Concat(wide.Matches(text).Select(m => m.Index).Where(i => SaysDotnet.IsMatch(LineAt(text, i))))
+                .Concat(workflow ? entry.Matches(text).Select(m => m.Index) : Array.Empty<int>());
     }
 
     static string LineAt(string text, int index)
@@ -344,13 +351,13 @@ internal static class Retarget
     static void MakePlan(Plan plan, string from, int fromMajor, string to, int toMajor, string? sdk, IReadOnlyList<NamedPackage> packages, bool ownGlobalJson)
     {
         var projects = plan.Files.Where(f => f.IsProject).ToList();
-        var oldVersions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var changed = new HashSet<(string Id, string OldVersion)>();
         var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var versioned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in projects)
         {
             PlanTargets(plan, f, from, to);
-            PlanPackages(plan, f, to, packages, oldVersions, found, versioned);
+            PlanPackages(plan, f, to, packages, changed, found, versioned);
         }
         PlanRollForward(plan, projects, from, to);
         foreach (var k in packages)
@@ -369,7 +376,7 @@ internal static class Retarget
             }
         }
         foreach (var f in plan.Files.Where(f => f.IsGlobalJson)) PlanGlobalJson(plan, f, fromMajor, sdk);
-        PlanMentions(plan, projects, from, fromMajor, oldVersions, sdk);
+        PlanMentions(plan, projects, from, fromMajor, changed, sdk);
     }
 
     static void PlanTargets(Plan plan, Source f, string from, string to)
@@ -396,7 +403,7 @@ internal static class Retarget
         return i => spans.Any(s => i >= s.Index && i < s.End);
     }
 
-    static void PlanPackages(Plan plan, Source f, string to, IReadOnlyList<NamedPackage> packages, HashSet<string> oldVersions, HashSet<string> found, HashSet<string> versioned)
+    static void PlanPackages(Plan plan, Source f, string to, IReadOnlyList<NamedPackage> packages, HashSet<(string Id, string OldVersion)> changed, HashSet<string> found, HashSet<string> versioned)
     {
         var comments = Comments(f.Text);
         foreach (Match m in PackageElement.Matches(f.Text))
@@ -436,7 +443,7 @@ internal static class Retarget
             }
             var old = one.Groups[2].Value;
             if (old.Equals(named.Version, StringComparison.OrdinalIgnoreCase)) continue;
-            oldVersions.Add(old);
+            changed.Add((named.Id, old));
             var pin = one.Groups[1].Value.Contains('[');
             string Shape(string v) => pin ? $"[{v}]" : v;
             f.Edits.Add(new Edit(at + one.Groups[2].Index, old.Length, named.Version, $"{id} {Shape(old)} -> {Shape(named.Version)}"));
@@ -477,19 +484,20 @@ internal static class Retarget
             if (v.Value == $"{fromMajor}" || v.Value == $"{fromMajor}.0") plan.Hand(f, v.Index, Shown(f.Text, v.Index));
             else if (v.Value.Equals($"{fromMajor}.0.x", StringComparison.OrdinalIgnoreCase)) f.Edits.Add(new Edit(v.Index, v.Length, sdk ?? $"{toMajor}.0.x", SdkLabel));
             else if (v.Value.Equals($"{fromMajor}.x", StringComparison.OrdinalIgnoreCase)) f.Edits.Add(new Edit(v.Index, v.Length, sdk ?? $"{toMajor}.x", SdkLabel));
-            else PlanExactSdk(plan, f, v.Index, v.Value, fromMajor, sdk);
+            else if (FullSdk.IsMatch(v.Value)) PlanExactSdk(plan, f, v.Index, v.Value, fromMajor, sdk);
         }
     }
 
     /// <summary>An exact SDK version of the old .NET (9.0.321) becomes --sdk; without it, it is listed.</summary>
     static void PlanExactSdk(Plan plan, Source f, int index, string value, int fromMajor, string? sdk)
     {
-        if (FullSdk.Match(value) is not { Success: true } m || int.Parse(m.Groups[1].Value) != fromMajor) return;
+        if (!value.StartsWith($"{fromMajor}.", StringComparison.Ordinal)) return;
         if (sdk != null) f.Edits.Add(new Edit(index, value.Length, sdk, SdkLabel));
         else plan.Hand(f, index, $"SDK {value} is an exact version; give --sdk to change it");
     }
 
-    /// <summary>global.json's sdk.version, found by its place in the JSON, so another "version" in the file stays.</summary>
+    /// <summary>global.json's sdk.version, found by its place in the JSON, so another "version" in the file stays.
+    /// Every value there is an SDK version, 9.0.0 (with a rollForward: any .NET 9 SDK) too.</summary>
     static void PlanGlobalJson(Plan plan, Source f, int fromMajor, string? sdk)
     {
         var mark = f.Text.StartsWith('\uFEFF') ? 1 : 0;
@@ -514,22 +522,25 @@ internal static class Retarget
     }
 
     /// <summary>Every place that still names the old .NET version, or a named package's old one, once the edits are made.</summary>
-    static void PlanMentions(Plan plan, List<Source> projects, string from, int fromMajor, HashSet<string> oldVersions, string? sdk)
+    static void PlanMentions(Plan plan, List<Source> projects, string from, int fromMajor, HashSet<(string Id, string OldVersion)> changed, string? sdk)
     {
         var old = new Mentions(fromMajor);
-        var packageVersion = oldVersions.Count == 0 ? null : new Regex(@"(?<![0-9A-Za-z_.])v?(?:" + string.Join("|", oldVersions.Select(Regex.Escape)) + @")(?!\w|\.[0-9])", RegexOptions.CultureInvariant);
+        var packageVersion = changed.Count == 0 ? null : new Regex(@"(?<![0-9A-Za-z_.])v?(?:" + string.Join("|", changed.Select(c => Regex.Escape(c.OldVersion)).Distinct()) + @")(?!\w|\.[0-9])", RegexOptions.CultureInvariant);
         var lockTarget = new Regex("\"" + Regex.Escape(from) + "(?:-[^\"/]*)?(?:/[^\"]*)?\"\\s*:", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
         foreach (var f in plan.Files)
         {
             if (LockFile.IsMatch(f.Name))
             {
-                if (!lockTarget.IsMatch(f.Text)) continue;
+                // a changed package makes it out of date whatever its project's target is
+                var package = changed.Select(c => c.Id).FirstOrDefault(id => Regex.IsMatch(f.Text, "\"" + Regex.Escape(id) + "\"\\s*:\\s*\\{", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase));
+                var why = lockTarget.IsMatch(f.Text) ? $"made for {from}" : package != null ? $"has the old {package}" : null;
+                if (why == null) continue;
                 var with = $"--force-evaluate with {(sdk != null ? "SDK " + sdk : "the SDK your CI uses")}";
                 var beside = projects.Where(x => Path.GetDirectoryName(x.Path) == Path.GetDirectoryName(f.Path) && Path.GetExtension(x.Path).EndsWith("proj", StringComparison.OrdinalIgnoreCase)).ToList();
                 var project = beside.Count == 1 ? beside[0].Relative : "<its project>";
                 plan.ByHand.Add((f.Relative, 0, f.Name.Equals("packages.lock.json", StringComparison.OrdinalIgnoreCase)
-                    ? $"made for {from}; run dotnet restore {project} {with}"
-                    : $"made for {from}; only the command that names this file (NuGetLockFilePath) makes it, so run that command as a dotnet restore {with}"));
+                    ? $"{why}; run dotnet restore {project} {with}"
+                    : $"{why}; only the command that names this file (NuGetLockFilePath) makes it, so run that command as a dotnet restore {with}"));
                 continue;
             }
             // edits never add or remove a line, so line numbers are the same in the text before them
@@ -566,6 +577,8 @@ internal static class Retarget
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     static readonly Regex SentenceEnd = new(@"[.!?][)*""'`]*\s|\n[ \t]*\r?\n|\n[ \t]*(?:[-*#>|]|[0-9]+\.)[ \t]", RegexOptions.CultureInvariant);
     static readonly Regex AboutBuilding = new(@"\b(?:SDK|build|builds|building|compile|compiling|from\s+source)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex Negation = new(@"\b(?:not|never|cannot)\b|n['\u2019]t\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex HeadingLine = new(@"^#{1,6}[ \t][^\n]*", RegexOptions.CultureInvariant | RegexOptions.Multiline);
     static readonly string[] RollForwardValues = { "LatestPatch", "Minor", "LatestMinor", "Major", "LatestMajor", "Disable" };
 
     static int CheckRuntime(TextWriter stdout, string root, string to, int toMajor, string file)
@@ -600,9 +613,9 @@ internal static class Retarget
             var source = new Source(path, doc, text, true, false, false);
             foreach (Match m in OrNewer.Matches(text))
             {
-                // about building it, or a program with .NET inside (it runs anywhere), or true: only listed, below
+                // about building it, or what doesn't work, or a program with .NET inside (it runs anywhere), or true: only listed, below
                 var holds = config.Included || (newer && int.TryParse(m.Groups["n"].Value, out var n) && n >= config.Major);
-                if (holds || AboutBuilding.IsMatch(Sentence(text, m)) || !source.Listed.Add(source.Line(m.Index))) continue;
+                if (holds || AboutBuilding.IsMatch(Sentence(text, m)) || Negation.IsMatch(Sentence(text, m, before: true)) || AboutBuilding.IsMatch(Heading(text, m)) || !source.Listed.Add(source.Line(m.Index))) continue;
                 var says = Regex.Replace(m.Value, @"\s+", " ");
                 problems.Add($"{source.At(m.Index)}: says \"{Common.OneLine(says)}\", which {name} doesn't allow. Say \"{needs}\"{(newer ? "" : " Or put <RollForward>Major</RollForward> in the project and build again")}");
             }
@@ -619,17 +632,21 @@ internal static class Retarget
     }
 
     /// <summary>The sentence a match stands in: from the end of the one before it (or a blank line, list entry or
-    /// heading) to its own end.</summary>
-    static string Sentence(string text, Match m)
+    /// heading) to its own end, or with <paramref name="before"/> only to the match.</summary>
+    static string Sentence(string text, Match m, bool before = false)
     {
         var start = 0;
         foreach (Match e in SentenceEnd.Matches(text))
         {
             if (e.Index + e.Length <= m.Index) { start = e.Index + e.Length; continue; }
+            if (before) break;
             if (e.Index >= m.Index + m.Length) return text[start..e.Index];
         }
-        return text[start..];
+        return before ? text[start..m.Index] : text[start..];
     }
+
+    /// <summary>The Markdown heading a match stands under; empty when there is none.</summary>
+    static string Heading(string text, Match m) => HeadingLine.Matches(text).LastOrDefault(h => h.Index < m.Index)?.Value ?? "";
 
     sealed record RuntimeConfig(int Major, string Version, string? RollForward, bool Included);
 

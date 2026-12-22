@@ -1053,7 +1053,8 @@ RESULT: NOT OK (1 problem)
 - `retarget` skips folders that start with "." apart from the top folder's `.github\workflows` (so `.config` and
   `.devcontainer` are not looked at).
 - `retarget --runtimeconfig` reads only the `README.md` and `AGENTS.md` in the folder itself. A sentence that also
-  talks about building or the SDK is listed to check, never a PROBLEM.
+  talks about building or the SDK, stands under a heading about building, or says what does not work ("not", "won't")
+  is listed to check, never a PROBLEM.
 - A short package version (`1.0.0`) can match `retarget` lines about something else; they are only listed.
 - The voice cache hash leaves out the Wwise project and face-set files, and the Creation Kit project copy is remade only when `Starfield.wproj` changes. Delete `.build\voice` after changing either.
 - A `WWISEROOT` that points at another Wwise version wins over an installed 2021.1; a WARNING names it.

@@ -131,6 +131,7 @@ public class RetargetTests
     [InlineData("<PackageReference Include=\"Made.Up.Kit\" Version=\"[0.3.1]\" />", "<PackageReference Include=\"Made.Up.Kit\" Version=\"[0.8.0]\" />")]
     [InlineData("<PackageReference Version=\"0.3.1\" Include=\"made.up.kit\" />", "<PackageReference Version=\"0.8.0\" Include=\"made.up.kit\" />")]
     [InlineData("<PackageVersion Include='Made.Up.Kit' Version='0.3.1' />", "<PackageVersion Include='Made.Up.Kit' Version='0.8.0' />")]
+    [InlineData("<GlobalPackageReference Include=\"Made.Up.Kit\" Version=\"0.3.1\" />", "<GlobalPackageReference Include=\"Made.Up.Kit\" Version=\"0.8.0\" />")]
     [InlineData("<PackageReference Include=\"Made.Up.Kit\"\n   Version=\"0.3.1\">\n<PrivateAssets>all</PrivateAssets></PackageReference>",
         "<PackageReference Include=\"Made.Up.Kit\"\n   Version=\"0.8.0\">\n<PrivateAssets>all</PrivateAssets></PackageReference>")]
     public void ANamedPackageIsEditedInPlace(string before, string after)
@@ -218,6 +219,29 @@ public class RetargetTests
         Assert.Contains("5 places left by hand", o);
     }
 
+    /// <summary>setup-dotnet also takes 9.0 and 9 in a list; the same numbers in another tool's list stay out.</summary>
+    [Theory]
+    [InlineData("    dotnet: ['8.0', '9.0']\n", 1)]
+    [InlineData("    dotnet-version: [8, 9]\n", 1)]
+    [InlineData("    dotnet: [\n      '8.0',\n      '9.0'\n    ]\n", 3)]
+    [InlineData("  dotnet-version: |\n    8.0\n    9.0\n", 3)]
+    [InlineData("  dotnet-version:   # both\n    - '8.0'   # old\n    - '9.0'\n", 3)]
+    [InlineData("    python: ['8.0', '9.0']\n", 0)]
+    [InlineData("  node-version: |\n    8.0\n    9.0\n", 0)]
+    [InlineData("  dotnet-version: |\n    8.0\n  python-version: |\n    9.0\n", 0)]
+    [InlineData("  - uses: actions/setup-dotnet@v9\n", 0)]
+    public void AWorkflowsListOfSdksIsListed(string yml, int line)
+    {
+        using var t = new TempDir();
+        t.File("MyTool.csproj", Project(""));
+        t.File("global.json", "{}\n");
+        t.File(".github/workflows/ci.yml", yml);
+        Assert.Equal(0, Move(out var o, t.Path, "--write"));
+        Assert.Equal(yml, Read(t.Path, Ci));
+        Assert.Contains($"{(line > 0 ? "1 place" : "0 places")} left by hand", o);
+        if (line > 0) Assert.Contains($"by hand  {Ci}:{line}: ", o);
+    }
+
     [Theory]
     [InlineData("", false, true)]
     [InlineData("      - run: printf '{}' > global.json\n", false, false)]
@@ -250,6 +274,35 @@ public class RetargetTests
         Assert.Contains("by hand  global.json:3: ", o);
     }
 
+    /// <summary>9.0.0 is no real SDK, but with a rollForward it means "any .NET 9 SDK".</summary>
+    [Fact]
+    public void GlobalJsonsShortSdkVersionIsEditedOrListed()
+    {
+        using var t = new TempDir();
+        t.File("MyTool.csproj", Project(""));
+        t.File("global.json", "{ \"sdk\": { \"version\": \"9.0.0\", \"rollForward\": \"latestMinor\" } }\n");
+        Assert.Equal(0, Move(out var o, t.Path));
+        Assert.Contains("by hand  global.json:1: SDK 9.0.0 is an exact version; give --sdk", o);
+        Assert.Equal(0, Move(out o, t.Path, "--sdk", "10.0.405", "--write"));
+        Assert.Equal("{ \"sdk\": { \"version\": \"10.0.405\", \"rollForward\": \"latestMinor\" } }\n", Read(t.Path, "global.json"));
+    }
+
+    /// <summary>A changed package makes a lock file out of date whatever its project's target is.</summary>
+    [Fact]
+    public void ALockFileWithAChangedPackageIsListedForAnotherTargetToo()
+    {
+        using var t = new TempDir();
+        string Lock(string id) => "{ \"version\": 1, \"dependencies\": { \"net8.0\": { \"" + id + "\": { \"type\": \"Direct\", \"resolved\": \"0.3.1\" } } } }\n";
+        t.File("app/App.csproj", Project(""));
+        t.File("lib/Lib.csproj", Project(Package("Made.Up.Kit", "0.3.1"), "net8.0"));
+        t.File("lib/packages.lock.json", Lock("Made.Up.Kit"));
+        t.File("other/Other.csproj", Project(Package("Made.Up.Kit.More", "0.3.1"), "net8.0"));
+        t.File("other/packages.lock.json", Lock("Made.Up.Kit.More"));
+        Assert.Equal(0, Move(out var o, t.Path, "--package", "Made.Up.Kit=0.8.0", "--sdk", "10.0.405"));
+        Assert.Contains($"by hand  {P("lib", "packages.lock.json")}: has the old Made.Up.Kit; run dotnet restore {P("lib", "Lib.csproj")} --force-evaluate with SDK 10.0.405", o);
+        Assert.DoesNotContain(P("other", "packages.lock.json"), o);
+    }
+
     [Fact]
     public void LockFilesAreListedWithTheirProjectAndNeverChange()
     {
@@ -275,8 +328,11 @@ public class RetargetTests
             "bin/Release/net9.0/MyTool", "dotnet run -f net9.0", "needs .NET 9", "the .NET 9.0 runtime", "the .NET SDK 9.0 or later", "ASP.NET Core 9",
             "https://dotnet.microsoft.com/download/dotnet/9.0", "FROM mcr.microsoft.com/dotnet/sdk:9.0", "SDK 9.0.x", "SDK 9.0.321.",
             "`dotnet --version` prints 9.x", "Made.Up.Kit 0.3.1", "Made.Up.Kit v0.3.1, or",
+            "#if NET9_0", "winget install Microsoft.DotNet.SDK.9", "apt-get install -y dotnet-sdk-9.0", "apt-get install aspnetcore-runtime-9.0",
+            "brew install dotnet@9", "./dotnet-install.sh --channel 9.0", "./dotnet-install.ps1 -Channel 9.0",
         };
-        var other = new[] { ".NET 90", "net9.01", "19.0.321", "9.0.321.4", ".NET 9.5", "net9.0.1", "example.net 9", "node 9.x", "10.3.1", "0.3.10", "0.3.1.2", "a .NET library" };
+        var other = new[] { ".NET 90", "net9.01", "19.0.321", "9.0.321.4", ".NET 9.5", "net9.0.1", "example.net 9", "node 9.x", "10.3.1", "0.3.10", "0.3.1.2", "a .NET library",
+            "#if NET9_0_OR_GREATER", "#if NET90_0", "Microsoft.DotNet.SDK.90", "dotnet-sdk-8.0", "--channel 9.5" };
         var text = string.Join("\n", named.Concat(other)) + "\n";
         t.File("README.md", text);
         t.File("tools/release.py", text);
@@ -503,6 +559,9 @@ public class RetargetTests
     [InlineData("It needs .NET 10 on Windows 10 or later.\n", false)]
     [InlineData("Keep .NET 10 installed and up to date.\n", false)]
     [InlineData("Build it with the .NET 10 SDK. The program runs on .NET 10 or newer.\n", true)]
+    [InlineData("It does not start on .NET 11 or later.\n", false)]
+    [InlineData("It won't run on .NET 11 or later.\n", false)]
+    [InlineData("It runs on .NET 10 or later, not on .NET Framework.\n", true)]
     public void OrNewerIsAProblemOnlyAboutRunningTheProgram(string readme, bool problem)
     {
         using var t = new TempDir();
@@ -510,6 +569,19 @@ public class RetargetTests
         Assert.Equal(problem, o.Contains("PROBLEM  README.md:1: "));
         Assert.Equal(problem ? 0 : 1, o.Split('\n').Count(l => l.StartsWith("check    README.md:1: ")));
         Assert.Contains(problem ? "RESULT: NOT OK (1 problem)" : "RESULT: OK", o);
+    }
+
+    /// <summary>Under "Build from source" a sentence needs no word about building; the next heading ends that.</summary>
+    [Fact]
+    public void OrNewerUnderAHeadingAboutBuildingIsOnlyListed()
+    {
+        using var t = new TempDir();
+        const string build = "# MyTool\n\n## Build from source\n\nInstall .NET 10 or newer.\n";
+        Assert.Equal(0, CheckRuntime(out var o, t, Config(), build));
+        Assert.Contains("check    README.md:5: Install .NET 10 or newer.", o);
+        Assert.Equal(1, CheckRuntime(out o, t, Config(), build + "\n## Use it\n\nInstall .NET 10 or newer.\n"));
+        Assert.Contains("PROBLEM  README.md:9: ", o);
+        Assert.Contains("RESULT: NOT OK (1 problem)", o);
     }
 
     [Fact]
