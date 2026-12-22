@@ -16,6 +16,7 @@ The versions named are the released ones that were run and showed the fault. Old
 
 - **`pack` could pack a recording from a failed `voice` run**, also after you had put the good WAV back. `pack` now refuses until `voice` ends OK. 0.6.0 to 0.12.0.
 - **`pack` could leave a voice line out, or pack its old take**, when Wwise couldn't convert the new WAV and `voice` had ended FAILED, or when `voice` was stopped while Wwise worked. `pack` refuses that too. 0.10.0 to 0.12.0 (older ones weren't run for this).
+- **`zip` could end OK with no voice in it** in a mod with voice lines and nothing else to pack, when Wwise made nothing in the first `voice` run. The zip then held the plugin alone, and `kit` took it. `zip` now refuses until `voice` and `pack` have ended OK. 0.6.0 to 0.12.0.
 - **`pack` could leave scripts out.** After a `compile` that failed or was stopped, it packed the scripts that had compiled, and `zip` ended OK. It also ended OK when a script had been added to the project after the last `compile`. `pack` now names each script that has no compiled file. 0.4.0 to 0.12.0.
 - **`pack` could pack a `.pex` cut short** when `compile` and the compiler were stopped while it wrote. 0.4.0 to 0.12.0.
 - **`pack` and `zip` took the plugin a failed `plugin` step left** (a builder that fails its own check after writing, a `steps.afterPlugin` command that fails half way, a stopped run). They now refuse until `plugin` ends OK, and so does `kit`. 0.4.0 to 0.12.0.

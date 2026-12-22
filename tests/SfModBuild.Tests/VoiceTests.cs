@@ -1343,6 +1343,37 @@ public partial class VoiceTests
         Assert.Equal("wem of a take Wwise can't read", r.Packed["MyMod - Main.ba2"].Files[$@"Sound\Voice\MyMod.esm\npcfmyvoice\{file}.wem"]);
     }
 
+    // 0.12.1, bug hunt: with nothing else to pack, a first voice run that made nothing left no file that says the mod has a
+    // Main archive, so zip and kit run by themselves ended OK with the plugin alone
+    [Fact]
+    public void ZipRefusesWhenAFirstVoiceRunMadeNothingAndThereIsNoArchive()
+    {
+        using var r = new Rig();
+        int ZipIt(out string output)
+        {
+            var sw = new StringWriter();
+            var code = App.Run(new[] { "zip", r.Sfmod }, r.Env, sw);
+            output = sw.ToString();
+            return code;
+        }
+        var real = r.Env.ExecResult!;
+        r.Env.ExecResult = (exe, args, dir) => Path.GetFileNameWithoutExtension(exe) == "WwiseConsole" ? new ProcessResult(2, "error: not a WAV") : real(exe, args, dir);
+        Assert.Equal(ExitCodes.Failed, r.Run(out _));
+        r.Env.ExecResult = real;
+        RefusedByTheMark(r);
+        Assert.Equal(ExitCodes.BadInput, ZipIt(out var o));
+        Assert.Contains("RESULT: CANNOT ZIP (there is no \"MyMod - Main.ba2\"", o);
+        Assert.Contains("the last voice run didn't end OK. Fix: run sf-mod-build voice until it ends OK", o);
+        Assert.Empty(Directory.GetFiles(r.Mod(), "*.zip"));
+        Assert.Equal(0, r.Run(out _));
+        Assert.Equal(0, Pack(r, out _));
+        // a later failed run leaves the last good archive, which zip takes on purpose (README)
+        r.Wav("npcfmyvoice", "0001A2B3", "a take Wwise can't read");
+        r.Env.ExecResult = (exe, args, dir) => Path.GetFileNameWithoutExtension(exe) == "WwiseConsole" ? new ProcessResult(2, "error: not a WAV") : real(exe, args, dir);
+        Assert.Equal(ExitCodes.Failed, r.Run(out _));
+        Assert.Equal(0, ZipIt(out _));
+    }
+
     [Fact]
     public void AVoiceRunThatIsRefusedOrHasNothingToDoDoesntStopPack()
     {

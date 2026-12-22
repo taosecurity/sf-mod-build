@@ -127,6 +127,12 @@ internal static class Zip
                 return null;
             }
         }
+        // a first voice run that made nothing leaves no file that says the mod has a Main archive, only its mark
+        if (project.Voice is { } voice && File.Exists(Voice.UnfinishedMark(voice)) && Common.FilesNamed(project.Dist, project.Ba2Name).Count == 0)
+        {
+            error = $"there is no \"{project.Ba2Name}\" in {project.Dist}, and the last voice run didn't end OK. Fix: run sf-mod-build voice until it ends OK, then sf-mod-build pack (or sf-mod-build build)";
+            return null;
+        }
         if (project.HasMainArchive && Common.FilesNamed(project.Dist, project.Ba2Name).Count == 0)
         {
             error = $"there is no \"{project.Ba2Name}\" in {project.Dist}, and the mod has {(project.Scripts != null ? "scripts" : "loose files")}. Fix: run {(project.Scripts != null ? "sf-mod-build compile and " : "")}sf-mod-build pack first (or sf-mod-build build)";
