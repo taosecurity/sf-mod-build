@@ -1363,6 +1363,7 @@ Alpine. The other commands don't need it.
   its `OutputType` from `Directory.Build.props`.
 - `retarget` skips folders that start with "." apart from the top folder's `.github\workflows` (so `.config` and
   `.devcontainer` are not looked at), and folders `kit` made.
+- `pack` run by itself after a failed `voice` run packs the voice files that run left, so run `voice` again first (`build` stops at the failed step).
 - The voice cache hash leaves out the Wwise project and face-set files, and the Creation Kit project copy is remade only when `Starfield.wproj` changes. Delete `.build\voice` after changing either.
 - A `WWISEROOT` that points at another Wwise version wins over an installed 2021.1; a WARNING names it.
 - `doctor`'s lip item doesn't check the `.facefx` files, and a line with no letters, such as "...", still goes to LipGenerator.

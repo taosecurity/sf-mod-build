@@ -1,5 +1,29 @@
 # sf-mod-build: audits
 
+## Release review of 0.12.0 (2026-12-22)
+
+- Two reviews ran on the changes from v0.11.0 to the release: a code review at high effort and a security review, both on Opus. The code review was also told to report small points and problems older than this release. They ran after a bug hunt that found and fixed one small problem first: `art` counted a problem with `art.font` twice.
+- The code review took 11 rounds (6, 4, 3, 4, 1, 1, 1, 1, 0, 1 and 0 blocking). Most blocking findings were in two of the three new commands, `kit` and `public-copy`.
+  - `kit` (rounds 1, 2, 3, 5 and 8): it refused some good mods (one without archives that has `"xbox": true`, one whose zip has a plugin that `sfmod.json` doesn't name) and never found an old text with `{version}` in its file name. A README example filed a kit in a folder already in use. When `zip.name` has no `{version}`, the page fields could name a newer version than the zip's; that now gets a WARNING. A zip that `repack` wrote under a new name was refused with advice that didn't help.
+  - `public-copy` (rounds 1 to 4, 6 and 7): a wrong name in `leaveOut` was ignored, so the file it meant was shared. The search for private words missed words in several encodings, a name of two words across a line end, and a word with a comment after it. After three rounds with findings there, the search was made simpler, and the help and README now name what it can still miss.
+  - `art` (round 2): a crop that ends exactly at the snapshot's edge could come out with a blurred edge.
+  - Older code, fixed too: round 1 found that `voice` could keep rejected Xbox and PlayStation copies after a failed run, and round 4 that `pack` left a cut-short archive when Archive2 failed, which `zip` run by itself then packed.
+- After round 9 and the first security round, `zip` and `kit` were changed to refuse any archive that isn't whole, because a `pack` stopped with Ctrl+C left a cut-short one too. Round 10 found that this check refused a good archive made without file names (Archive2's `-nostrings`), which is accepted again. Round 11 (v0.11.0..54668d4) read that fix and found nothing blocking.
+- The security review took two rounds (1 and 0 blocking).
+  - Round 1 found that a crafted zip could make `kit --site creations` write a `.ba2` outside the `--out` folder. `kit` is new in 0.12.0, so no released version has this. Each name `kit` takes out of a zip is now checked first, as `repack` does.
+  - Round 2 (v0.11.0..54668d4) found nothing. It read that fix and the check for whole archives too.
+- The main findings judged not blocking are left in 0.12.0:
+  - `pack` run by itself after a failed `voice` run packs the voice files that run left. It is a Known limits line in the README, and 0.11.0 does it too.
+  - A cut-short archive made without file names is taken, because there is no list of names to check. `pack` never makes such an archive.
+  - `kit --update` doesn't name a text you took out of the `kit` section, and by its code doesn't compare the page fields.
+  - `kit --site creations` can't notice an Xbox archive packed from other textures than the tested build's.
+  - On Windows, `kit --out .` and `kit --archive --to .` fail when run from inside the empty folder they name. Nothing is made or moved.
+  - By their code, `kit` takes a file outside the mod's folder and `public-copy` a path inside `.git` when `sfmod.json` names one. Neither was tried. As the README says, build only an `sfmod.json` you trust.
+  - On Windows, `public-copy` keeps a shared file's old name when only its letter case changed. On Linux, it doesn't handle names that differ only by letter case.
+  - `art` doesn't remove old pictures from `art.out`, and doesn't refuse an `art.out` in a folder the build packs or empties. The default, `store/pictures`, is safe.
+  - `art` can load `libSkiaSharp.dll` from the current folder when the file is missing beside the program, so keep the two together.
+  - `kit`, `public-copy` and `art` write less to the `--log` file than to the screen.
+
 ## Release review of 0.11.0 (2026-12-22)
 
 - Two reviews ran on the changes from v0.10.0 to the release: a code review at high effort and a security review, both on Opus. They ran after a bug hunt that found and fixed one small problem first: `bump` listed a wrong number (0) beside its PROBLEM when `bump.number` can't hold the new version.
