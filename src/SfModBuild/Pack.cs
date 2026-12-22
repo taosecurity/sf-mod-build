@@ -71,23 +71,23 @@ internal static class Pack
             stdout.WriteLine($"RESULT: OK, nothing to pack (the project has no scripts{(project.Assets != null ? " and its assets folder has no files" : " and no assets")})");
             return ExitCodes.Ok;
         }
-        if (project.Scripts != null)
+        // compile empties the stage and stops at the first script that fails, so after a failed or killed run the rest of
+        // the list has no .pex; a .pex that no script in the list makes is allowed
+        foreach (var (section, root, whose) in new[] { (project.Scripts, project.Stage, "") }
+                     .Concat(project.Parts.Select(x => (x.Scripts, x.StageIn(project.Stage), $" for the part {x.Plugin}"))))
         {
-            var scripts = Path.Combine(project.Stage, "Scripts");
+            if (section == null) continue;
+            var scripts = Path.Combine(root, "Scripts");
             if (!Directory.Exists(scripts) || !Directory.EnumerateFiles(scripts, "*.pex", SearchOption.AllDirectories).Any())
             {
-                stdout.WriteLine($"RESULT: CANNOT PACK (there are no compiled scripts in {scripts}. Fix: run sf-mod-build compile first).");
+                stdout.WriteLine($"RESULT: CANNOT PACK (there are no compiled scripts{whose} in {scripts}. Fix: run sf-mod-build compile first).");
                 return ExitCodes.BadInput;
             }
-        }
-        foreach (var part in project.Parts.Where(x => x.Scripts != null))
-        {
-            var scripts = Path.Combine(part.StageIn(project.Stage), "Scripts");
-            if (!Directory.Exists(scripts) || !Directory.EnumerateFiles(scripts, "*.pex", SearchOption.AllDirectories).Any())
-            {
-                stdout.WriteLine($"RESULT: CANNOT PACK (there are no compiled scripts for the part {part.Plugin} in {scripts}. Fix: run sf-mod-build compile first).");
-                return ExitCodes.BadInput;
-            }
+            var list = Compile.ScriptList(section);
+            var missing = list.Select(x => x.RelativePex).Where(x => !File.Exists(Path.Combine(scripts, x))).ToList();
+            if (missing.Count == 0) continue;
+            stdout.WriteLine($"RESULT: CANNOT PACK ({missing.Count} of {list.Count} scripts {(missing.Count == 1 ? "has" : "have")} no compiled file in {scripts}: {Voice.Few(missing)}; the last compile didn't end OK, or the project's scripts changed after it). Fix: run sf-mod-build compile until it ends OK, then pack again (sf-mod-build build does both).");
+            return ExitCodes.BadInput;
         }
         // only ready archives to copy (archives entries with "file"): Archive2 never runs, so it isn't needed, and a game that
         // can't be found doesn't stop the copy (a --game that is wrong still does)

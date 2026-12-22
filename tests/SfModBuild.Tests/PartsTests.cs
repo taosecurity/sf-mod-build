@@ -335,6 +335,48 @@ public class PartsTests
         }
     }
 
+    // 0.12.1: pack asked only for one .pex, so after a failed compile it packed the scripts that had compiled and ended OK
+    [Theory]
+    [InlineData("MYM", "Beta")]
+    [InlineData("MYMX", "Zeta")]
+    public void PackRefusesUntilEveryScriptIsCompiled(string ns, string bad)
+    {
+        var (t, sfmod, game, env) = Setup(Json(Extra));
+        using (t)
+        {
+            t.File(Path.Combine("mod", "Scripts", "Source", ns, bad + ".psc"), $"ScriptName {ns}:{bad} extends Quest\n");
+            t.File(Path.Combine("mod", "dist", "MyMod.esm"), "made-up plugin");
+            var ba2 = t.File(Path.Combine("mod", "dist", "MyMod - Main.ba2"), "the last good archive");
+            Assert.Empty(Load(sfmod, out var p));
+            var pex = Path.Combine(ns, bad + ".pex");
+            int CompileMod(bool fails)
+            {
+                env.ExecResult = (exe, args, wd) => fails && args.Contains(bad + ".psc") ? new ProcessResult(1, "made-up script error") : FakeCompiler(exe, args, wd);
+                var code = Compile.CompileAll(p!, Compile.ScriptList(p!), "compiler", "vanilla", env, new StringWriter());
+                env.ExecResult = FakeArchive2;
+                env.Execs.Clear();
+                return code;
+            }
+            // the part's Gamma is there whichever script failed, so only the missing script can stop pack
+            Assert.Equal(ExitCodes.Failed, CompileMod(fails: true));
+            t.File(Path.Combine("mod", ".build", "stage", "parts", "MyMod-Extra", "Scripts", "MYMX", "Gamma.pex"), "pex");
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "pack", sfmod, "--game", game));
+            var scripts = ns == "MYM" ? Mod(t, ".build", "stage", "Scripts") : Mod(t, ".build", "stage", "parts", "MyMod-Extra", "Scripts");
+            Assert.Contains($"RESULT: CANNOT PACK (1 of 2 scripts has no compiled file in {scripts}: {pex}", output);
+            Assert.Contains("run sf-mod-build compile until it ends OK", output);
+            Assert.Empty(env.Execs);
+            Assert.Equal("the last good archive", File.ReadAllText(ba2));
+
+            // compile clears the refusal, and a .pex that no script in the list makes is still allowed
+            Assert.Equal(ExitCodes.Ok, CompileMod(fails: false));
+            t.File(Path.Combine("mod", ".build", "stage", "Scripts", "OTHER", "Extra.pex"), "pex");
+            var code = RunApp(env, out output, "pack", sfmod, "--game", game);
+            Assert.True(code == ExitCodes.Ok, output);
+            Assert.Contains(pex, Fake.Ba2Text(Mod(t, "dist", ns == "MYM" ? "MyMod - Main.ba2" : "MyMod-Extra - Main.ba2")));
+            Assert.Contains(Path.Combine("OTHER", "Extra.pex"), Fake.Ba2Text(ba2));
+        }
+    }
+
     [Fact]
     public void PackKeepsAPartsArchiveThatZipArchivesLists()
     {

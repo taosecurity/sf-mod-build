@@ -782,7 +782,7 @@ internal static class Voice
     /// <summary>A reused line: its copied .wem, and its .ffxanim when the source had one.</summary>
     public sealed record Reused(Line Line, string Wem, string? Ffxanim);
 
-    static string Few(IReadOnlyList<string> names) => string.Join(", ", names.Take(5)) + (names.Count > 5 ? $" and {names.Count - 5} more" : "");
+    internal static string Few(IReadOnlyList<string> names) => string.Join(", ", names.Take(5)) + (names.Count > 5 ? $" and {names.Count - 5} more" : "");
 
     /// <summary>The checker: --checker, else check.checker, else sf-mod-check or sfmodcheck on PATH. Null (with the
     /// RESULT line printed) when there is none: the voice step can't run without it.</summary>
