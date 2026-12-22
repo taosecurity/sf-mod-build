@@ -196,6 +196,12 @@ internal static class Voice
             stdout.WriteLine("RESULT: OK, nothing to do (the project has no voice section)");
             return ExitCodes.Ok;
         }
+        // the lines come out of the plugin in dist
+        if (Common.Unfinished(project, pluginOnly: true) is { } unfinished)
+        {
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({unfinished}).");
+            return ExitCodes.BadInput;
+        }
         var plugin = Path.Combine(project.Dist, project.Plugin);
         if (!File.Exists(plugin))
         {

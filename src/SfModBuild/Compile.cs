@@ -217,6 +217,10 @@ internal static class Compile
         return null;
     }
 
+    /// <summary>In the stage from before the first script is compiled until compile ends OK, so a failed or killed run
+    /// leaves it, and pack refuses: a compiler stopped while it writes leaves a .pex that is cut short.</summary>
+    public static string UnfinishedMark(SfModProject project) => Path.Combine(project.Stage, "compile-unfinished.txt");
+
     /// <summary>Empties the stage folder, then compiles each script in turn, stopping at the first failure. With
     /// <paramref name="checkOut"/> (compile --check-only), compiles into that folder instead and leaves the stage alone.</summary>
     public static int CompileAll(SfModProject project, IReadOnlyList<ScriptToCompile> scripts, string compiler, string vanillaSource, IHostEnv env, TextWriter stdout, string? gameFolder = null, string? checkOut = null)
@@ -265,6 +269,14 @@ internal static class Compile
                 return ExitCodes.BadInput;
             }
 
+        if (checkOut == null)
+            try { File.WriteAllText(UnfinishedMark(project), "sf-mod-build compile was writing the files here and hasn't ended OK since, so pack refuses them. Run sf-mod-build compile again: it deletes this file when it ends OK.\n"); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                stdout.WriteLine($"RESULT: CANNOT COMPILE ({UnfinishedMark(project)} can't be written: {e.Message}). Fix: check that this account can write to {root}.");
+                return ExitCodes.BadInput;
+            }
+
         var total = jobs.Sum(j => j.Scripts.Count);
         var n = 0;
         foreach (var (output, imports, list, optimize) in jobs)
@@ -301,6 +313,12 @@ internal static class Compile
         {
             stdout.WriteLine($"RESULT: OK, {n} script(s) compile (check only: the .pex files are in {checkOut}; the stage and dist weren't touched)");
             return ExitCodes.Ok;
+        }
+        try { File.Delete(UnfinishedMark(project)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            stdout.WriteLine($"RESULT: CANNOT COMPILE ({UnfinishedMark(project)} can't be deleted: {e.Message}). Fix: close any program using it and run again.");
+            return ExitCodes.BadInput;
         }
         stdout.WriteLine(jobs.Count == 1
             ? $"RESULT: OK, {n} script(s) compiled into {jobs[0].Output}"

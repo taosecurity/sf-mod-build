@@ -469,7 +469,7 @@ public partial class ZipCheckBuildTests
     }
 
     /// <summary>The fake game's ContentResources.zip, holding the made-up flags file compile needs.</summary>
-    static void CompileVanillaZip(string game)
+    internal static void CompileVanillaZip(string game)
     {
         var path = Path.Combine(game, "Tools", "ContentResources.zip");
         File.Delete(path);
