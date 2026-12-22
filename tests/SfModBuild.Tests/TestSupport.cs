@@ -44,6 +44,27 @@ internal sealed class FakeHostEnv : IHostEnv
     }
 }
 
+/// <summary>While it lives, the file can be read but not deleted or written: another program has it open on Windows, and
+/// elsewhere its folder is read-only.</summary>
+internal sealed class Held : IDisposable
+{
+    readonly FileStream? open;
+    readonly string folder;
+
+    public Held(string file)
+    {
+        folder = Path.GetDirectoryName(file)!;
+        if (OperatingSystem.IsWindows()) open = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        else File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+    }
+
+    public void Dispose()
+    {
+        open?.Dispose();
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+}
+
 /// <summary>A temp folder deleted at the end of the test.</summary>
 internal sealed class TempDir : IDisposable
 {

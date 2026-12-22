@@ -430,14 +430,15 @@ internal static class Voice
         {
             var tools = Path.Combine(game.Folder, "Tools");
             if (WwiseReady(voice, env, stdout, wwiseChoice, tools) is not { } wwise) return ExitCodes.BadInput;
+            // from here on pack refuses until a run ends OK: these lines were asked for, also when the work folder can't be
+            // emptied or Wwise makes none
+            if (!MarkUnfinished(voice, stdout)) return ExitCodes.BadInput;
             var workDir = Path.Combine(voice.Out, "work");
             if (Common.Empty(workDir) is { } why)
             {
                 stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({why}).");
                 return ExitCodes.BadInput;
             }
-            // from here on pack refuses until a run ends OK: these lines were asked for, also when Wwise then makes none
-            if (!MarkUnfinished(voice, stdout)) return ExitCodes.BadInput;
             if (!Forget(cachePath, cache, todoKeys, stdout)) return ExitCodes.BadInput;
             // one Wwise run and one lip pass per plugin folder: my own lines as in 0.6.0, each replaced master in
             // work\replace\<master>, so lines with the same voice type and number never meet
@@ -1385,18 +1386,19 @@ internal static class Voice
     }
 
     /// <summary>The Wwise project: voice.wwiseProject, else a copy of the Creation Kit's Tools\wwise\Starfield in
-    /// voice.out\wwise (made again when the Creation Kit's project file changes). Null (with the error) when neither is there.</summary>
-    static string? WwiseProject(SfModProject.VoiceSection voice, string tools, out string? error)
+    /// voice.out\wwise (made again when the Creation Kit's project file changes). The mark is written before the copy, which can
+    /// fail. Null (with the RESULT line) when neither is there or the copy can't be made.</summary>
+    static string? WwiseProject(SfModProject.VoiceSection voice, string tools, TextWriter stdout)
     {
-        error = null;
         if (voice.WwiseProject != null) return voice.WwiseProject;
         var ck = Path.Combine(tools, "wwise", "Starfield");
         var ckProject = Path.Combine(ck, "Starfield.wproj");
         if (!File.Exists(ckProject))
         {
-            error = $"the Creation Kit's Wwise project isn't at {ckProject}. {Doctor.CkHowTo} Or give your own copy with voice.wwiseProject";
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE (the Creation Kit's Wwise project isn't at {ckProject}. {Doctor.CkHowTo} Or give your own copy with voice.wwiseProject).");
             return null;
         }
+        if (!MarkUnfinished(voice, stdout)) return null;
         var copy = Path.Combine(voice.Out, "wwise", "Starfield");
         var stamp = Path.Combine(voice.Out, "wwise", "copied-from.txt");
         var info = new FileInfo(ckProject);
@@ -1412,7 +1414,7 @@ internal static class Voice
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            error = $"the Creation Kit's Wwise project couldn't be copied into {copy}: {e.Message}";
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE (the Creation Kit's Wwise project couldn't be copied into {copy}: {e.Message}).");
             return null;
         }
     }
@@ -1440,13 +1442,7 @@ internal static class Voice
             choice.Warned = true;
             stdout.WriteLine($"WARNING  {wwise} is Wwise {version}, but the Creation Kit's project is made for Wwise 2021.1, so this one may refuse or change the project. Fix: install Wwise 2021.1 (such as 2021.1.14.8108) and give it with --wwise.");
         }
-        var wproj = WwiseProject(voice, tools, out error);
-        if (wproj == null)
-        {
-            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({error}).");
-            return null;
-        }
-        return (wwise, wproj);
+        return WwiseProject(voice, tools, stdout) is { } wproj ? (wwise, wproj) : null;
     }
 
     /// <summary>The --wwise option of a run, and whether its version WARNING has been printed (once a run).</summary>

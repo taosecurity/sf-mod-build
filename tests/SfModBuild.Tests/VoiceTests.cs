@@ -1374,6 +1374,34 @@ public partial class VoiceTests
         Assert.Equal(0, ZipIt(out _));
     }
 
+    // voice had a line to make and couldn't empty its own folder: it left no mark, and pack and zip took the old take
+    [Theory]
+    [InlineData("work")]
+    [InlineData("wwise")]   // the copy of the Creation Kit's Wwise project, made again when that project changes
+    public void VoiceWritesItsMarkBeforeItEmptiesItsOwnFolders(string folder)
+    {
+        using var r = new Rig();
+        Assert.Equal(0, r.Run(out _));
+        Assert.Equal(0, Pack(r, out _));
+        r.Wav("npcfmyvoice", "0001A2B3", "a new take");
+        var held = r.Mod(".build", "voice", "work", "convert.wsources");
+        if (folder == "wwise")
+        {
+            held = r.Mod(".build", "voice", "wwise", "Starfield", "Starfield.wproj");
+            r.T.File(Path.Combine("game", "Tools", "wwise", "Starfield", "Starfield.wproj"), "a newer made-up project");
+        }
+        using (new Held(held))
+        {
+            Assert.Equal(ExitCodes.BadInput, r.Run(out var o));
+            Assert.Contains(folder == "work" ? "work can't be emptied" : "Wwise project couldn't be copied", o);
+            Assert.Single(o.Split('\n'), x => x.StartsWith("RESULT:", StringComparison.Ordinal));
+        }
+        RefusedByTheMark(r);
+        Assert.Equal(0, r.Run(out _));
+        Assert.Equal(0, Pack(r, out _));
+        Assert.Equal("wem of a new take", r.Packed["MyMod - Main.ba2"].Files[@"Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem"]);
+    }
+
     [Fact]
     public void AVoiceRunThatIsRefusedOrHasNothingToDoDoesntStopPack()
     {
