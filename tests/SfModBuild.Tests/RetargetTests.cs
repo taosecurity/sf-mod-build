@@ -164,6 +164,25 @@ public class RetargetTests
         Assert.Contains("changed  " + P(".github", "workflows", "ci.yaml") + ": 1 SDK version", o);
     }
 
+    /// <summary>A workflow that sets up both versions, or a project that keeps the old one, still needs the old SDK line.</summary>
+    [Theory]
+    [InlineData("- dotnet-version: 9.0.x\n- dotnet-version: 10.0.x\n", false, null, 1, "also sets up .NET 10")]
+    [InlineData("- dotnet-version: '10.0.*'\n- dotnet-version: 9.0.321\n", false, "10.0.405", 2, "also sets up .NET 10")]
+    [InlineData("- dotnet-version: 9.0.x\n", true, null, 1, "still lists net9.0 in TargetFrameworks")]
+    [InlineData("- dotnet-version: 9.0.321\n", true, null, 1, "still lists net9.0 in TargetFrameworks")]
+    [InlineData("- dotnet-version: 9.0.x\n- dotnet-version: 8.0.x\n# dotnet-version: 10.0.x\n", false, null, 0, "")]
+    public void AnSdkVersionThatIsStillNeededIsListedAndStays(string yml, bool keeps, string? sdk, int line, string says)
+    {
+        using var t = new TempDir();
+        t.File("MyTool.csproj", Project(""));
+        if (keeps) t.File("lib/MyLib.csproj", "<Project><PropertyGroup><TargetFrameworks>net9.0;net10.0</TargetFrameworks></PropertyGroup></Project>\n");
+        t.File(".github/workflows/ci.yml", yml);
+        Assert.Equal(0, Move(out var o, t.Path, sdk == null ? new[] { "--write" } : new[] { "--sdk", sdk, "--write" }));
+        if (line == 0) { Assert.Equal(yml.Replace("9.0.x", "10.0.x"), Read(t.Path, Ci)); return; }
+        Assert.Equal(yml, Read(t.Path, Ci));
+        Assert.Contains(o.Split('\n'), l => l.StartsWith($"by hand  {Ci}:{line}: - dotnet-version: 9.0.") && l.Contains(says));
+    }
+
     [Fact]
     public void SdkVersionsAWorkflowCannotHaveEditedAreListed()
     {

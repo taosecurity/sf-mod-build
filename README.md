@@ -999,7 +999,9 @@ edits only two kinds of place:
   `--from` (`net9.0-windows` keeps `-windows`);
 - the SDK version in `.github/workflows` (a one-line `dotnet-version`, `dotnet-sdk-version`, `DOTNET_VERSION` or
   `DOTNET_SDK_VERSION`, such as `dotnet-version: 9.0.x`) and `sdk.version` in `global.json`. `--sdk` is the new one.
-  Without it, `9.0.x` becomes `10.0.x` and an exact version is listed.
+  Without it, `9.0.x` becomes `10.0.x` and an exact version is listed. A workflow's version is listed, not edited,
+  when that workflow also sets up the new .NET or a project still lists the old one in `TargetFrameworks`, since the
+  old .NET may still be needed there.
 
 Every other place it finds that names the old version is listed with its file and line, for you to change: lock files
 (only a restore can make them), docs, scripts, code, output paths, conditions, `TargetFrameworks`, lists of SDKs and

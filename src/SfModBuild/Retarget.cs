@@ -21,6 +21,8 @@ internal static class Retarget
         "  - TargetFramework in .csproj, .fsproj, .vbproj, .props and .targets files (net9.0-windows keeps -windows)\n" +
         "  - the SDK version in .github/workflows (dotnet-version, dotnet-sdk-version, DOTNET_VERSION or DOTNET_SDK_VERSION)\n" +
         "    and global.json: --sdk is the new one. Without --sdk, 9.0.x becomes 10.0.x and an exact version is listed\n" +
+        "    A workflow's version is listed, not edited, when that workflow also sets up the new .NET or a project still lists\n" +
+        "    the old one in TargetFrameworks\n" +
         "  Everything else that names the old version is listed with its line for you to change: lock files (only a restore\n" +
         "  can make them), docs, scripts, output paths, conditions, TargetFrameworks, lists of SDKs, RollForward and\n" +
         "  package versions. CHANGELOG, HISTORY and NOTES files (.md) are history and get one line with a count.\n" +
@@ -117,6 +119,8 @@ internal static class Retarget
         public List<string> Warnings { get; } = new();
         public List<string> Problems { get; } = new();
         public bool StepsToPaste { get; set; }
+        /// <summary>A project's TargetFrameworks names the old target, so its tests may still need the old .NET.</summary>
+        public bool KeepsOld { get; set; }
 
         public void Hand(Source f, int index, string text)
         {
@@ -372,7 +376,10 @@ internal static class Retarget
             if (!comments(m.Index)) f.Edits.Add(new Edit(m.Index, m.Length, to, "TargetFramework"));
         foreach (Match m in Regex.Matches(f.Text, @"<TargetFrameworks\b[^<>]*>(?<v>[^<]*)</TargetFrameworks>", RegexOptions.CultureInvariant))
             if (!comments(m.Index) && NamesTarget(m.Groups["v"].Value, from))
+            {
                 plan.Hand(f, m.Index, $"TargetFrameworks {m.Groups["v"].Value.Trim()} (more than one target: add {to} or replace {from} yourself)");
+                plan.KeepsOld = true;
+            }
         foreach (Match m in Condition.Matches(f.Text))
             if (!comments(m.Index) && NamesTarget(m.Groups["v"].Value, from))
                 plan.Hand(f, m.Index, $"a Condition names {from}: {m.Groups["v"].Value.Trim()}");
@@ -444,12 +451,17 @@ internal static class Retarget
 
     static void PlanWorkflow(Plan plan, Source f, int fromMajor, int toMajor, string? sdk)
     {
+        // a workflow that sets up both versions, or tests a project that keeps the old one, may still need the old line
+        var needed = Regex.IsMatch(f.Text, $@"^[ \t]*(?:-[ \t]+)?dotnet[-_](?:sdk[-_])?version[ \t]*:[ \t]*[""']?{toMajor}\.", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Multiline)
+            ? $"this workflow also sets up .NET {toMajor}, so keep, replace or remove this line yourself"
+            : plan.KeepsOld ? $"a project still lists net{fromMajor}.0 in TargetFrameworks, so add .NET {toMajor} beside this version or replace it yourself" : null;
         foreach (Match m in WorkflowValue.Matches(f.Text))
         {
             var v = m.Groups["v"];
             if (v.Value.Split('.')[0] != $"{fromMajor}") continue;
             var isSdk = SdkKey.IsMatch(m.Groups["key"].Value);
-            if (isSdk && v.Value.Equals($"{fromMajor}.0.x", StringComparison.OrdinalIgnoreCase)) f.Edits.Add(new Edit(v.Index, v.Length, sdk ?? $"{toMajor}.0.x", SdkLabel));
+            if (isSdk && needed != null) plan.Hand(f, v.Index, $"{Shown(f.Text, v.Index)} ({needed})");
+            else if (isSdk && v.Value.Equals($"{fromMajor}.0.x", StringComparison.OrdinalIgnoreCase)) f.Edits.Add(new Edit(v.Index, v.Length, sdk ?? $"{toMajor}.0.x", SdkLabel));
             else if (isSdk && v.Value.Equals($"{fromMajor}.x", StringComparison.OrdinalIgnoreCase)) f.Edits.Add(new Edit(v.Index, v.Length, sdk ?? $"{toMajor}.x", SdkLabel));
             else if (isSdk && FullSdk.IsMatch(v.Value)) PlanExactSdk(plan, f, v.Index, v.Value, fromMajor, sdk);
             else plan.Hand(f, v.Index, Shown(f.Text, v.Index));
