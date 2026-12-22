@@ -52,7 +52,7 @@ public class ArchivesTests
         var source = m.Groups["sq"].Success ? m.Groups["sq"].Value : m.Groups["sb"].Value;
         var ba2 = m.Groups["q"].Success ? m.Groups["q"].Value : m.Groups["b"].Value;
         var files = Directory.GetFiles(source, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(source, f)).Order(StringComparer.OrdinalIgnoreCase);
-        File.WriteAllText(ba2, string.Join("\n", files));
+        File.WriteAllText(ba2, Fake.Ba2(string.Join("\n", files)));
         return new ProcessResult(0, "");
     }
 
@@ -168,7 +168,7 @@ public class ArchivesTests
             Assert.Equal($"{voices} \"-c={Mod(t, "dist", "MyMod - Voices.ba2")}\" -r={voices} -compression=None -q", env.Execs[0].Arguments);
             var faces = Mod(t, "Faces");
             Assert.Equal($"{faces} \"-c={Mod(t, "dist", "MyMod - Faces.ba2")}\" -r={faces} -format=DDS -q", env.Execs[1].Arguments);
-            Assert.Equal(Path.Combine("Sound", "Voice", "MyMod.esm", "NPCMMyGuy", "0001.wem"), File.ReadAllText(Mod(t, "dist", "MyMod - Voices.ba2")));
+            Assert.Equal(Path.Combine("Sound", "Voice", "MyMod.esm", "NPCMMyGuy", "0001.wem"), Fake.Ba2Text(Mod(t, "dist", "MyMod - Voices.ba2")));
             Assert.Equal("a ready archive", File.ReadAllText(Mod(t, "dist", "MyMod - Extra.ba2")));
             Assert.DoesNotContain("WARNING", output);
             Assert.Contains($"RESULT: OK, \"MyMod - Voices.ba2\" and \"MyMod - Extra.ba2\" and \"MyMod - Faces.ba2\" made in {Mod(t, "dist")}", output);
@@ -251,12 +251,12 @@ public class ArchivesTests
         using (t)
         {
             t.File(Path.Combine("mod", "dist", "MyMod.esm"), "made-up plugin");
-            t.File(Path.Combine("mod", "dist", "MyMod - Voices.ba2"), "voices");
+            t.File(Path.Combine("mod", "dist", "MyMod - Voices.ba2"), Fake.Ba2("voices"));
             var code = RunApp(env, out var output, "zip", sfmod);
             Assert.Equal(ExitCodes.BadInput, code);
             Assert.Contains("there is no \"MyMod - Extra.ba2\"", output);
             Assert.Contains("lists it in archives", output);
-            t.File(Path.Combine("mod", "dist", "MyMod - Extra.ba2"), "extra");
+            t.File(Path.Combine("mod", "dist", "MyMod - Extra.ba2"), Fake.Ba2("extra"));
             code = RunApp(env, out output, "zip", sfmod);
             Assert.True(code == ExitCodes.Ok, output);
             using var zip = ZipFile.OpenRead(Mod(t, "MyMod-0.1.0.zip"));

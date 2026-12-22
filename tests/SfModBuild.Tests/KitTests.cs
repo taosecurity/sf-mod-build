@@ -51,7 +51,7 @@ public class KitTests
         t.File("store/pictures/main.png", "a drawn door");
         t.File("store/pictures/second.PNG", "a drawn key");
         t.File("store/pictures/notes.txt", "mine");
-        return Zip.Sha256(MakeZip(t, "MyMod-1.1.0.zip", ("MyMod.esm", "plugin"), ("MyMod - Main.ba2", "main"), ("README-MyMod.md", "read me")));
+        return Zip.Sha256(MakeZip(t, "MyMod-1.1.0.zip", ("MyMod.esm", "plugin"), ("MyMod - Main.ba2", Fake.Ba2("main")), ("README-MyMod.md", "read me")));
     }
 
     static int Kit(out string output, TempDir t, string site, string tested, params string[] more) =>
@@ -204,7 +204,7 @@ public class KitTests
         Assert.Equal(0, Kit(out var o, t, "creations", sha));
         var kit = P(t.Path, "kit");
         Assert.Equal(new[] { "MANIFEST.txt", "MyMod - Main.ba2", "MyMod.esm", "creations.txt" }, Files(kit));
-        Assert.Equal("main", File.ReadAllText(P(kit, "MyMod - Main.ba2")));
+        Assert.Equal(Fake.Ba2("main"), File.ReadAllText(P(kit, "MyMod - Main.ba2")));
         Assert.Contains("left out README-MyMod.md", o);
         AssertManifest(kit);
     }
@@ -238,16 +238,50 @@ public class KitTests
         Assert.Contains("has no MyMod.esm", o);
 
         t.File("creations-out/MyMod.esm", "plugin");
-        t.File("creations-out/MyMod - Main.ba2", "main of a later build");
-        t.File("creations-out/MyMod - Main_xbox.ba2", "xbox");
+        t.File("creations-out/MyMod - Main.ba2", Fake.Ba2("main of a later build"));
+        t.File("creations-out/MyMod - Main_xbox.ba2", Fake.Ba2("xbox"));
         Assert.Equal(1, Kit(out o, t, "creations", sha));
         Assert.Contains("isn't the MyMod - Main.ba2 in the tested zip", o);
         Assert.Contains("has no MyMod - Main_ps.ba2", o);
 
-        t.File("creations-out/MyMod - Main.ba2", "main");
-        t.File("creations-out/MyMod - Main_ps.ba2", "ps");
+        t.File("creations-out/MyMod - Main.ba2", Fake.Ba2("main"));
+        t.File("creations-out/MyMod - Main_ps.ba2", Fake.Ba2("ps"));
         Assert.Equal(0, Kit(out _, t, "creations", sha));
         Assert.Equal(new[] { "MANIFEST.txt", "MyMod - Main.ba2", "MyMod - Main_ps.ba2", "MyMod - Main_xbox.ba2", "MyMod.esm", "creations.txt" }, Files(P(t.Path, "kit")));
+    }
+
+    // a pack stopped while Archive2 wrote the console archives leaves the PC zip whole and one of them cut short
+    [Theory]
+    [InlineData("MyMod - Main_xbox.ba2")]
+    [InlineData("MyMod - Main_ps.ba2")]
+    public void AConsoleArchiveThatIsNotWholeStopsTheKit(string cut)
+    {
+        using var t = new TempDir();
+        var sha = MakeMod(t, Project(more: "\"xbox\": true, "));
+        t.File("creations-out/MyMod.esm", "plugin");
+        t.File("creations-out/MyMod - Main.ba2", Fake.Ba2("main"));
+        foreach (var name in new[] { "MyMod - Main_xbox.ba2", "MyMod - Main_ps.ba2" })
+            t.File("creations-out/" + name, name == cut ? Fake.Ba2("console")[..^3] : Fake.Ba2("console"));
+        Assert.Equal(1, Kit(out var o, t, "creations", sha));
+        Assert.Contains($"PROBLEM  {P(t.Path, "creations-out", cut)} isn't a whole archive", o);
+        Assert.Contains("run sf-mod-build pack again", o);
+        Assert.Contains("1 PROBLEM(S)", o);
+        Assert.False(Directory.Exists(P(t.Path, "kit")));
+    }
+
+    [Theory]
+    [InlineData("nexus")]
+    [InlineData("creations")]
+    public void AZipWithAnArchiveThatIsNotWholeStopsTheKit(string site)
+    {
+        // a zip an older version made after a pack that failed
+        using var t = new TempDir();
+        MakeMod(t);
+        File.Delete(P(t.Path, "MyMod-1.1.0.zip"));
+        var zip = MakeZip(t, "MyMod-1.1.0.zip", ("MyMod.esm", "plugin"), ("MyMod - Main.ba2", Fake.Ba2("main")[..^1]));
+        Assert.Equal(1, Kit(out var o, t, site, Zip.Sha256(zip)));
+        Assert.Contains("PROBLEM  \"MyMod - Main.ba2\" in MyMod-1.1.0.zip isn't a whole archive", o);
+        Assert.False(Directory.Exists(P(t.Path, "kit")));
     }
 
     [Fact]

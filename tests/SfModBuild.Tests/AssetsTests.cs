@@ -57,14 +57,14 @@ public class AssetsTests
         var files = Directory.Exists(source)
             ? Directory.GetFiles(source, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(source, f)).Order(StringComparer.OrdinalIgnoreCase)
             : Enumerable.Empty<string>();
-        File.WriteAllText(ba2, string.Join("\n", files));
+        File.WriteAllText(ba2, Fake.Ba2(string.Join("\n", files)));
         return new ProcessResult(0, "");
     }
 
     static void CompiledScripts(TempDir t) =>
         t.File(Path.Combine("mod", ".build", "stage", "Scripts", "MYM", "Alpha.pex"), "made-up pex");
 
-    static string[] Listed(string ba2) => File.ReadAllText(ba2).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    static string[] Listed(string ba2) => Fake.Ba2Text(ba2).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
     static List<ProjectProblem> Load(string sfmod, out SfModProject? project)
     {
@@ -329,8 +329,8 @@ public class AssetsTests
         using (t)
         {
             t.File(Path.Combine("mod", "dist", "MyMod.esm"), "made-up plugin");
-            t.File(Path.Combine("mod", "dist", "MyMod - Main.ba2"), "main");
-            t.File(Path.Combine("mod", "dist", "MyMod - Textures.ba2"), "textures");
+            t.File(Path.Combine("mod", "dist", "MyMod - Main.ba2"), Fake.Ba2("main"));
+            t.File(Path.Combine("mod", "dist", "MyMod - Textures.ba2"), Fake.Ba2("textures"));
             var code = RunApp(env, out var output, "zip", sfmod);
             Assert.True(code == ExitCodes.Ok, output);
             using var zip = ZipFile.OpenRead(Mod(t, "MyMod-0.1.0.zip"));
@@ -549,7 +549,7 @@ public class AssetsTests
             File.Delete(Mod(t, "Assets", "Meshes", "MyMod", "Box.nif"));
             File.Delete(Mod(t, "Assets", "Materials", "MyMod", "Box.mat"));
             t.File(Path.Combine("mod", "dist", "MyMod.esm"), "made-up plugin");
-            t.File(Path.Combine("mod", "dist", "MyMod - Textures.ba2"), "textures");
+            t.File(Path.Combine("mod", "dist", "MyMod - Textures.ba2"), Fake.Ba2("textures"));
             var stray = t.File(Path.Combine("mod", "dist", name), "not made by this build");
             var code = RunApp(env, out var output, "zip", sfmod);
             Assert.Equal(ExitCodes.BadInput, code);
@@ -575,8 +575,8 @@ public class AssetsTests
             Assert.Contains("Fix: delete it from dist, or, if your builder writes it on purpose, list its name in zip.archives in sfmod.json", output);
             Assert.Empty(env.Execs);
             Assert.False(File.Exists(Mod(t, "creations-out", "Extra.ba2")));
-            t.File(Path.Combine("mod", "dist", "MyMod - Main.ba2"), "main");
-            t.File(Path.Combine("mod", "dist", "MyMod - Textures.ba2"), "textures");
+            t.File(Path.Combine("mod", "dist", "MyMod - Main.ba2"), Fake.Ba2("main"));
+            t.File(Path.Combine("mod", "dist", "MyMod - Textures.ba2"), Fake.Ba2("textures"));
             code = RunApp(env, out output, "zip", sfmod);
             Assert.Equal(ExitCodes.BadInput, code);
             Assert.Contains($"RESULT: CANNOT ZIP ({extra} is an archive in dist that this build doesn't make", output);
@@ -587,9 +587,9 @@ public class AssetsTests
     static void Dist(TempDir t, bool extra)
     {
         t.File(Path.Combine("mod", "dist", "MyMod.esm"), "made-up plugin");
-        t.File(Path.Combine("mod", "dist", "MyMod - Main.ba2"), "main");
-        t.File(Path.Combine("mod", "dist", "MyMod - Textures.ba2"), "textures");
-        if (extra) t.File(Path.Combine("mod", "dist", "MyMod - Extra.ba2"), "builder-written");
+        t.File(Path.Combine("mod", "dist", "MyMod - Main.ba2"), Fake.Ba2("main"));
+        t.File(Path.Combine("mod", "dist", "MyMod - Textures.ba2"), Fake.Ba2("textures"));
+        if (extra) t.File(Path.Combine("mod", "dist", "MyMod - Extra.ba2"), Fake.Ba2("builder-written"));
     }
 
     [Fact]
@@ -637,7 +637,7 @@ public class AssetsTests
         {
             CompiledScripts(t);
             t.File(Path.Combine("mod", "dist", "MyMod.esm"), "made-up plugin");
-            t.File(Path.Combine("mod", "dist", "MyMod - Extra.ba2"), "builder-written");
+            t.File(Path.Combine("mod", "dist", "MyMod - Extra.ba2"), Fake.Ba2("builder-written"));
             var code = RunApp(env, out var output, "pack", sfmod, "--game", game);
             Assert.True(code == ExitCodes.BadInput, output);
             Assert.Contains("can't be used with \"xbox\": true", output);
@@ -683,8 +683,8 @@ public class AssetsTests
         using (t)
         {
             t.File(Path.Combine("mod", "dist", "MyMod.esm"), "made-up plugin");
-            t.File(Path.Combine("mod", "dist", "MyMod - Main.ba2"), "main");
-            t.File(Path.Combine("mod", "dist", "MyMod - Textures.ba2"), "textures");
+            t.File(Path.Combine("mod", "dist", "MyMod - Main.ba2"), Fake.Ba2("main"));
+            t.File(Path.Combine("mod", "dist", "MyMod - Textures.ba2"), Fake.Ba2("textures"));
             // NTFS lists "a - Other.ba2" first (it sorts without case); ordinal order puts "B - Other.ba2" first
             t.File(Path.Combine("mod", "dist", "a - Other.ba2"), "stray");
             var first = t.File(Path.Combine("mod", "dist", "B - Other.ba2"), "stray");
@@ -701,8 +701,8 @@ public class AssetsTests
         using (t)
         {
             t.File(Path.Combine("mod", "dist", "MyMod.esm"), "made-up plugin");
-            t.File(Path.Combine("mod", "dist", "mymod - main.ba2"), "main, spelled in lower case");
-            t.File(Path.Combine("mod", "dist", "MYMOD - TEXTURES.BA2"), "textures, spelled in upper case");
+            t.File(Path.Combine("mod", "dist", "mymod - main.ba2"), Fake.Ba2("main, spelled in lower case"));
+            t.File(Path.Combine("mod", "dist", "MYMOD - TEXTURES.BA2"), Fake.Ba2("textures, spelled in upper case"));
             var code = RunApp(env, out var output, "zip", sfmod);
             Assert.True(code == ExitCodes.Ok, output);
             Assert.Contains("zipped   MyMod - Main.ba2", output);

@@ -188,6 +188,11 @@ internal static class Kit
         var values = new Dictionary<string, string> { ["name"] = project.Name, ["plugin"] = plugin, ["version"] = project.Version, ["zip"] = zipName };
         string Here(string path) => Common.Full(Path.Combine(project.Folder, SfModProject.Expand(path, values).Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar)));
 
+        foreach (var e in top.Where(IsArchive))
+        {
+            using var s = e.Open();
+            if (!Common.WholeArchive(s)) problems.Add($"\"{e.Name}\" in {zipName} {Common.NotWhole}. Fix: run sf-mod-build pack again, then sf-mod-build zip, and test the new zip");
+        }
         var items = new List<Item>();
         if (site == "nexus") items.Add(new(zipName, to => Common.CopyFile(zip, to)));
         else
@@ -312,7 +317,12 @@ internal static class Kit
             else if (Zip.Sha256(file) != Hash(e)) problems.Add($"{file} isn't the {e.Name} in the tested zip, so the console archives beside it are another build's. {fix}");
             if (!IsArchive(e)) continue;
             foreach (var console in new[] { "_xbox", "_ps" }.Select(s => Path.GetFileNameWithoutExtension(e.Name) + s + ".ba2"))
-                if (Common.FilesNamed(set, console).FirstOrDefault() is { } copy) items.Add(new(console, to => Common.CopyFile(copy, to)));
+                if (Common.FilesNamed(set, console).FirstOrDefault() is { } copy)
+                {
+                    using (var s = File.OpenRead(copy))
+                        if (!Common.WholeArchive(s)) problems.Add($"{copy} {Common.NotWhole}. Fix: run sf-mod-build pack again; if kit then says that creations-out isn't the tested zip's, make and test a new zip");
+                    items.Add(new(console, to => Common.CopyFile(copy, to)));
+                }
                 else problems.Add($"{set} has no {console}, so that console's players would get the plugin without it. {fix}");
         }
     }

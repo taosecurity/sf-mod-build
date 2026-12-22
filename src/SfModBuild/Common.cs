@@ -224,6 +224,47 @@ internal static class Common
         return $"{file} is an archive in dist that this build doesn't make ({made}), so {so}. Fix: {StrayArchiveFix}";
     }
 
+    /// <summary>What zip and kit say about an archive that WholeArchive refuses.</summary>
+    public const string NotWhole = "isn't a whole archive (a pack that was stopped or failed can leave a cut-short one)";
+
+    /// <summary>True when a .ba2 is all there. Archive2 writes the names of the files last, and the header says how many
+    /// there are and where they start, so in a whole archive of any kind they end exactly where the file ends. The header
+    /// alone proves nothing: a cut file keeps it.</summary>
+    public static bool WholeArchive(Stream s)
+    {
+        // "BTDX", version, kind, number of files (4 bytes each), then where the names start (8 bytes)
+        var header = new byte[24];
+        if (s.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) < header.Length || !header.AsSpan(0, 4).SequenceEqual("BTDX"u8)) return false;
+        var count = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(12));
+        var names = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(header.AsSpan(16));
+        if (names < (ulong)header.Length || names > long.MaxValue || !Skip(s, (long)names - header.Length)) return false;
+        for (uint i = 0; i < count; i++)
+        {
+            int low = s.ReadByte(), high = s.ReadByte();
+            if (high < 0 || !Skip(s, low | high << 8)) return false;
+        }
+        return s.ReadByte() < 0;
+    }
+
+    /// <summary>Moves past this many bytes (a zip entry's stream can only be read). False when the stream ends first.</summary>
+    static bool Skip(Stream s, long bytes)
+    {
+        if (s.CanSeek)
+        {
+            if (bytes > s.Length - s.Position) return false;
+            s.Seek(bytes, SeekOrigin.Current);
+            return true;
+        }
+        var buffer = new byte[81920];
+        while (bytes > 0)
+        {
+            var n = s.Read(buffer, 0, (int)Math.Min(bytes, buffer.Length));
+            if (n == 0) return false;
+            bytes -= n;
+        }
+        return true;
+    }
+
     /// <summary>Every file in the folder with this name, matched without case (a case-sensitive disk can hold
     /// "mymod - main.ba2" beside "MyMod - Main.ba2"; the game treats them as one). Empty when the folder isn't there.</summary>
     public static List<string> FilesNamed(string folder, string name) =>

@@ -218,7 +218,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 - Put together an upload: `sf-mod-build kit --site nexus|creations --tested <SHA-256 or checksum file> --out <new
   folder> [--zip <zip>] [--update <last upload's folder>]`, with a `kit` section in `sfmod.json` (README, "Put together
   an upload"). Ask the person for the hash of the zip they tested; never take it from the zip you are about to kit. A
-  zip from `repack` needs the name of the zip it came from, and the SHA-256 `repack` printed. Never upload for them.
+  zip from `repack` needs the name of the zip it came from, and the SHA-256 `repack` printed. An archive that isn't
+  whole, in the zip or in creations-out, stops it (exit 1): run `pack` again. Never upload for them.
   After they say they uploaded: `sf-mod-build kit --archive <kit folder> --to <new folder> --uploaded "<date and
   link>"`, which moves the kit. Example: on a made-up mod it ends `RESULT: OK, the nexus kit of MyMod-0.1.0.zip is in
   ...\upload\nexus (7 files). ...`. Exit 0 made or filed, 1 a problem (nothing made or moved; or `RESULT: FILED`, when
@@ -353,7 +354,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   case it is: an old or stray archive is deleted from dist (sf-mod-build ships only the archives it builds and the
   ones `zip.archives` lists); an archive the mod's own builder writes on purpose gets its file name listed in `zip.archives` in sfmod.json (for example `"archives": ["MyMod - Extra.ba2"]`);
   `zip` then ships it, and stops with exit 2, naming it, if it isn't in dist. `zip.archives` can't be used with
-  `"xbox": true` (validate reports a PROBLEM, since pack can't make Xbox copies of them). `zip.files` takes no archives, and
+  `"xbox": true` (validate reports a PROBLEM, since pack can't make Xbox copies of them). A `.ba2` that isn't whole (a
+  `pack` that was stopped can leave a cut-short one) stops zip with exit 2, naming it: run pack again. `zip.files` takes no archives, and
   validate reports a `.ba2` there as a PROBLEM. pack deletes the mod's own old
   archives from dist when the mod no longer needs them (and from creations-out when xbox is on and there is nothing
   to pack; the other files there stay as the last build left them).

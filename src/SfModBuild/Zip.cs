@@ -6,7 +6,7 @@
 // are sorted by name (ordinal), use forward slashes, the mod's source time (--source-date, else SOURCE_DATE_EPOCH, else the mod's last git commit, else its newest file) and deflate. The zip is
 // written to a temp file beside it and then moved into place. Beside each zip goes <zip>.files.sha256 (sha256sum format).
 // Exit 0 when the zip was written, 1 when writing it failed, 2 bad input or setup (no plugin in dist, a missing file,
-// two files with the same name, an archive this build doesn't make).
+// two files with the same name, an archive this build doesn't make or that isn't whole).
 using System.IO.Compression;
 
 namespace SfModBuild;
@@ -393,6 +393,17 @@ internal static class Zip
         var replaced = new List<string>();
         try
         {
+            foreach (var (source, inZip) in jobs.SelectMany(j => j.Entries).Where(x => x.NameInZip.EndsWith(".ba2", StringComparison.OrdinalIgnoreCase)))
+            {
+                using (var s = File.OpenRead(source))
+                    if (Common.WholeArchive(s)) continue;
+                var ready = project.Archives.FirstOrDefault(a => Common.Same(a.Name, inZip))?.File;
+                var fix = project.ZipArchives.Contains(inZip, StringComparer.OrdinalIgnoreCase) ? "your builder writes that one, so run sf-mod-build build again"
+                    : ready != null ? $"check that {ready} is whole, then run sf-mod-build pack again (or sf-mod-build build)"
+                    : "run sf-mod-build pack again (or sf-mod-build build)";
+                stdout.WriteLine($"RESULT: CANNOT ZIP ({source} {Common.NotWhole}. Fix: {fix}).");
+                return ExitCodes.BadInput;
+            }
             foreach (var job in jobs)
             {
                 current = job.ZipPath;

@@ -24,7 +24,7 @@ public class Release050Tests
         t.File(Path.Combine("mod", "LICENSE"), "licence text");
         t.File(Path.Combine("mod", "README.md"), "readme text");
         var sfmod = t.File(Path.Combine("mod", "sfmod.json"), json);
-        foreach (var d in dist) t.File(Path.Combine("mod", "dist", d), "made-up " + d);
+        foreach (var d in dist) t.File(Path.Combine("mod", "dist", d), d.EndsWith(".ba2", StringComparison.Ordinal) ? Fake.Ba2(d) : "made-up " + d);
         return (t, sfmod, Fake.EnvWithPath(t, "dotnet"));
     }
 

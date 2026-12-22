@@ -124,6 +124,23 @@ internal sealed class TempDir : IDisposable
 
 internal static class Fake
 {
+    /// <summary>A made-up archive that is whole: the header, no file data, and a name table that holds the text in names
+    /// of up to 100 letters. Every byte is below 128, so it can be written as text (ASCII text only).</summary>
+    public static string Ba2(string text)
+    {
+        var names = text.Chunk(100).Select(c => $"{(char)c.Length}\0{new string(c)}").ToList();
+        return $"BTDX\u0002\0\0\0GNRL{(char)names.Count}\0\0\0{(char)32}{new string('\0', 15)}{string.Concat(names)}";
+    }
+
+    /// <summary>The text Ba2 put in the names.</summary>
+    public static string Ba2Text(string file)
+    {
+        var s = System.IO.File.ReadAllText(file);
+        var text = new System.Text.StringBuilder();
+        for (var i = 32; i < s.Length; i += 2 + s[i]) text.Append(s, i + 2, s[i]);
+        return text.ToString();
+    }
+
     public static string ExeName(string name) => OperatingSystem.IsWindows() ? name + ".exe" : name;
 
     /// <summary>A fake game folder with the Creation Kit's tools (empty made-up files).</summary>

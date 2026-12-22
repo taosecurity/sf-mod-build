@@ -29,7 +29,7 @@ public partial class ZipCheckBuildTests
         if (built)
         {
             t.File(Path.Combine("mod", "dist", "MyMod.esm"), "made-up plugin");
-            t.File(Path.Combine("mod", "dist", "MyMod - Main.ba2"), "made-up ba2");
+            t.File(Path.Combine("mod", "dist", "MyMod - Main.ba2"), Fake.Ba2("made-up ba2"));
         }
         var game = Fake.Game(t, "game");
         t.Dir(Path.Combine("game", "Data"));
@@ -163,6 +163,48 @@ public partial class ZipCheckBuildTests
             File.Delete(Mod(t, "dist", "MyMod - Main.ba2"));
             Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "zip", sfmod));
             Assert.Contains("sf-mod-build pack", output);
+        }
+    }
+
+    // 0.12.0: a pack that was stopped while Archive2 wrote (or a failed one of an older version) leaves a cut-short
+    // archive in dist, and zip run by itself packed it and said OK
+    [Theory]
+    [InlineData(0)]     // empty
+    [InlineData(20)]    // cut in the header
+    [InlineData(32)]    // the header whole, the names gone
+    [InlineData(40)]    // cut inside the names
+    [InlineData(-1)]    // one byte short
+    public void ZipRefusesAnArchiveThatIsNotWhole(int length)
+    {
+        var (t, sfmod, _, env) = Setup();
+        using (t)
+        {
+            var ba2 = Mod(t, "dist", "MyMod - Main.ba2");
+            var whole = File.ReadAllBytes(ba2);
+            File.WriteAllBytes(ba2, whole[..(length < 0 ? whole.Length + length : length)]);
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "zip", sfmod));
+            Assert.Contains($"RESULT: CANNOT ZIP ({ba2} isn't a whole archive", output);
+            Assert.Contains("Fix: run sf-mod-build pack again (or sf-mod-build build)", output);
+            Assert.False(File.Exists(Mod(t, "MyMod-0.1.0.zip")));
+
+            File.WriteAllBytes(ba2, whole);
+            Assert.Equal(ExitCodes.Ok, RunApp(env, out _, "zip", sfmod));
+        }
+    }
+
+    [Theory]
+    [InlineData("\"zip\": { \"archives\": [\"MyMod - Extra.ba2\"],", "Fix: your builder writes that one, so run sf-mod-build build again")]
+    [InlineData("\"archives\": [ { \"suffix\": \"Extra\", \"file\": \"Ready.ba2\" } ], \"zip\": {", "Ready.ba2 is whole, then run sf-mod-build pack again")]
+    public void ZipSaysWhereAnotherCutArchiveComesFrom(string json, string fix)
+    {
+        var (t, sfmod, _, env) = Setup(Json.Replace("\"zip\": {", json));
+        using (t)
+        {
+            t.File(Path.Combine("mod", "Ready.ba2"), "cut");
+            t.File(Path.Combine("mod", "dist", "MyMod - Extra.ba2"), "cut");
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "zip", sfmod));
+            Assert.Contains("MyMod - Extra.ba2 isn't a whole archive", output);
+            Assert.Contains(fix, output);
         }
     }
 
@@ -349,7 +391,7 @@ public partial class ZipCheckBuildTests
             case "archive2":
             {
                 var m = Regex.Match(args, "\"-c=(?<q>[^\"]+)\"|(?<![\"\\S])-c=(?<b>\\S+)");
-                File.WriteAllText(m.Groups["q"].Success ? m.Groups["q"].Value : m.Groups["b"].Value, "made-up ba2");
+                File.WriteAllText(m.Groups["q"].Success ? m.Groups["q"].Value : m.Groups["b"].Value, Fake.Ba2("made-up ba2"));
                 return new ProcessResult(0, "");
             }
             case "sfmodcheck":

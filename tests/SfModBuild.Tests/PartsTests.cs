@@ -53,7 +53,7 @@ public class PartsTests
         var source = m.Groups["sq"].Success ? m.Groups["sq"].Value : m.Groups["sb"].Value;
         var ba2 = m.Groups["q"].Success ? m.Groups["q"].Value : m.Groups["b"].Value;
         var files = Directory.GetFiles(source, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(source, f)).Order(StringComparer.OrdinalIgnoreCase);
-        File.WriteAllText(ba2, string.Join("\n", files));
+        File.WriteAllText(ba2, Fake.Ba2(string.Join("\n", files)));
         return new ProcessResult(0, "");
     }
 
@@ -328,8 +328,8 @@ public class PartsTests
             Assert.Equal(2, env.Execs.Count);
             var root = Mod(t, ".build", "stage", "parts", "MyMod-Extra");
             Assert.Equal($"{Path.Combine(root, "Scripts")} \"-c={Mod(t, "dist", "MyMod-Extra - Main.ba2")}\" -r={root} -q", env.Execs[1].Arguments);
-            Assert.Equal(Path.Combine("MYMX", "Gamma.pex"), File.ReadAllText(Mod(t, "dist", "MyMod-Extra - Main.ba2")));
-            Assert.Equal(Path.Combine("MYM", "Alpha.pex"), File.ReadAllText(Mod(t, "dist", "MyMod - Main.ba2")));
+            Assert.Equal(Path.Combine("MYMX", "Gamma.pex"), Fake.Ba2Text(Mod(t, "dist", "MyMod-Extra - Main.ba2")));
+            Assert.Equal(Path.Combine("MYM", "Alpha.pex"), Fake.Ba2Text(Mod(t, "dist", "MyMod - Main.ba2")));
             Assert.False(File.Exists(Mod(t, "dist", "MyMod-Patch - Main.ba2")), "a records-only part's old archive is deleted");
             Assert.DoesNotContain("WARNING", output);
         }
@@ -363,11 +363,11 @@ public class PartsTests
         using (t)
         {
             foreach (var name in new[] { "MyMod.esm", "MyMod - Main.ba2", "MyMod-Extra.esm" })
-                t.File(Path.Combine("mod", "dist", name), "made-up");
+                t.File(Path.Combine("mod", "dist", name), name.EndsWith(".ba2", StringComparison.Ordinal) ? Fake.Ba2("made-up") : "made-up");
             var code = RunApp(env, out var output, "zip", sfmod);
             Assert.Equal(ExitCodes.BadInput, code);
             Assert.Contains("there is no \"MyMod-Extra - Main.ba2\"", output);
-            t.File(Path.Combine("mod", "dist", "MyMod-Extra - Main.ba2"), "made-up");
+            t.File(Path.Combine("mod", "dist", "MyMod-Extra - Main.ba2"), Fake.Ba2("made-up"));
             code = RunApp(env, out output, "zip", sfmod);
             Assert.Equal(ExitCodes.BadInput, code);
             Assert.Contains("there is no MyMod-Patch.esm", output);
@@ -419,7 +419,7 @@ public class PartsTests
         {
             var code = RunApp(env, out var output, "pack", sfmod, "--game", game);
             Assert.True(code == ExitCodes.Ok, output);
-            string Held(string name) => File.ReadAllText(Mod(t, "dist", name)).Replace('\\', '/');
+            string Held(string name) => Fake.Ba2Text(Mod(t, "dist", name)).Replace('\\', '/');
             Assert.Equal("MYM/Alpha.pex", Held("MyMod - Main.ba2"));
             Assert.Equal("Meshes/X/Lamp.nif\nScripts/MYMX/Gamma.pex", Held("MyMod-Extra - Main.ba2"));
             Assert.Equal("Textures/X/Lamp.dds", Held("MyMod-Extra - Textures.ba2"));
@@ -610,7 +610,7 @@ public class PartsTests
                 "MyMod-Patch/MyMod-Patch.esm",
                 "MyMod/MyMod - Main.ba2", "MyMod/MyMod - Main_ps.ba2", "MyMod/MyMod - Main_xbox.ba2", "MyMod/MyMod.esm",
             }, CreationsFiles(t));
-            string Set(string name) => File.ReadAllText(Mod(t, "creations-out", "MyMod-Extra", name)).Replace('\\', '/');
+            string Set(string name) => Fake.Ba2Text(Mod(t, "creations-out", "MyMod-Extra", name)).Replace('\\', '/');
             foreach (var kind in new[] { "", "_xbox", "_ps" })
             {
                 Assert.Equal("Meshes/X/Lamp.nif\nScripts/MYMX/Gamma.pex", Set($"MyMod-Extra - Main{kind}.ba2"));
