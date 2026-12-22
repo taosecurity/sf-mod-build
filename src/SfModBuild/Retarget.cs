@@ -24,6 +24,7 @@ internal static class Retarget
         "  Everything else that names the old version is listed with its line for you to change: lock files (only a restore\n" +
         "  can make them), docs, scripts, output paths, conditions, TargetFrameworks, lists of SDKs, RollForward and\n" +
         "  package versions. CHANGELOG, HISTORY and NOTES files (.md) are history and get one line with a count.\n" +
+        "  Only text files of the kinds the README names are searched (code, scripts, data, docs, .iss, .nuspec, Dockerfile).\n" +
         "  A workflow that sets up .NET but makes no global.json gets a WARNING with the steps to paste.\n" +
         "  without --write nothing is written: it lists what would change. It uses no network and runs no other program\n" +
         "  skipped folders: ones starting with \".\" (other than .github/workflows), bin, obj, node_modules and dist\n" +
@@ -40,8 +41,8 @@ internal static class Retarget
         });
 
     static readonly string[] ProjectExtensions = { ".csproj", ".fsproj", ".vbproj", ".props", ".targets" };
-    /// <summary>Text files read here and not by rename: project kinds a mod doesn't have.</summary>
-    static readonly string[] MoreTextExtensions = { ".fsproj", ".vbproj", ".pubxml", ".md" };
+    /// <summary>Text files read here and not by rename: project and packaging kinds a mod doesn't have.</summary>
+    static readonly string[] MoreTextExtensions = { ".fsproj", ".vbproj", ".pubxml", ".md", ".nuspec", ".iss", ".wxs", ".dockerfile" };
     const int MaxLineShown = 160;
 
     static readonly Regex Target = new(@"^net([0-9]{1,3})\.0$", RegexOptions.CultureInvariant);
@@ -64,7 +65,7 @@ internal static class Retarget
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Multiline);
     /// <summary>The keys whose value is an SDK version; another one may name a runtime's or a dotnet tool's.</summary>
     static readonly Regex SdkKey = new(@"^dotnet[-_](?:sdk[-_])?version$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-    static readonly Regex SaysDotnet = new(@"dotnet|\.NET", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    static readonly Regex SaysDotnet = new(@"dotnet|\.NET|FrameworkVersion", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     // docs wrap, so a space may be a line break
     const string Gap = @"(?:[ \t]+|[ \t]*\r?\n[ \t]*)";
@@ -226,8 +227,8 @@ internal static class Retarget
             $@"|(?<![A-Za-z0-9_])NET{major}_0(?!\w)" +   // #if NET9_0 (NET9_0_OR_GREATER stays true on a newer target)
             $@"|Microsoft\.DotNet\.[a-z.]+\.{major}{NumberEnds}" +
             $@"|(?<![0-9A-Za-z_.])v?{major}\.0\.(?:x|[0-9]xx|[0-9]{{3}}){NumberEnds}", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-        // 9.0 and 9.x may be another program's version, so the line must say dotnet or .NET
-        readonly Regex wide = new($@"(?<![0-9A-Za-z_.])v?{major}\.(?:0|x){NumberEnds}", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        // 9.0, 9.0.4 and 9.x may be another program's version, so the line must say dotnet, .NET or FrameworkVersion
+        readonly Regex wide = new($@"(?<![0-9A-Za-z_.])v?{major}\.(?:0(?:\.[0-9]+)?|x){NumberEnds}", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
         // 9, 9.0 or 9.x in a workflow's list under a key that names dotnet: [8.0, 9.0], or lines that each hold one version
         readonly Regex entry = new($@"(?<![0-9A-Za-z_.])(?={major})(?<=dotnet[\w-]*[ \t]*:[ \t]*(?:\[[^\]]*|[|>]?[+-]?[ \t]*(?:#[^\n]*)?\r?\n(?:{Entry}[0-9][\w.\-]*[""']?[ \t]*(?:#[^\n]*)?\r?\n)*{Entry})){major}(?:\.0|\.x)?{NumberEnds}",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
@@ -235,8 +236,24 @@ internal static class Retarget
 
         public IEnumerable<int> In(string text, bool workflow) =>
             sure.Matches(text).Select(m => m.Index)
-                .Concat(wide.Matches(text).Select(m => m.Index).Where(i => SaysDotnet.IsMatch(LineAt(text, i))))
+                .Concat(Wide(text))
                 .Concat(workflow ? entry.Matches(text).Select(m => m.Index) : Array.Empty<int>());
+
+        /// <summary>Looks at each line once, since a data file can hold thousands of numbers on one long line.</summary>
+        IEnumerable<int> Wide(string text)
+        {
+            var (next, says) = (0, false);   // where the line after the last one looked at starts
+            foreach (Match m in wide.Matches(text))
+            {
+                if (m.Index >= next)
+                {
+                    var line = LineAt(text, m.Index);
+                    says = SaysDotnet.IsMatch(line);
+                    next = text.IndexOf('\n', m.Index) is >= 0 and var end ? end + 1 : text.Length;
+                }
+                if (says) yield return m.Index;
+            }
+        }
     }
 
     static string LineAt(string text, int index)
@@ -270,14 +287,14 @@ internal static class Retarget
         {
             var ext = Path.GetExtension(file);
             if (!Rename.TextExtensions.Contains(ext) && !MoreTextExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase)
-                && !Path.GetFileName(file).Equals("Dockerfile", StringComparison.OrdinalIgnoreCase)) continue;
+                && !Path.GetFileNameWithoutExtension(file).Equals("Dockerfile", StringComparison.OrdinalIgnoreCase)) continue;
             if (Log.FilePath is { } logPath && string.Equals(Path.GetFullPath(file), logPath, StringComparison.OrdinalIgnoreCase)) continue;
             var rel = Path.GetRelativePath(root, file);
             if (new FileInfo(file).Length > Rename.MaxTextBytes) { Log.Write($"retarget: {rel} skipped (over 16 MB)"); continue; }
             var data = Rename.ReadBytes(file);
-            if (data == null && Rename.IsReportBeingWritten(file)) { Log.Write($"retarget: {rel} skipped (a report being written)"); continue; }
             var project = ProjectExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase);
             var edits = project || workflow || Path.GetFileName(file).Equals("global.json", StringComparison.OrdinalIgnoreCase);
+            if (data == null && !edits && Rename.IsReportBeingWritten(file)) { Log.Write($"retarget: {rel} skipped (a report being written)"); continue; }
             if (data == null)
             {
                 if (edits) plan.Problems.Add($"{Common.OneLine(rel)} couldn't be read; close the program that holds it, or check its permissions, and run again");
@@ -334,7 +351,7 @@ internal static class Retarget
             PlanWorkflow(plan, f, fromMajor, toMajor, sdk);
             if (!ownPin && f.Text.Contains("actions/setup-dotnet", StringComparison.OrdinalIgnoreCase) && !f.Text.Contains("global.json", StringComparison.OrdinalIgnoreCase))
             {
-                plan.Warnings.Add($"{Common.OneLine(f.Relative)} sets up .NET but makes no global.json, so when the runner also has a newer SDK, dotnet uses that one. Paste the two steps below, the first before setup-dotnet and the second after it{(sdk == null ? $", with your SDK version in place of {toMajor}.0.xxx" : "")}");
+                plan.Warnings.Add($"{Common.OneLine(f.Relative)} sets up .NET but makes no global.json, so when the runner also has a newer SDK, dotnet uses that one. Paste the two steps below, the first before setup-dotnet and the second after it, and give setup-dotnet that same version (dotnet-version: {sdk ?? $"{toMajor}.0.xxx"}){(sdk == null ? $", with your SDK version in place of {toMajor}.0.xxx" : "")}");
                 plan.StepsToPaste = true;
             }
         }

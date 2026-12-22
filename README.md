@@ -1004,7 +1004,8 @@ edits only two kinds of place:
 Every other place it finds that names the old version is listed with its file and line, for you to change: lock files
 (only a restore can make them), docs, scripts, code, output paths, conditions, `TargetFrameworks`, lists of SDKs and
 other workflow keys that name dotnet. So is each package with its version, since it may need a newer one. A workflow
-that sets up .NET but makes no `global.json` gets a WARNING with the steps to paste. It is a dry run unless `--write`,
+that sets up .NET but makes no `global.json` gets a WARNING with the steps to paste; they allow one exact SDK, so
+`dotnet-version` must name that same one. It is a dry run unless `--write`,
 uses no network, runs no other program and never looks up a version. Exit codes: 0 edited (or would edit, or nothing
 to edit), 1 a problem stopped it (nothing written), 2 it couldn't run. Example, a made-up tool `MyTool` (folder name
 shortened):
@@ -1020,7 +1021,7 @@ by hand  MyTool.csproj: no RollForward: unless .NET is built in, the program sta
 by hand  MyTool.csproj:7: package Made.Up.Kit [0.3.1]: check that it works on net10.0
 by hand  README.md:3: Needs the .NET 9 runtime or later.
 history  CHANGELOG.md: 1 line names the old .NET version; not listed
-WARNING  .github\workflows\ci.yml sets up .NET but makes no global.json, so when the runner also has a newer SDK, dotnet uses that one. Paste the two steps below, the first before setup-dotnet and the second after it
+WARNING  .github\workflows\ci.yml sets up .NET but makes no global.json, so when the runner also has a newer SDK, dotnet uses that one. Paste the two steps below, the first before setup-dotnet and the second after it, and give setup-dotnet that same version (dotnet-version: 10.0.405)
       - name: Pin the .NET SDK (global.json)
         shell: bash
         run: printf '{"sdk":{"version":"%s","rollForward":"disable"}}\n' "10.0.405" > global.json
@@ -1034,6 +1035,10 @@ RESULT: OK, dry run: would make 2 edits in 2 files; 3 places left by hand. Run a
 
 - `retarget` lists a package's version only in the project file that has it, not in docs or comments, and it doesn't
   look at action versions in workflows.
+- `retarget` searches only these kinds of text file: `.csproj`, `.fsproj`, `.vbproj`, `.props`, `.targets`, `.pubxml`,
+  `.nuspec`, `.cs`, `.csx`, `.fs`, `.vb`, `.psc`, `.ppj`, `.py`, `.sh`, `.ps1`, `.bat`, `.cmd`, `.json`, `.jsonc`,
+  `.xml`, `.yml`, `.yaml`, `.toml`, `.ini`, `.csv`, `.tsv`, `.txt`, `.md`, `.iss`, `.wxs` and Dockerfiles, up to 16 MB.
+  Search any other kind (a Makefile, `.html`) for the old version yourself.
 - `retarget` skips folders that start with "." apart from the top folder's `.github\workflows` (so `.config` and
   `.devcontainer` are not looked at).
 - The voice cache hash leaves out the Wwise project and face-set files, and the Creation Kit project copy is remade only when `Starfield.wproj` changes. Delete `.build\voice` after changing either.

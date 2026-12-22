@@ -277,9 +277,10 @@ public class RetargetTests
             "brew install dotnet@9", "./dotnet-install.sh --channel 9.0", "./dotnet-install.ps1 -Channel 9.0",
             "Install dotnet 9 first", "FROM mcr.microsoft.com/dotnet/nightly/sdk:9.0", "FROM mcr.microsoft.com/dotnet/sdk:9",
             "./dotnet-install.sh --channel=9.0", "./dotnet-install.ps1 -Channel \"9.0\"", "apt-get install dotnet-runtime-9",
+            "ENV DOTNET_VERSION=9.0.4", "dotnet tool install dotnet-ef --version 9.0.4",
         };
         var other = new[] { ".NET 90", "net9.01", "19.0.321", "9.0.321.4", ".NET 9.5", "net9.0.1", "example.net 9", "node 9.x", "a .NET library",
-            "#if NET9_0_OR_GREATER", "#if NET90_0", "Microsoft.DotNet.SDK.90", "dotnet-sdk-8.0", "--channel 9.5", "python 9.0", "dotnet 90", "actions/setup-dotnet@v9" };
+            "#if NET9_0_OR_GREATER", "#if NET90_0", "Microsoft.DotNet.SDK.90", "dotnet-sdk-8.0", "--channel 9.5", "python 9.0", "python 9.0.4", "dotnet 90", "actions/setup-dotnet@v9" };
         var text = string.Join("\n", named.Concat(other)) + "\n";
         t.File("README.md", text);
         t.File("tools/release.py", text);
@@ -350,6 +351,69 @@ public class RetargetTests
         Assert.Contains("with your SDK version in place of 10.0.xxx", o);
         Assert.Equal(0, Move(out o, root, "--sdk", "10.0.405"));
         Assert.DoesNotContain("xxx", o);
+    }
+
+    /// <summary>The steps allow one exact SDK, so setup-dotnet must install that one: 10.0.x installs the newest.</summary>
+    [Theory]
+    [InlineData("9.0.x", null, "10.0.xxx")]
+    [InlineData("10.0.x", "10.0.405", "10.0.405")]     // moved in an earlier run
+    public void TheStepsToPasteSayToGiveSetupDotnetTheSameVersion(string now, string? sdk, string says)
+    {
+        using var t = new TempDir();
+        t.File("MyTool.csproj", Project(""));
+        t.File(".github/workflows/ci.yml", $"    steps:\n      - uses: actions/setup-dotnet@v5\n        with:\n          dotnet-version: {now}\n");
+        Assert.Equal(0, Move(out var o, t.Path, sdk == null ? Array.Empty<string>() : new[] { "--sdk", sdk }));
+        Assert.Contains($"give setup-dotnet that same version (dotnet-version: {says})", o);
+    }
+
+    [Theory]
+    [InlineData("<RuntimeFrameworkVersion>9.0.4</RuntimeFrameworkVersion>")]
+    [InlineData("<DefineConstants Condition=\"'$(TargetFrameworkVersion)' == 'v9.0'\">OLD</DefineConstants>")]
+    public void AFrameworkVersionInAProjectIsListed(string property)
+    {
+        using var t = new TempDir();
+        t.File("MyTool.csproj", Project($"  <PropertyGroup>\n    {property}\n  </PropertyGroup>\n"));
+        Assert.Equal(0, Move(out var o, t.Path));
+        Assert.Contains($"by hand  MyTool.csproj:6: {property}{Environment.NewLine}", o);
+    }
+
+    /// <summary>Packaging scripts take files from the output folder, which has the version in its name.</summary>
+    [Theory]
+    [InlineData("setup.iss")]
+    [InlineData("MyTool.nuspec")]
+    [InlineData("MyTool.wxs")]
+    [InlineData("Dockerfile.linux")]
+    [InlineData("app.Dockerfile")]
+    public void APackagingFileIsSearched(string name)
+    {
+        using var t = new TempDir();
+        t.File("MyTool.csproj", Project(""));
+        t.File(name, "bin/Release/net9.0/publish\n");
+        Assert.Equal(0, Move(out var o, t.Path));
+        Assert.Contains($"by hand  {name}:1: bin/Release/net9.0/publish", o);
+    }
+
+    [Fact]
+    public void AnEmptyProjectFileHeldByAnotherProgramIsAProblem()
+    {
+        using var t = new TempDir();
+        t.File("lib/Lib.csproj", Project(""));
+        var file = t.File("src/App.csproj", "");
+        using (new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+            Assert.Equal(1, Move(out _, t.Path, "--write"));
+        Assert.Equal(Project(""), Read(t.Path, "lib/Lib.csproj"));
+    }
+
+    /// <summary>A minified data file: each version on its one line must not cost a read of the whole line.</summary>
+    [Fact]
+    public void ALongLineWithManyNumbersIsReadOnce()
+    {
+        using var t = new TempDir();
+        t.File("MyTool.csproj", Project(""));
+        t.File("points.json", "[" + string.Join(",", Enumerable.Repeat("9.0,1.25", 400_000)) + "]");
+        var run = Task.Run(() => Move(out _, t.Path));
+        Assert.True(run.Wait(TimeSpan.FromSeconds(60)), "took over 60 s");
+        Assert.Equal(0, run.Result);
     }
 
     /// <summary>A global.json picks an SDK only with an sdk.version; one with other settings leaves the runner's newest.</summary>
