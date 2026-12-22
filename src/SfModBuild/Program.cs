@@ -15,6 +15,8 @@
 //   sf-mod-build rename [folder] --from <old prefix> --to <new prefix> [--namespace <OLD>=<NEW>] [--exceptions <file>] [--keep <name>]... [--write]
 //   sf-mod-build retarget [folder] --from <netN.0> --to <netN.0> [--sdk <version>] [--write]
 //   sf-mod-build bump <new version> [sfmod.json] [--write]
+//   sf-mod-build kit [sfmod.json] --site nexus|creations --tested <sha256 or checksum file> --out <new folder> [--zip <zip>] [--update <folder>]
+//   sf-mod-build kit --archive <kit folder> --to <new folder> --uploaded "<date and link>"
 //   sf-mod-build --help | --version
 // Exit codes: 0 OK, 1 the build or the check failed, 2 bad input or setup (a wrong option, a missing tool).
 using SfModBuild;
@@ -72,6 +74,9 @@ namespace SfModBuild
             "              version; a dry run unless --write\n" +
             "  bump        change the mod's version in sfmod.json and in every place its bump section names, and list\n" +
             "              every other line that names the old version; a dry run unless --write\n" +
+            "  kit         put the tested zip, store texts, page fields and pictures of one upload (Nexus or Creations)\n" +
+            "              in a new folder with their checksums, and show what changes on the page; with --archive, file\n" +
+            "              it away after your upload\n" +
             "options for every command:\n" +
             "  --verbose       troubleshooting log on stderr (lines start \"log: \")\n" +
             "  --log <file>    the same log, with times, written to a file\n" +
@@ -113,6 +118,7 @@ namespace SfModBuild
                     "rename" => RunCommand(args, Rename.Spec, Rename.Usage, p => Rename.Run(p, stdout), stdout),
                     "retarget" => RunCommand(args, Retarget.Spec, Retarget.Usage, p => Retarget.Run(p, stdout), stdout),
                     "bump" => RunCommand(args, Bump.Spec, Bump.Usage, p => Bump.Run(p, stdout), stdout),
+                    "kit" => RunCommand(args, Kit.Spec, Kit.Usage, p => Description.WithUtf8Console(stdout, w => Kit.Run(p, w)), stdout),
                     "build" => Compile.ReleaseAsked(args[1..], Build.Spec) is { } buildWhy
                         ? Refuse(buildWhy)
                         : RunCommand(args, Build.Spec, Build.Usage, p => Build.Run(p, env, stdout), stdout),

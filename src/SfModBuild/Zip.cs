@@ -253,7 +253,7 @@ internal static class Zip
     public static string? SharedZipName(SfModProject project) =>
         ZipPaths(project).GroupBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1)?.Key;
 
-    static bool IsPluginFile(string name) =>
+    internal static bool IsPluginFile(string name) =>
         name.EndsWith(".esm", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".esp", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".esl", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The zips to write. Without parts (or with zip.split false) it is the one zip of Entries. With parts each

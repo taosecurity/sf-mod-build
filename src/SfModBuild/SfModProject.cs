@@ -98,6 +98,14 @@
 //       "places": {                                file here -> pieces of its text, each there once, with {version} or
 //         "README.md": ["Version: {version}"]      {number} where the version stands; any other { } is plain text
 //       }
+//     },
+//     "kit": {                                     what the kit command puts in an upload folder (leave out when
+//       "nexus": {                                unused), for nexus, creations or both; every key is optional
+//         "texts": ["store/description.txt"],      store texts, copied byte for byte
+//         "fields": ["store/page.md"],             page fields and upload steps, with {version}, {name}, {plugin} and
+//                                                  {zip} filled in
+//         "pictures": "store/pictures"             a folder of pictures; the paths may hold {name}, {plugin} (the
+//       }                                          plugin in the zip) and {version}
 //     }
 //   }
 //
@@ -301,6 +309,12 @@ internal sealed class SfModProject
     /// <summary>bump.places: each file (full path) the bump command changes, with the pieces of its text that hold the version.</summary>
     public IReadOnlyList<(string File, IReadOnlyList<string> Patterns)> BumpPlaces { get; init; } = Array.Empty<(string, IReadOnlyList<string>)>();
 
+    /// <summary>kit: what an upload folder holds beside the mod's files, by site ("nexus", "creations").</summary>
+    public IReadOnlyDictionary<string, KitSite> KitSites { get; init; } = new Dictionary<string, KitSite>();
+
+    /// <summary>One site of kit: the paths as sfmod.json has them ({plugin} is known only with the zip).</summary>
+    public sealed record KitSite(IReadOnlyList<string> Texts, IReadOnlyList<string> Fields, string? Pictures);
+
     /// <summary>True for a version sfmod.json takes: up to four numbers with dots.</summary>
     public static bool IsVersion(string text) => Regex.IsMatch(text, @"^[0-9]+(\.[0-9]+){0,3}\z");
 
@@ -357,7 +371,9 @@ internal sealed class SfModProject
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return e.Message; }
     }
 
-    static readonly string[] TopFields = { "$schema", "name", "version", "plugin", "scripts", "builder", "steps", "dist", "stage", "xbox", "creationsOut", "assets", "archives", "parts", "zip", "check", "voice", "creations", "bump" };
+    static readonly string[] TopFields = { "$schema", "name", "version", "plugin", "scripts", "builder", "steps", "dist", "stage", "xbox", "creationsOut", "assets", "archives", "parts", "zip", "check", "voice", "creations", "bump", "kit" };
+    static readonly string[] KitFields = { "nexus", "creations" };
+    static readonly string[] KitSiteFields = { "texts", "fields", "pictures" };
     static readonly string[] BumpFields = { "number", "places" };
     static readonly string[] CreationsFields = { "features", "drop", "dropSentences" };
     static readonly string[] VoiceFields = { "source", "faces", "out", "wwiseProject", "conversion", "reuse", "replace", "spoken" };
@@ -566,6 +582,7 @@ internal sealed class SfModProject
             var (checker, checkRequired, checkArgs, movedRefs) = Check(root);
             var (featuresFile, creationsDrop, creationsDropSentences) = Creations(root);
             var (bumpNumber, bumpPlaces) = Bump(root);
+            var kitSites = Kit(root);
 
             if (plugin == null || name == null || version == null || builder == null || steps == null || dist == null
                 || stage == null || creationsOut == null || parts == null || !assetsOk || !voiceOk || extra == null || zipName == null || zipFolder == null || zipFiles == null || zipArchives == null || checkArgs == null)
@@ -578,7 +595,7 @@ internal sealed class SfModProject
                 CreationsOut = creationsOut, Parts = parts, Archives = extra, ZipName = zipName, ZipFolder = zipFolder, ZipFiles = zipFiles, ZipArchives = zipArchives,
                 Checker = checker, CheckRequired = checkRequired, CheckArgs = checkArgs, CheckMovedRefs = movedRefs, ZipSplit = zipSplit, Voice = voice,
                 CreationsFeatures = featuresFile, CreationsDrop = creationsDrop, CreationsDropSentences = creationsDropSentences,
-                BumpNumber = bumpNumber, BumpPlaces = bumpPlaces,
+                BumpNumber = bumpNumber, BumpPlaces = bumpPlaces, KitSites = kitSites,
             };
             foreach (var a in zipArchives)
                 if (extra.Any(x => string.Equals(x.Name, a, StringComparison.OrdinalIgnoreCase)))
@@ -1895,6 +1912,42 @@ internal sealed class SfModProject
                 places.Add((full, patterns));
             }
             return (number, places);
+        }
+
+        /// <summary>The kit section. Whether the files are there is the kit command's check, not a build's.</summary>
+        Dictionary<string, KitSite> Kit(JsonElement root)
+        {
+            var sites = new Dictionary<string, KitSite>();
+            if (!root.TryGetProperty("kit", out var k) || k.ValueKind == JsonValueKind.Null) return sites;
+            const string example = "\"nexus\": { \"texts\": [\"store/description.txt\"] }";
+            if (k.ValueKind != JsonValueKind.Object)
+            {
+                Error("kit", $"it is a {Kind(k)}, not an object.", $"write it like \"kit\": {{ {example} }}, or leave it out.");
+                return sites;
+            }
+            Fields(k, "kit.", KitFields);
+            foreach (var site in KitFields)
+            {
+                if (!k.TryGetProperty(site, out var s) || s.ValueKind == JsonValueKind.Null) continue;
+                var field = $"kit.{site}";
+                if (s.ValueKind != JsonValueKind.Object)
+                {
+                    Error(field, $"it is a {Kind(s)}, not an object.", $"write it like {example}.");
+                    continue;
+                }
+                Fields(s, field + ".", KitSiteFields);
+                var texts = StringList(s, "texts", $"{field}.texts", "[\"store/description.txt\"]");
+                var notes = StringList(s, "fields", $"{field}.fields", "[\"store/page.md\"]");
+                var pictures = String(s, "pictures", false, "\"store/pictures\"", $"{field}.pictures");
+                foreach (var (name, path) in texts.Select(x => ("texts", x)).Concat(notes.Select(x => ("fields", x))))
+                {
+                    if (NamesFolder(path)) Error($"{field}.{name}", $"\"{path}\" names a folder, not a file.", "give each file's path relative to sfmod.json.");
+                    if (Placeholders(path, $"{field}.{name}", ZipPlaceholders)) PathOf(path, $"{field}.{name}");
+                }
+                if (pictures != null && Placeholders(pictures, $"{field}.pictures", ZipPlaceholders)) PathOf(pictures, $"{field}.pictures");
+                sites[site] = new KitSite(texts, notes, pictures);
+            }
+            return sites;
         }
 
         // ---- small readers ----
