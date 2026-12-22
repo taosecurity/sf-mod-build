@@ -249,7 +249,8 @@ internal static class Common
             names.Add(part.Plugin);
             names.Add(part.Ba2Name);
             if (part.Assets != null) names.Add(part.TexturesBa2Name);
-            if (project.Xbox) names.UnionWith(new[] { part.XboxBa2Name, part.XboxTexturesBa2Name, part.PsBa2Name, part.PsTexturesBa2Name });
+            if (project.Xbox && part.HasMainArchive) names.UnionWith(new[] { part.XboxBa2Name, part.PsBa2Name });
+            if (project.Xbox && part.HasTexturesArchive) names.UnionWith(new[] { part.XboxTexturesBa2Name, part.PsTexturesBa2Name });
         }
         names.UnionWith(project.Archives.Select(a => a.Name));
         names.UnionWith(project.ZipArchives);

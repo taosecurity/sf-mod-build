@@ -292,4 +292,36 @@ public class BumpTests
         Assert.Equal(2, Bump(out o, t.Path, "0.8.8", "--write"));
         Assert.Contains("RESULT: CANNOT BUMP", o);
     }
+
+    /// <summary>1.0 to 1.0.0: a line that was just changed holds the new version, so it isn't a line left.</summary>
+    [Theory]
+    [InlineData("1.0", "1.0.0")]
+    [InlineData("1.0", "1.0.0.0")]
+    [InlineData("0.1.0", "0.1.0.0")]
+    public void ALineWithTheNewVersionIsNotLeft(string from, string to)
+    {
+        using var t = new TempDir();
+        t.File("sfmod.json", Project("\"places\": { \"README.md\": [\"Version: {version}\"] }", from));
+        t.File("README.md", $"Version: {from}\nNew in {from}: a door.\n");
+        Assert.Equal(0, Bump(out var o, t.Path, to, "--write"));
+        Assert.Contains($"changed  README.md:1: Version: {to}", o);
+        Assert.Equal($"left     README.md:2: New in {from}: a door.", Assert.Single(o.Split('\n'), l => l.StartsWith("left")).TrimEnd('\r'));
+        Assert.Contains("changed 2 lines in 2 files; 1 line left", o);
+    }
+
+    [Fact]
+    public void ASavedReportOrLogIsNotSearched()
+    {
+        using var t = new TempDir();
+        var root = MakeMod(t);
+        var log = Path.Combine(root, "old-log.txt");
+        Assert.Equal(0, Bump(out var first, root, "0.8.8", "--log", log));
+        t.File("plan.txt", first);
+        Assert.Equal(0, Bump(out var o, root, "0.8.8"));
+        Assert.Equal(first, o);
+        // rename doesn't take it for the mod's text either
+        t.File("plan2.txt", first + "MYM:Alpha\n");
+        Assert.Equal(0, RunApp(out o, "rename", root, "--namespace", "MYM=MYN"));
+        Assert.DoesNotContain("plan2.txt", o);
+    }
 }

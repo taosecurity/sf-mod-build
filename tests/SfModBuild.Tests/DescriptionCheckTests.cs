@@ -214,4 +214,60 @@ public class DescriptionCheckTests
         Assert.DoesNotContain("\u001b", output, StringComparison.Ordinal);
         Assert.Contains("\\u001b", output);
     }
+
+    [Theory]
+    [InlineData("[*]It glows. [img]https://x.example/a.png[/img]")]
+    [InlineData("[*]It glows.\n[youtube]abc123XYZ[/youtube]")]
+    [InlineData("[*][img]https://x.example/a.png[/img]")]
+    public void An_item_that_ends_in_an_image_or_video_is_judged_by_its_text(string item)
+    {
+        var code = RunCheck(out var output, $"[list]\n{item}\n[/list]", "{ \"itemEnd\": \".\" }");
+        Assert.True(code == 0, output);
+        code = RunCheck(out output, "[list]\n[*]It glows [img]https://x.example/a.[/img]\n[/list]", "{ \"itemEnd\": \".\" }");
+        Assert.Equal(1, code);
+        Assert.Contains("the list item \"It glows\" doesn't end with one of .", output);
+    }
+
+    [Fact]
+    public void The_sentence_before_a_list_may_end_in_an_image()
+    {
+        var code = RunCheck(out var output, "It does this: [img]https://x.example/a.png[/img]\n[list]\n[*]Glow\n[/list]", "{ \"listIntro\": true }");
+        Assert.True(code == 0, output);
+    }
+
+    [Theory]
+    [InlineData("\"TOAST\", \"[TOAST]\"", "Its lines start with [TOAST] or TOAST.")]
+    [InlineData("\"[TOAST]\", \"TOAST\"", "Its lines start with [toast].")]
+    [InlineData("\"x\"", "A -x- mark.")]
+    public void Every_allowed_name_is_allowed_whatever_the_others_are(string allowed, string text)
+    {
+        var code = RunCheck(out var output, text, $"{{ \"strayBrackets\": true, \"forbidden\": [\"--\"], \"allowed\": [{allowed}] }}");
+        Assert.True(code == 0, output);
+    }
+
+    [Fact]
+    public void A_line_that_only_starts_and_ends_like_a_header_is_text()
+    {
+        const string simple = "{ \"header\": \"[b]{title}[/b]\", \"sections\": [\"About\"] }";
+        var code = RunCheck(out var output, "[b]About[/b]\n[b]Note:[/b] back up your save [b]first[/b]", simple);
+        Assert.True(code == 0, output);
+        code = RunCheck(out output, "[b]About[/b]\n[b]Extras[/b]", simple);
+        Assert.Equal(1, code);
+        Assert.Contains("line 2: the header \"Extras\" isn't one of the format's sections", output);
+        // a section whose own name has a tag in it
+        code = RunCheck(out output, "[b]About [i]it[/i][/b]", "{ \"header\": \"[b]{title}[/b]\", \"sections\": [\"About [i]it[/i]\"] }");
+        Assert.True(code == 0, output);
+    }
+
+    [Theory]
+    [InlineData("[quote]Great mod.[/quote]Thanks for reading.", "Great mod.\nThanks for reading.")]
+    [InlineData("[center]It talks.[/center]It hums.[line]It waits.", "It talks.\nIt hums.\nIt waits.")]
+    [InlineData("[heading]About[/heading]It talks.", "About\nIt talks.")]
+    [InlineData("[youtube]abc123XYZ[/youtube]\nThe toaster talks.", "The toaster talks.")]
+    [InlineData("It [b]ta[/b]lks to [url=https://x.example]you[/url].", "It talks to you.")]
+    public void Live_text_is_compared_as_the_page_shows_it(string text, string live)
+    {
+        var code = RunCheck(out var output, text, "{ \"strayBrackets\": true }", live);
+        Assert.True(code == 0, output);
+    }
 }

@@ -744,4 +744,53 @@ public class PartsTests
             Assert.Equal("MyMod/MyMod.esm", Assert.Single(CreationsFiles(t), f => !f.StartsWith("MyMod-Extra/", StringComparison.Ordinal)));
         }
     }
+
+    [Fact]
+    public void AConsoleArchiveAPartDoesntMakeIsNeverDeleted()
+    {
+        // the patch has no scripts or loose files, so no build made this archive: pack stops and names it
+        var (t, sfmod, game, env) = SetupOwn(Json(Patch, XboxOn));
+        using (t)
+        {
+            File.Delete(Mod(t, "dist", "MyMod-Extra.esm"));
+            foreach (var name in new[] { "MyMod-Patch - Main_xbox.ba2", "MyMod-Patch - Textures_ps.ba2" })
+            {
+                var mine = t.File(Path.Combine("mod", "creations-out", name), "the user's own archive");
+                Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "pack", sfmod, "--game", game));
+                Assert.Contains($"holds \"{name}\", which sf-mod-build didn't make", output);
+                Assert.Equal("the user's own archive", File.ReadAllText(mine));
+                File.Delete(mine);
+            }
+        }
+    }
+
+    [Fact]
+    public void ALooseCopyOfAnotherArchivesScriptIsAWarning()
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra + ", " + OwnPatch));
+        using (t)
+        {
+            var old = t.File(Path.Combine("mod", "Assets-Extra", "scripts", "mym", "alpha.pex"), "an old build");
+            var gamma = t.File(Path.Combine("mod", "Assets-Patch", "Scripts", "MYMX", "Gamma.pex"), "an old build");
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.Equal(2, output.Split('\n').Count(l => l.StartsWith("WARNING")));
+            Assert.Contains($"WARNING  {old} goes into \"MyMod-Extra - Main.ba2\", and \"MyMod - Main.ba2\" holds the same file (from {Mod(t, ".build", "stage", "Scripts", "MYM", "Alpha.pex")})", output);
+            Assert.Contains($"WARNING  {gamma} goes into \"MyMod-Patch - Main.ba2\", and \"MyMod-Extra - Main.ba2\" holds the same file", output);
+        }
+    }
+
+    [Fact]
+    public void ALooseCopyOfTheMainPluginsVoiceFileIsAWarning()
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra + ", " + OwnPatch, "\n  \"voice\": { \"source\": \"Voice\" },"));
+        using (t)
+        {
+            t.Dir(Path.Combine("mod", "Voice"));
+            var line = Path.Combine("Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B3.wem");
+            var made = t.File(Path.Combine("mod", ".build", "voice", "data", line), "a new take");
+            var old = t.File(Path.Combine("mod", "Assets-Patch", line), "an old take");
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.Contains($"WARNING  {old} goes into \"MyMod-Patch - Main.ba2\", and \"MyMod - Main.ba2\" holds the same file (from {made})", Assert.Single(output.Split('\n'), l => l.StartsWith("WARNING")));
+        }
+    }
 }

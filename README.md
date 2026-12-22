@@ -605,6 +605,8 @@ When your builder writes more than one plugin (a main plugin and an add-on, for 
   two places (the top level and a part, or two parts), `parts` with `builder.prebuilt` (which copies only one
   plugin), and the two zip problems above that sfmod.json alone shows: two zips with one name, and a `zip.archives`
   name that starts with no plugin's name. It lists each zip and what it holds.
+- `pack` prints a WARNING when a part's `assets` hold a loose copy of a script or voice file that the build makes for
+  another plugin's archive, since the game uses only one of the two.
 - With `"xbox": true`, once any part has scripts or loose files, every plugin is a Creation of its own: its plugin, PC
   archives and `_xbox` and `_ps` archives go in `creations-out\<plugin name without extension>`, and the main
   plugin's folder also takes the rest of dist. Without such a part, creations-out is the one set, part plugins
@@ -978,7 +980,7 @@ The format file is JSON (comments allowed) with any of these keys, and at least 
 | `header` | The form of a header line, with `{title}` where the name goes. |
 | `sections` | The header names, all of them there once, in this order. Needs `header`. |
 | `listIntro` | `true`: a sentence before each list. |
-| `itemEnd` | The characters a list item may end with. A closing quote or `)` after one is fine. When an item ends with a `[code]` block, the text before the block counts. |
+| `itemEnd` | The characters a list item may end with. A closing quote or `)` after one is fine. When an item ends with a `[code]` block, an image or a video, the text before it counts. |
 | `lines` | Lines that must be there, word for word. |
 | `strayBrackets` | `true`: no `[` or `]` but BBCode tags. |
 | `forbidden` | Text that may not appear, `[code]` blocks included. |
@@ -989,8 +991,8 @@ A `[list]` inside a list is always a PROBLEM, because Nexus shows the outer list
 of its own.
 
 `--live` takes a text file with the page's text (or the editor's source) that you saved; it doesn't fetch the page and
-doesn't read a saved `.htm` page. It drops BBCode tags, `<br />` and HTML entities from both texts, ignores line
-breaks, and lists each sentence that only one of the two has. A header or a line with no `.`, `!`, `?` or `…` runs
+doesn't read a saved `.htm` page. It drops BBCode tags, images, videos, `<br />` and HTML entities from both texts,
+ignores line breaks, and lists each sentence that only one of the two has. A header or a line with no `.`, `!`, `?` or `…` runs
 into the next sentence.
 
 A real run on a made-up description, with this format file (folder name shortened):
@@ -1104,7 +1106,8 @@ is forgotten.
   HISTORY and NOTES files (`.md`) get one line with a count. An old `{number}` outside the named places isn't searched
   for.
 - It doesn't search folders starting with ".", `bin`, `obj`, `node_modules`, dist, the build's output folders, or a
-  subfolder with its own `sfmod.json` (another mod).
+  subfolder with its own `sfmod.json` (another mod). A saved report of its own (`> plan.txt`) or `--log` file is
+  skipped too.
 - The plugin's own version text (its description or a version global) has no key of its own: name the builder's source
   file as a place.
 

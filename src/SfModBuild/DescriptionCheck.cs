@@ -31,7 +31,12 @@ internal static class DescriptionCheck
     static readonly Regex ListTag = new(@"\[list(?:=[^\[\]\n]*)?\]|\[/list\]|\[\*\]|\[/\*\]", RegexOptions.IgnoreCase);
     static readonly Regex EmptyCode = new(@"\[code\]\n*\[/code\]", RegexOptions.IgnoreCase);
 
-    static string Visible(string s) => Tag.Replace(s, "").Trim();
+    // a picture or video: what its tags hold is an address or ID, not text on the page
+    static readonly Regex Media = new(@"\[(img|youtube)(?:=[^\[\]\n]*)?\].*?\[/\1\]", RegexOptions.IgnoreCase);
+    // the tags that stay within a line; the page starts a new line at every other one
+    static readonly Regex InlineTag = new(@"^\[/?(?:b|i|u|s|url|color|size|font|img)\b", RegexOptions.IgnoreCase);
+
+    static string Visible(string s) => Tag.Replace(Media.Replace(s, ""), "").Trim();
 
     static int Cannot(TextWriter stdout, string why)
     {
@@ -174,9 +179,12 @@ internal static class DescriptionCheck
                     else if (t.Value.Equals("[/list]", StringComparison.OrdinalIgnoreCase)) inList = Math.Max(inList - 1, 0);
                 }
                 var m = form.Match(line);
-                var name = m.Success ? m.Groups["t"].Value.Trim() : Visible(line);
+                var title = m.Groups["t"].Value.Trim();
+                // "[b]Note:[/b] save [b]first[/b]" is text, though it starts and ends like the header [b]{title}[/b]
+                var isHeader = m.Success && (f.Sections.Contains(title) || !Tag.IsMatch(title));
+                var name = isHeader ? title : Visible(line);
                 var index = f.Sections.ToList().IndexOf(name);
-                if (!m.Success)
+                if (!isHeader)
                 {
                     if (index < 0 || depth > 0 || line.Contains("[*]", StringComparison.Ordinal)) continue;
                     found.Add(new(i + 1, $"the section \"{name}\" isn't in the header form. Fix: write it as {f.Header.Replace("{title}", name)}"));
@@ -204,12 +212,12 @@ internal static class DescriptionCheck
         void EndItem(int until)
         {
             if (itemAt < 0 || f.ItemEnd == null) { itemAt = -1; return; }
-            // a [code] block at the item's end is shown as it is, so the text before it is the item's end
-            var item = Visible(EmptyCode.Replace(masked[itemAt..until], "\0"));
-            var onlyCode = item.Length > 0 && item.Trim('\0', ' ', '\n').Length == 0;
+            // a [code] block, picture or video at the item's end has no end mark, so the text before it is the item's end
+            var item = Visible(Media.Replace(EmptyCode.Replace(masked[itemAt..until], "\0"), "\0"));
+            var noText = item.Length > 0 && item.Trim('\0', ' ', '\n').Length == 0;
             item = item.TrimEnd('\0', ' ', '\n');
             var said = item.TrimEnd('"', '\'', '”', '’', ')', ' ');
-            if (!onlyCode && !(item.Length > 0 && f.ItemEnd.Contains(item[^1])) && !(said.Length > 0 && f.ItemEnd.Contains(said[^1])))
+            if (!noText && !(item.Length > 0 && f.ItemEnd.Contains(item[^1])) && !(said.Length > 0 && f.ItemEnd.Contains(said[^1])))
                 found.Add(new(LineOf(itemAt), $"the list item \"{Short(item.Replace("\0", ""))}\" doesn't end with one of {f.ItemEnd}. Fix: end it with one"));
             itemAt = -1;
         }
@@ -247,9 +255,12 @@ internal static class DescriptionCheck
         foreach (var need in f.Lines.Where(need => !raw.Any(l => l.Trim() == need)))
             found.Add(new(0, $"a fixed line is missing: {need} Fix: add it, word for word, on a line of its own"));
 
+        // all names at once, the longest first, each leaving a mark: no name breaks up another, and the text around one doesn't join
+        var allowed = f.Allowed.Count == 0 ? null
+            : new Regex(string.Join("|", f.Allowed.OrderByDescending(n => n.Length).Select(Regex.Escape)), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        string Without(string s) => allowed?.Replace(s, "\0") ?? s;
         for (var i = 0; i < raw.Length; i++)
         {
-            string Without(string s) => f.Allowed.Aggregate(s, (x, name) => x.Replace(name, "", StringComparison.OrdinalIgnoreCase));
             var line = Without(raw[i]);
             foreach (var mark in f.Forbidden.Where(mark => line.Contains(mark, StringComparison.OrdinalIgnoreCase)))
                 found.Add(new(i + 1, $"\"{mark}\" is forbidden. Fix: remove it, or name what holds it in \"allowed\""));
@@ -266,14 +277,14 @@ internal static class DescriptionCheck
     }
 
     static readonly Regex Break = new(@"<br\s*/?>", RegexOptions.IgnoreCase);
-    static readonly Regex Image = new(@"\[img(?:=[^\[\]\n]*)?\].*?\[/img\]", RegexOptions.IgnoreCase);
     static readonly Regex Word = new(@"\S+");
 
     /// <summary>The text's sentences without BBCode tags and line breaks, each with the line it starts on. A sentence
     /// ends at a . ! ? or … before a space; a header or other text without one goes on into the next.</summary>
     internal static List<Sentence> Sentences(string text)
     {
-        var plain = Tag.Replace(Image.Replace(text, ""), m => m.Value.Equals("[*]", StringComparison.Ordinal) || m.Value.StartsWith("[list", StringComparison.OrdinalIgnoreCase) || m.Value.Equals("[/list]", StringComparison.OrdinalIgnoreCase) ? " " : "");
+        var plain = Media.Replace(text, m => InlineTag.IsMatch(m.Value) ? "" : " ");
+        plain = Tag.Replace(plain, m => InlineTag.IsMatch(m.Value) ? "" : " ");
         plain = WebUtility.HtmlDecode(Break.Replace(plain, " "));
         var found = new List<Sentence>();
         var words = new StringBuilder();

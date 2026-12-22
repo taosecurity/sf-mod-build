@@ -97,7 +97,7 @@ internal static class Bump
             foreach (var (_, line) in changed.Where(c => c.File == f))
                 stdout.WriteLine($"changed  {Common.OneLine(f.Relative)}:{line}: {Common.OneLine(Retarget.Shown(after[line - 1], 0))}");
         }
-        var left = ListLeft(project, from, files, stdout, warnings);
+        var left = ListLeft(project, from, to, files, stdout, warnings);
         if (left > 0 && project.BumpPlaces.Count == 0)
             stdout.WriteLine("note     to have bump change some of the lines left, name them in sfmod.json's \"bump\" section (sf-mod-build bump --help shows one)");
         foreach (var w in warnings) stdout.WriteLine($"WARNING  {w}");
@@ -243,15 +243,16 @@ internal static class Bump
     }
 
     /// <summary>Lists each line that still names the old version after the edits, and returns how many.</summary>
-    static int ListLeft(SfModProject project, string from, List<Retarget.Source> files, TextWriter stdout, List<string> warnings)
+    static int ListLeft(SfModProject project, string from, string to, List<Retarget.Source> files, TextWriter stdout, List<string> warnings)
     {
         if (!from.Contains('.'))
         {
             stdout.WriteLine($"note     {from} is only one number, so the other files weren't searched for it");
             return 0;
         }
-        // 0.1.0.0 is 0.1.0 too, as .NET writes an assembly's version
-        var old = new Regex($"{Starts}{Exact(from)}(?:{Dot}0)*{Ends}", RegexOptions.CultureInvariant);
+        // 0.1.0.0 is 0.1.0 too, as .NET writes an assembly's version; but from 1.0 to 1.0.0, 1.0.0 is the new version
+        var zeros = to.StartsWith(from + ".", StringComparison.Ordinal) && Regex.IsMatch(to[from.Length..], @"\A(?:\.0)+\z") ? $"{{0,{(to.Length - from.Length) / 2 - 1}}}" : "*";
+        var old = new Regex($"{Starts}{Exact(from)}(?:{Dot}0){zeros}{Ends}", RegexOptions.CultureInvariant);
         var folders = Rename.Folders(project.Folder).ToList();
         var skip = new List<string> { project.Dist, project.Stage, project.CreationsOut };
         if (project.Voice != null) skip.Add(project.Voice.Out);
@@ -279,6 +280,7 @@ internal static class Bump
                 }
                 text = Retarget.Decode(data, out _);
                 if (text == null) continue;
+                if (Rename.OwnOutput.IsMatch(text)) { Log.Write($"bump: {rel} not searched (sf-mod-build's own report or log)"); continue; }
             }
             var source = new Retarget.Source(path, rel, text, true, false, false);
             var hits = old.Matches(text).GroupBy(m => source.Line(m.Index)).Select(g => (Line: g.Key, g.First().Index)).ToList();

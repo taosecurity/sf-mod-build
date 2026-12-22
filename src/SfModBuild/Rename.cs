@@ -57,10 +57,10 @@ internal static class Rename
 
     public const string ExceptionsFile = "bej-exceptions.txt";
 
-    // sf-mod-build's own output saved in the project: a rename or retarget report (its first line is
+    // sf-mod-build's own output saved in the project: a rename, retarget or bump report (its first line is
     // "rename: <folder>") or a --log file (its first line is the byline after a time). Its new names aren't the
     // project's, so it's skipped
-    internal static readonly Regex OwnOutput = new(@"\A\uFEFF?(rename: |retarget: |\s*\d+[.,]\d\ds  sf-mod-build \S+ by )", RegexOptions.CultureInvariant);
+    internal static readonly Regex OwnOutput = new(@"\A\uFEFF?(rename: |retarget: |bump: |\s*\d+[.,]\d\ds  sf-mod-build \S+ by )", RegexOptions.CultureInvariant);
 
     /// <summary>Text files the rename reads and may change. Markdown is left out on purpose (history).</summary>
     internal static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
