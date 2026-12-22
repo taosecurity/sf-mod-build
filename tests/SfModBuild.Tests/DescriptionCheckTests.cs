@@ -91,9 +91,9 @@ public class DescriptionCheckTests
         Finds("[size=4][b]Credits[/b][/size]", "[b]Credits[/b]", "line 17: the section \"Credits\" isn't in the header form");
 
     [Fact]
-    public void A_header_the_format_does_not_name_is_a_problem() =>
-        Finds("[size=4][b]Credits[/b][/size]", "[size=4][b]Extras[/b][/size]\n[size=4][b]Credits[/b][/size]",
-            "line 17: the header \"Extras\" isn't one of the format's sections");
+    public void A_misspelled_header_is_a_missing_section() =>
+        Finds("[size=4][b]Credits[/b][/size]", "[size=4][b]Credit[/b][/size]",
+            "the section \"Credits\" is missing. Fix: add [size=4][b]Credits[/b][/size]");
 
     [Fact]
     public void A_list_with_no_sentence_before_it_is_a_problem() =>
@@ -286,17 +286,21 @@ public class DescriptionCheckTests
         Assert.True(code == 0, output);
     }
 
-    [Fact]
-    public void A_line_that_only_starts_and_ends_like_a_header_is_text()
+    [Theory]
+    [InlineData("[b]Note:[/b] back up your save [b]first[/b]")]
+    [InlineData("[b]Back up your save first.[/b]")]
+    [InlineData("[b]It does these things:[/b]\n[list]\n[*]\n[b]Fast mode[/b]\nIt runs fast.\n[/list]")]
+    public void A_line_in_the_header_form_that_names_no_section_is_text(string text)
     {
-        const string simple = "{ \"header\": \"[b]{title}[/b]\", \"sections\": [\"About\"] }";
-        var code = RunCheck(out var output, "[b]About[/b]\n[b]Note:[/b] back up your save [b]first[/b]", simple);
+        var code = RunCheck(out var output, "[b]About[/b]\n" + text,
+            "{ \"header\": \"[b]{title}[/b]\", \"sections\": [\"About\"], \"listIntro\": true, \"itemEnd\": \".\" }");
         Assert.True(code == 0, output);
-        code = RunCheck(out output, "[b]About[/b]\n[b]Extras[/b]", simple);
-        Assert.Equal(1, code);
-        Assert.Contains("line 2: the header \"Extras\" isn't one of the format's sections", output);
-        // a section whose own name has a tag in it
-        code = RunCheck(out output, "[b]About [i]it[/i][/b]", "{ \"header\": \"[b]{title}[/b]\", \"sections\": [\"About [i]it[/i]\"] }");
+    }
+
+    [Fact]
+    public void A_section_name_may_have_a_tag_in_it()
+    {
+        var code = RunCheck(out var output, "[b]About [i]it[/i][/b]", "{ \"header\": \"[b]{title}[/b]\", \"sections\": [\"About [i]it[/i]\"] }");
         Assert.True(code == 0, output);
     }
 

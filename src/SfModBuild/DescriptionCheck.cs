@@ -186,19 +186,18 @@ internal static class DescriptionCheck
                 }
                 var m = form.Match(line);
                 var title = m.Groups["t"].Value.Trim();
-                // "[b]Note:[/b] save [b]first[/b]" is text, though it starts and ends like the header [b]{title}[/b]
-                var isHeader = m.Success && (f.Sections.Contains(title) || !Tag.IsMatch(title));
+                // only a section's name makes a header: with the form [b]{title}[/b], any other bold line is text
+                var isHeader = m.Success && f.Sections.Contains(title);
                 var name = isHeader ? title : Visible(line);
                 var index = f.Sections.ToList().IndexOf(name);
+                if (index < 0) continue;
                 if (!isHeader)
                 {
-                    if (index < 0 || depth > 0 || line.Contains("[*]", StringComparison.Ordinal)) continue;
+                    if (depth > 0 || line.Contains("[*]", StringComparison.Ordinal)) continue;
                     found.Add(new(i + 1, $"the section \"{name}\" isn't in the header form. Fix: write it as {f.Header.Replace("{title}", name)}"));
                 }
                 headers.Add(i + 1);
-                if (index < 0)
-                    found.Add(new(i + 1, $"the header \"{name}\" isn't one of the format's sections. Fix: use a name from \"sections\", or add this one there"));
-                else if (seen.TryGetValue(name, out var first))
+                if (seen.TryGetValue(name, out var first))
                     found.Add(new(i + 1, $"the section \"{name}\" is there already, at line {first}. Fix: keep one"));
                 else
                 {

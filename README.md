@@ -979,7 +979,7 @@ The format file is JSON (comments allowed) with any of these keys, and at least 
 | Key | What it asks |
 |---|---|
 | `header` | The form of a header line, with `{title}` where the name goes. Needs `sections`. |
-| `sections` | The header names, all of them there once, in this order. Needs `header`. |
+| `sections` | The header names, all of them there once, in this order. Needs `header`. A line in the header form with any other name is read as text. |
 | `listIntro` | `true`: a sentence before each list. An image or a video may stand between them. |
 | `itemEnd` | The characters a list item may end with. A closing quote or `)` after one is fine. When an item ends with a `[code]` block, an image or a video, the text before it counts. |
 | `lines` | Lines that must be there, word for word. |
