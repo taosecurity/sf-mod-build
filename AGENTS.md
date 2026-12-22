@@ -302,7 +302,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   inside the mod's folder and apart from dist, stage, creations-out and every packed folder; `wwiseProject` is the
   person's own `.wproj` (default: a copy of the Creation Kit's `Tools\wwise\Starfield` in `<out>\wwise`);
   `conversion` defaults to `"Voice Conversion"`. With `"xbox": true` it also makes the console copies (see section 5).
-- Optional `kit` (for `kit`): `{ "nexus", "creations" }`, each `{ "texts", "fields", "pictures" }`.
+- Optional `kit` (for `kit`): `{ "nexus", "creations" }`, each `{ "texts", "fields", "pictures" }`. A text's file name
+  can't hold `{version}`.
 - Optional `publicCopy` (for `public-copy`): `{ "files", "leaveOut", "own", "ignored", "words" }`; `files` is required.
 - Optional `art` (for `art`): `{ "font", "textFont", "out", "accent", "tag", "pictures" }`; each picture is `{ "size",
   "file", "source", "crop", "cover", "title", "caption" }`. `out` (default `store/pictures`) must be inside the mod's folder.

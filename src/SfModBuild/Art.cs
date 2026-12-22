@@ -274,8 +274,9 @@ internal static class Art
                 // the snapshot itself, with a soft edge on each side where it ends inside the picture
                 var soft = width / 120f;
                 var real = place.MapRect(new SKRect(0, 0, image.Width, image.Height));
-                float Near(float edge) => edge > 0 ? edge + 2 * soft : -4 * soft;
-                float Far(float edge, int end) => edge < end ? edge - 2 * soft : end + 4 * soft;
+                // (within half a pixel it ends at the picture's edge: the numbers are rounded)
+                float Near(float edge) => edge > 0.5f ? edge + 2 * soft : -4 * soft;
+                float Far(float edge, int end) => edge < end - 0.5f ? edge - 2 * soft : end + 4 * soft;
                 using var shader = image.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, fine, place);
                 using var feather = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, soft);
                 using var paint = new SKPaint { Shader = shader, MaskFilter = feather };

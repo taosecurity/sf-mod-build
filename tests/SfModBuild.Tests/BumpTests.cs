@@ -194,6 +194,19 @@ public class BumpTests
     }
 
     [Fact]
+    public void AFiledKitIsNotSearched()
+    {
+        using var t = new TempDir();
+        var root = MakeMod(t);
+        t.File("uploads/2026-12-01/MANIFEST.txt", "# MyMod-0.8.7.zip, upload kit for nexus, made by sf-mod-build 0.12.0\n");
+        t.File("uploads/2026-12-01/page.md", "Version 0.8.7\n");
+        t.File("other/MANIFEST.txt", "a list of my own for 0.8.7\n");
+        Assert.Equal(0, Bump(out var o, root, "0.8.8"));
+        Assert.DoesNotContain("uploads", o);
+        Assert.Contains("left     " + P("other", "MANIFEST.txt") + ":1", o);
+    }
+
+    [Fact]
     public void APlaceThatEndsAtTheVersionDoesntTakeALongerOne()
     {
         using var t = new TempDir();

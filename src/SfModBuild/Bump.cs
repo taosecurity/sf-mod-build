@@ -34,8 +34,8 @@ internal static class Bump
         "  searched for the old version: files with no extension and Dockerfiles, and these types, each up to 16 MB:\n" +
         "    .bat .bbcode .cmd .cs .csproj .css .csv .csx .dockerfile .fs .fsproj .htm .html .ini .iss .js .json .jsonc\n" +
         "    .md .nuspec .ppj .props .ps1 .psc .pubxml .py .sh .targets .toml .tsv .txt .vb .vbproj .wxs .xml .yaml .yml\n" +
-        "  not searched: folders starting with \".\", bin, obj, node_modules, dist, the build's output folders, and a\n" +
-        "  subfolder with its own sfmod.json (another mod)\n" +
+        "  not searched: folders starting with \".\", bin, obj, node_modules, dist, the build's output folders, a\n" +
+        "  folder kit made, and a subfolder with its own sfmod.json (another mod)\n" +
         "  without --write nothing is written: it lists what would change\n" +
         "  example: sf-mod-build bump 0.1.1 --write\n" +
         "  exit codes: 0 changed (or would change), 1 a problem stopped it (nothing written), 2 it couldn't run (a wrong\n" +
@@ -273,6 +273,11 @@ internal static class Bump
         {
             Log.Write($"bump: {other} not searched (another mod: it has its own {SfModProject.FileName})");
             skip.Add(other);
+        }
+        foreach (var kit in folders.Where(Kit.IsKit))
+        {
+            Log.Write($"bump: {kit} not searched (an upload kit: it stays as it went up)");
+            skip.Add(kit);
         }
         folders.RemoveAll(d => skip.Any(s => Common.Same(Common.Full(d), Common.Full(s)) || Common.Under(Common.Full(d), Common.Full(s))));
 

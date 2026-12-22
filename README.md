@@ -1110,9 +1110,9 @@ is forgotten.
   `.iss`, `.js`, `.json`, `.jsonc`, `.md`, `.nuspec`, `.ppj`, `.props`, `.ps1`, `.psc`, `.pubxml`, `.py`, `.sh`,
   `.targets`, `.toml`, `.tsv`, `.txt`, `.vb`, `.vbproj`, `.wxs`, `.xml`, `.yaml`, `.yml`. A file of another type isn't
   searched, so check those by hand.
-- It doesn't search folders starting with ".", `bin`, `obj`, `node_modules`, dist, the build's output folders, or a
-  subfolder with its own `sfmod.json` (another mod). A saved report of its own (`> plan.txt`) or `--log` file is
-  skipped too.
+- It doesn't search folders starting with ".", `bin`, `obj`, `node_modules`, dist, the build's output folders, a folder
+  `kit` made, or a subfolder with its own `sfmod.json` (another mod). A saved report of its own (`> plan.txt`) or
+  `--log` file is skipped too.
 - The plugin's own version text (its description or a version global) has no key of its own: name the builder's source
   file as a place.
 
@@ -1215,12 +1215,13 @@ what each site gets; every key is optional:
 
 - `texts` are copied byte for byte. `fields` are your notes for the page's other fields and the upload steps;
   `{version}`, `{name}`, `{plugin}` and `{zip}` in them are filled in. `pictures` is a folder. The paths may hold
-  `{name}`, `{plugin}` (the plugin in the zip, so each part can have its own) and `{version}`.
+  `{name}`, `{plugin}` (the plugin in the zip, so each part can have its own) and `{version}` (not in a text's file
+  name, because `--update` finds the last upload's text by its name).
 - `--tested` is the SHA-256 the zip had when you tested it (`zip` prints it), or a checksum file. A zip with another
   hash stops the kit. `--zip` picks the zip (a part's zip needs it).
 - For Nexus the zip goes in as it is. For Creations the plugin and archives come out of the zip byte for byte, and
   with `"xbox": true` the `_xbox` and `_ps` archives come from creations-out, once its other files are proved to be
-  the zip's.
+  the zip's. An Xbox archive made from other `assets.xboxTextures` files isn't noticed, because the zip has no copy.
 - `--out` must be new or empty. `--update <folder of the last upload>` also shows every text that changed, old and
   new, and writes it to `update.txt` with the pictures that changed.
 - It doesn't check picture sizes, text lengths or placeholder text in your notes: read the kit before you upload.

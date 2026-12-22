@@ -159,6 +159,19 @@ public class PublicCopyTests
     }
 
     [Fact]
+    public void AWordIsFoundInAWindows1252File()
+    {
+        // 0x9A is an s with a caron there, and a control character in Latin-1
+        using var t = new TempDir();
+        MakeMod(t);
+        t.File("mod/private-words.txt", "Milo\u0161\n");
+        File.WriteAllBytes(P(t.Path, "mod", "README.md"), Encoding.Latin1.GetBytes("Doors\nby Milo\u009A"));
+        Assert.Equal(1, Copy(out var o, t, "--write"));
+        Assert.Contains("README.md:2 has \"Milo\u0161\"", o);
+        Assert.Empty(Files(t));
+    }
+
+    [Fact]
     public void AWordsFileThatIsNotUtf8OrUtf16StopsIt()
     {
         using var t = new TempDir();

@@ -160,6 +160,31 @@ public class ArtTests
     }
 
     [Fact]
+    public void ACropPastOneEdgeStaysSharpAtAnEdgeItEndsOn()
+    {
+        // past the top only; the right edge comes out as 1299.9999 of 1300
+        using var t = new TempDir();
+        using (var b = new SKBitmap(2560, 1440))
+        {
+            using (var c = new SKCanvas(b))
+            {
+                c.Clear(SKColors.Black);
+                using var paint = new SKPaint { Color = SKColors.White };
+                for (var x = 40; x < b.Width; x += 80) c.DrawRect(x, 0, 40, b.Height, paint);   // the last stripe is white
+            }
+            using var data = b.Encode(SKEncodedImageFormat.Png, 100);
+            t.File("mod/shots/a.png");
+            File.WriteAllBytes(P(t.Path, "mod", "shots", "a.png"), data.ToArray());
+        }
+        Pictures(t, Picture("nexus-banner", "b.png", "\"crop\": [100, -50, 2460]"));
+        Assert.Equal(0, Art(out var o, t, "--write"));
+        Assert.Contains("the crop goes 50 pixels past the snapshot", o);
+        using var p = Load(t, "nexus", "b.png");
+        Near(SKColors.White, p.GetPixel(1297, 200));
+        Near(SKColors.Black, p.GetPixel(1268, 200));
+    }
+
+    [Fact]
     public void ACoveredRectangleShowsNothingOfTheSnapshot()
     {
         using var t = new TempDir();

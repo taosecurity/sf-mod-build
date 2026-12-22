@@ -1997,6 +1997,8 @@ internal sealed class SfModProject
                     if (NamesFolder(path)) Error($"{field}.{name}", $"\"{path}\" names a folder, not a file.", "give each file's path relative to sfmod.json.");
                     if (Placeholders(path, $"{field}.{name}", ZipPlaceholders)) PathOf(path, $"{field}.{name}");
                 }
+                foreach (var path in texts.Where(x => x.Split('/', '\\')[^1].Contains("{version}", StringComparison.Ordinal)))
+                    Error($"{field}.texts", $"\"{path}\" has {{version}} in a text's file name, so kit --update couldn't find the last upload's text, which has another name.", "keep one name for every version, or put {version} in a folder's name.");
                 if (pictures != null && Placeholders(pictures, $"{field}.pictures", ZipPlaceholders)) PathOf(pictures, $"{field}.pictures");
                 sites[site] = new KitSite(texts, notes, pictures);
             }

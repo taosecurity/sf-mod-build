@@ -49,6 +49,7 @@ internal static class PublicCopy
 
     /// <summary>One word of the words file, as a search in text and in the bytes of a file that isn't text.</summary>
     sealed record Word(string Text, Regex InText, Regex InBytes);
+    static readonly Encoding Windows1252 = CodePagesEncodingProvider.Instance.GetEncoding(1252)!;
 
     /// <summary>A file to write: what is there now (null when it is new) and what goes there. A new file takes the
     /// permissions of From (null when it isn't a copy). art uses it too.</summary>
@@ -234,11 +235,14 @@ internal static class PublicCopy
         var text = Retarget.Decode(data, out var utf8);
         if (text == null) notText++;
         var searched = words.Count == 0 ? "" : text ?? Encoding.Latin1.GetString(data);
+        var ansi = text != null && !utf8 && text.Length == data.Length ? Windows1252.GetString(data) : null;
         foreach (var w in words)
         {
             var hits = (text != null ? w.InText : w.InBytes).Matches(searched);
             // not all of it is UTF-8, so it was read as one character for each byte, but the word itself may be UTF-8
             if (hits.Count == 0 && text != null && !utf8) hits = w.InBytes.Matches(searched);
+            // or Windows-1252, which has letters and marks where Latin-1 has control characters
+            if (hits.Count == 0 && ansi != null) hits = w.InText.Matches(ansi);
             if (hits.Count == 0) continue;
             var line = text != null ? $":{searched.AsSpan(0, hits[0].Index).Count('\n') + 1}" : "";
             problems.Add($"{whose}{Shown(rel)}{line} has \"{Common.OneLine(w.Text)}\" (publicCopy.words){(hits.Count > 1 ? $", {hits.Count} times in the file" : "")}. Fix: take it out, or don't share the file");

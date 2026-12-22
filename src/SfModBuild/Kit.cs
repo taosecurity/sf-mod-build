@@ -33,6 +33,7 @@ internal static class Kit
         "             them are filled in, and everything else stays as it is\n" +
         "  pictures   a folder; its .png, .jpg, .jpeg, .webp and .gif files go in the kit's images folder\n" +
         "  the paths may hold {name}, {plugin} (the plugin in the zip, so each part can have its own) and {version}\n" +
+        "             (not in a text's file name: --update finds the last upload's text by its name)\n" +
         "  --site     nexus: the zip goes in as it is. creations: the plugin and archives come out of the zip byte for byte,\n" +
         "             and with \"xbox\": true the _xbox and _ps archives come from creations-out, once its other files are\n" +
         "             proved to be the zip's\n" +
@@ -66,6 +67,7 @@ internal static class Kit
     const string Images = "images";
     const string UploadedLine = "# uploaded: ";
     const string NotYet = "not yet";
+    const string KitMark = ", upload kit for ";
     static readonly string[] PictureTypes = { ".png", ".jpg", ".jpeg", ".webp", ".gif" };
     static readonly UTF8Encoding Utf8 = new(false, true);
 
@@ -176,7 +178,8 @@ internal static class Kit
         var top = archive.Entries.Where(e => e.Name.Length > 0 && e.Name == e.FullName).ToList();
         var plugins = top.Where(e => Zip.IsPluginFile(e.Name)).ToList();
         var own = project.Parts.Select(x => x.Plugin).Prepend(project.Plugin).ToList();
-        if (plugins.Count == 0 || plugins.Any(e => !own.Contains(e.Name, StringComparer.OrdinalIgnoreCase)))
+        // with zip.split false, zip ships a plugin sfmod.json doesn't name beside the mod's own
+        if (project.ZipSplit ? plugins.Count == 0 || plugins.Any(e => !own.Contains(e.Name, StringComparer.OrdinalIgnoreCase)) : !plugins.Any(e => Common.Same(e.Name, project.Plugin)))
             problems.Add($"{zipName} holds {(plugins.Count == 0 ? "no plugin" : string.Join(", ", plugins.Select(e => e.Name)))}, and this project's is {string.Join(", ", own)}. Fix: give this project's zip");
         var plugin = Path.GetFileNameWithoutExtension(plugins.Count == 1 ? plugins[0].Name : project.Plugin);
         var values = new Dictionary<string, string> { ["name"] = project.Name, ["plugin"] = plugin, ["version"] = project.Version, ["zip"] = zipName };
@@ -248,7 +251,7 @@ internal static class Kit
             Directory.CreateDirectory(partial);
             if (pictures.Count > 0) Directory.CreateDirectory(Path.Combine(partial, Images));
             var manifest = new StringBuilder()
-                .Append($"# {zipName}, upload kit for {site}, made by sf-mod-build {App.Version}\n")
+                .Append($"# {zipName}{KitMark}{site}, made by sf-mod-build {App.Version}\n")
                 .Append($"# the tested zip's SHA-256: {got}\n")
                 .Append(UploadedLine).Append(NotYet).Append('\n')
                 .Append("# SHA-256 of every file (sha256sum -c checks them)\n");
@@ -274,6 +277,10 @@ internal static class Kit
         stdout.WriteLine($"RESULT: OK, the {site} kit of {Common.OneLine(zipName)} is in {output} ({items.Count + 1} files). Next: upload it yourself, then file it with sf-mod-build kit --archive");
         return ExitCodes.Ok;
     }
+
+    /// <summary>True for a folder kit made, filed or not (bump leaves it as it went up).</summary>
+    internal static bool IsKit(string folder) =>
+        Path.Combine(folder, Manifest) is var file && File.Exists(file) && File.ReadLines(file).FirstOrDefault()?.Contains(KitMark, StringComparison.Ordinal) == true;
 
     static bool IsArchive(ZipArchiveEntry e) => e.Name.EndsWith(".ba2", StringComparison.OrdinalIgnoreCase);
 
@@ -342,9 +349,9 @@ internal static class Kit
         }
         if (texts.Count > 0 && found == 0)
             problems.Add($"{last} (--update) has none of the texts ({string.Join(", ", texts.Select(t => t.Name))}). Fix: give the folder that holds the texts on the page now, under the same names");
-        if (pictures.Count == 0) return lines;
-        lines.Add("");
         var images = Path.Combine(last, Images);
+        if (pictures.Count == 0 && !Directory.Exists(images)) return lines;
+        lines.Add("");
         if (!Directory.Exists(images)) { lines.Add($"pictures: not compared (the last upload's folder has no {Images} folder)"); return lines; }
         var before = lines.Count;
         foreach (var (name, file) in pictures)

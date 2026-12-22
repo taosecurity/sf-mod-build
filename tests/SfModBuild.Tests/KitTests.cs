@@ -222,6 +222,21 @@ public class KitTests
     }
 
     [Fact]
+    public void OneZipForAllMayHoldAPluginTheProjectDoesNotName()
+    {
+        // zip ships it with "split": false, but another mod's zip is still refused
+        using var t = new TempDir();
+        MakeMod(t, Project(more: "\"zip\": { \"split\": false }, "));
+        File.Delete(P(t.Path, "MyMod-1.1.0.zip"));
+        var other = Zip.Sha256(MakeZip(t, "MyMod-1.1.0.zip", ("MyMod-Optional.esm", "optional")));
+        Assert.Equal(1, Kit(out var o, t, "nexus", other));
+        Assert.Contains("this project's is MyMod.esm", o);
+        File.Delete(P(t.Path, "MyMod-1.1.0.zip"));
+        var sha = Zip.Sha256(MakeZip(t, "MyMod-1.1.0.zip", ("MyMod.esm", "plugin"), ("MyMod-Optional.esm", "optional")));
+        Assert.Equal(0, Kit(out _, t, "nexus", sha));
+    }
+
+    [Fact]
     public void APartsKitUsesThePartsOwnTexts()
     {
         using var t = new TempDir();
@@ -250,6 +265,17 @@ public class KitTests
         Assert.Contains("images/main.png: changed\nimages/second.PNG: new\nimages/old.png: not in this kit\n", update);
         Assert.Contains("update     New: It opens doors {version}.", o);
         AssertManifest(P(t.Path, "kit"));
+    }
+
+    [Fact]
+    public void AnUpdateKitWithoutPicturesNamesTheOldOnes()
+    {
+        using var t = new TempDir();
+        var sha = MakeMod(t, Project("\"nexus\": { \"texts\": [\"store/short.txt\"] }"));
+        t.File("last/short.txt", "Opens doors.");
+        t.File("last/images/main.png");
+        Assert.Equal(0, Kit(out _, t, "nexus", sha, "--update", P(t.Path, "last")));
+        Assert.Contains("images/main.png: not in this kit\n", File.ReadAllText(P(t.Path, "kit", "update.txt")));
     }
 
     [Fact]
@@ -350,6 +376,7 @@ public class KitTests
     [InlineData("\"nexus\": []", "kit.nexus")]
     [InlineData("\"nexus\": { \"texts\": \"a.txt\" }", "kit.nexus.texts")]
     [InlineData("\"nexus\": { \"fields\": [\"store/\"] }", "names a folder")]
+    [InlineData("\"nexus\": { \"texts\": [\"store/short-{version}.txt\"] }", "{version} in a text's file name")]
     [InlineData("\"nexus\": { \"pictures\": \"{verison}\" }", "did you mean {version}")]
     public void AWrongKitSectionIsNamed(string sites, string says)
     {
