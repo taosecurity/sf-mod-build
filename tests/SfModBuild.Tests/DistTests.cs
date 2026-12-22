@@ -87,7 +87,12 @@ public partial class PluginPackTests
             Assert.False(File.Exists(Mod(t, "dist", "MyMod - Main.ba2")));
             Assert.True(File.Exists(Mod(t, "dist", "MyMod-0.0.9.zip")));
             Assert.True(File.Exists(Mod(t, "outside.txt")));
-            Assert.Equal(new[] { "MyMod.esm" }, File.ReadAllLines(Mod(t, "dist", Common.MadeList)));
+            // the earlier names stay listed until pack ends OK
+            Assert.Equal(new[] { "MyMod.esm", "MyMod.ini" }, File.ReadAllLines(Mod(t, "dist", Common.MadeList)));
+            CompiledScripts(t);
+            env.ExecResult = FakeArchive2;
+            Assert.Equal(ExitCodes.Ok, RunApp(env, out _, "pack", sfmod, "--game", game));
+            Assert.Equal(new[] { "MyMod - Main.ba2", "MyMod.esm" }, File.ReadAllLines(Mod(t, "dist", Common.MadeList)));
         }
     }
 

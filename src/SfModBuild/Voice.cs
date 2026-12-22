@@ -197,7 +197,7 @@ internal static class Voice
             return ExitCodes.Ok;
         }
         // the lines come out of the plugin in dist
-        if (Common.Unfinished(project, pluginOnly: true) is { } unfinished)
+        if (Common.Unfinished(project, "voice") is { } unfinished)
         {
             stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({unfinished}).");
             return ExitCodes.BadInput;
@@ -428,14 +428,17 @@ internal static class Voice
         var toMake = todo.Values.Sum(t => t.Count);
         if (toMake > 0)
         {
+            var tools = Path.Combine(game.Folder, "Tools");
+            if (WwiseReady(voice, env, stdout, wwiseChoice, tools) is not { } wwise) return ExitCodes.BadInput;
             var workDir = Path.Combine(voice.Out, "work");
             if (Common.Empty(workDir) is { } why)
             {
                 stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({why}).");
                 return ExitCodes.BadInput;
             }
+            // from here on pack refuses until a run ends OK: these lines were asked for, also when Wwise then makes none
+            if (!MarkUnfinished(voice, stdout)) return ExitCodes.BadInput;
             if (!Forget(cachePath, cache, todoKeys, stdout)) return ExitCodes.BadInput;
-            var tools = Path.Combine(game.Folder, "Tools");
             // one Wwise run and one lip pass per plugin folder: my own lines as in 0.6.0, each replaced master in
             // work\replace\<master>, so lines with the same voice type and number never meet
             foreach (var g in groups.Where(g => todo[g].Count > 0))
@@ -443,7 +446,7 @@ internal static class Voice
                 var dir = g.Owner == project.Plugin ? workDir : Path.Combine(workDir, "replace", g.Owner);
                 Directory.CreateDirectory(dir);
                 string GroupRel(Line l, string ext) => Rel(g.Owner, l, ext);
-                var code = Convert(project, voice, env, stdout, wwiseChoice, tools, g.WavRoot!, todo[g], dir, GroupRel);
+                var code = Convert(voice, env, stdout, wwise, g.WavRoot!, todo[g], dir, GroupRel);
                 if (code != ExitCodes.Ok) return code;
                 code = Lips(voice, env, stdout, tools, todo[g], dir, GroupRel);
                 if (code != ExitCodes.Ok) return code;
@@ -1282,8 +1285,9 @@ internal static class Voice
         return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>voice.out\voice-unfinished.txt: there from before a run changes the first file in voice.out\data,
-    /// data-xbox or data-ps until a run ends OK, so a failed or killed run leaves it, and pack refuses the files.</summary>
+    /// <summary>voice.out\voice-unfinished.txt: there from when a run knows it has a line to make, or before it first changes a
+    /// file in voice.out\data, data-xbox or data-ps, until a run ends OK. So a failed or killed run leaves it, and pack
+    /// refuses the files.</summary>
     public static string UnfinishedMark(SfModProject.VoiceSection voice) => Path.Combine(voice.Out, "voice-unfinished.txt");
 
     /// <summary>Writes the mark, unless it is there. False (with the RESULT line) when it can't be written.</summary>
@@ -1293,7 +1297,7 @@ internal static class Voice
         if (File.Exists(mark)) return true;
         try
         {
-            File.WriteAllText(mark, "sf-mod-build voice was changing the files here and hasn't ended OK since, so pack refuses them. Run sf-mod-build voice again: it deletes this file when it ends OK.\n");
+            File.WriteAllText(mark, "sf-mod-build voice was making the files here and hasn't ended OK since, so pack refuses them. Run sf-mod-build voice again: it deletes this file when it ends OK.\n");
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -1453,10 +1457,9 @@ internal static class Voice
     }
 
     /// <summary>Converts the WAVs to .wem with WwiseConsole convert-external-source, in one run.</summary>
-    static int Convert(SfModProject project, SfModProject.VoiceSection voice, IHostEnv env, TextWriter stdout, WwiseChoice wwiseChoice, string tools, string wavRoot,
+    static int Convert(SfModProject.VoiceSection voice, IHostEnv env, TextWriter stdout, (string Wwise, string Project) tool, string wavRoot,
         List<(Line Line, string Wav, string Face)> todo, string workDir, Func<Line, string, string> rel)
     {
-        if (WwiseReady(voice, env, stdout, wwiseChoice, tools) is not { } tool) return ExitCodes.BadInput;
         var (wwise, wproj) = tool;
         var sources = Path.Combine(workDir, "convert.wsources");
         var output = Path.Combine(workDir, "wem");
@@ -1482,7 +1485,6 @@ internal static class Voice
         {
             var made = Path.Combine(output, "Windows", l.VoiceType, l.File + ".wem");
             if (!File.Exists(made)) { missing.Add(l.Key); continue; }
-            if (!MarkUnfinished(voice, stdout)) return ExitCodes.BadInput;
             var to = Path.Combine(voice.Data, rel(l, ".wem"));
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
             Common.CopyFile(made, to, overwrite: true);

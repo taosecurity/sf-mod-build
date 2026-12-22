@@ -26,9 +26,10 @@ internal static class Steps
 
     /// <summary>Runs a step (run, which writes its own lines and RESULT line), then the list's commands. With no
     /// commands it is just run. The programs and {data} are looked up before the step runs, so a missing program
-    /// stops it before any work. done runs when all of it ended OK, before the RESULT line is written; when it returns
-    /// a reason, the step ends with that instead.</summary>
-    public static int After(string list, ParsedArgs p, IHostEnv env, TextWriter stdout, string cannot, Func<TextWriter, int> run, Func<string?>? done = null)
+    /// stops it before any work. starting runs before each command, and done when all of it ended OK, before the RESULT
+    /// line is written; when one
+    /// returns a reason, the step ends with that instead.</summary>
+    public static int After(string list, ParsedArgs p, IHostEnv env, TextWriter stdout, string cannot, Func<TextWriter, int> run, Func<IReadOnlyList<string>, string?>? starting = null, Func<string?>? done = null)
     {
         var project = Common.LoadProject(p, TextWriter.Null, "");
         var commands = project == null ? null : list == "afterPlugin" ? project.AfterPlugin : project.AfterPack;
@@ -46,7 +47,7 @@ internal static class Steps
             gameFolder = game.Folder;
         }
         var values = Values(project, gameFolder);
-        var ready = new List<(string Field, string Exe, string Line)>();
+        var ready = new List<(IReadOnlyList<string> Command, string Field, string Exe, string Line)>();
         for (var i = 0; i < commands.Count; i++)
         {
             var program = commands[i][0];
@@ -56,7 +57,7 @@ internal static class Steps
                 stdout.WriteLine($"RESULT: {cannot} (steps.{list}[{i}]'s program \"{program}\" wasn't found on PATH. Fix: install it or add its folder to PATH, or give its path relative to {project.File}).");
                 return ExitCodes.BadInput;
             }
-            ready.Add(($"steps.{list}[{i}]", exe, Plugin.Join(commands[i].Skip(1).Select(a => SfModProject.Expand(a, values)), exe)));
+            ready.Add((commands[i], $"steps.{list}[{i}]", exe, Plugin.Join(commands[i].Skip(1).Select(a => SfModProject.Expand(a, values)), exe)));
         }
 
         var held = new HoldResult(stdout);
@@ -66,8 +67,13 @@ internal static class Steps
             held.Release();
             return code;
         }
-        foreach (var (field, exe, line) in ready)
+        foreach (var (command, field, exe, line) in ready)
         {
+            if (starting?.Invoke(command) is { } not)
+            {
+                stdout.WriteLine($"RESULT: {cannot} ({not}).");
+                return ExitCodes.BadInput;
+            }
             var name = Path.GetFileName(exe);
             stdout.WriteLine(Common.OneLine($"running  {field}: {name} {line}"));
             Log.Write(Common.OneLine($"{field}: in {project.Folder}: \"{exe}\" {line}"));
@@ -78,7 +84,7 @@ internal static class Steps
                 var what = r.Why != null ? $"couldn't be run: {r.Why}" : $"exited with code {r.ExitCode}";
                 stdout.WriteLine(Common.OneLine($"FAILED   {field} ({name}) {what}"));
                 Common.ShowLastLines(stdout, r.Output, 20);
-                stdout.WriteLine(Common.OneLine($"RESULT: FAILED at {field} ({name} {what}). Fix: fix the error shown above (the full output is in the log: --log <file>), or the command in {project.File}, and run again."));
+                stdout.WriteLine(Common.OneLine($"RESULT: FAILED at {field} ({name} {what}). Fix: fix the error shown above (the full output is in the log: --log <file>), or the command in {project.File}, and run again{(list == "afterPack" ? " (after a change to the command, run sf-mod-build build)" : "")}."));
                 return ExitCodes.Failed;
             }
             stdout.WriteLine(Common.OneLine($"ok       {field}"));

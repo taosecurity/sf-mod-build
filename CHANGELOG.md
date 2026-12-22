@@ -8,19 +8,20 @@ Fixes only. Most are one kind of fault: a step failed or was stopped, you ran th
 
 ### Example
 
-On a made-up mod whose builder writes `MyMod.esm` and then exits 1, `sf-mod-build plugin` ends `RESULT: FAILED, the builder left a MyMod.esm but didn't end OK, so pack and zip refuse it. Fix: ...`, and `sf-mod-build zip` run next ends `RESULT: CANNOT ZIP (the last plugin step didn't end OK, so the files in C:\Mods\MyMod\dist may be wrong or incomplete; it left C:\Mods\MyMod\dist\.sf-mod-build-unfinished. Fix: run sf-mod-build plugin until it ends OK, then the steps after it again (sf-mod-build build runs them all)).` 0.12.0 wrote the zip.
+On a made-up mod whose builder writes `MyMod.esm` and then exits 1, `sf-mod-build plugin` ends `RESULT: FAILED, the builder left MyMod.esm there but didn't end OK, so pack and zip refuse it. Fix: ...`, and `sf-mod-build zip` run next ends `RESULT: CANNOT ZIP (the last plugin step didn't end OK, so the files in C:\Mods\MyMod\dist may be wrong or incomplete; it left C:\Mods\MyMod\dist-unfinished.txt. Fix: run sf-mod-build plugin until it ends OK, then the steps after it again (sf-mod-build build runs them all)).` 0.12.0 wrote the zip.
 
 ### Fixes
 
 The versions named are the released ones that were run and showed the fault. Older ones weren't run.
 
 - **`pack` could pack a recording from a failed `voice` run**, also after you had put the good WAV back. `pack` now refuses until `voice` ends OK. 0.6.0 to 0.12.0.
+- **`pack` could leave a voice line out, or pack its old take**, when Wwise couldn't convert the new WAV and `voice` had ended FAILED, or when `voice` was stopped while Wwise worked. `pack` refuses that too. 0.10.0 to 0.12.0 (older ones weren't run for this).
 - **`pack` could leave scripts out.** After a `compile` that failed or was stopped, it packed the scripts that had compiled, and `zip` ended OK. It also ended OK when a script had been added to the project after the last `compile`. `pack` now names each script that has no compiled file. 0.4.0 to 0.12.0.
 - **`pack` could pack a `.pex` cut short** when `compile` and the compiler were stopped while it wrote. 0.4.0 to 0.12.0.
 - **`pack` and `zip` took the plugin a failed `plugin` step left** (a builder that fails its own check after writing, a `steps.afterPlugin` command that fails half way, a stopped run). They now refuse until `plugin` ends OK, and so does `kit`. 0.4.0 to 0.12.0.
 - **`voice` made lip files from that rejected plugin.** It now refuses too. 0.6.0 to 0.12.0.
-- **`zip` took what a failed or stopped `pack` or `steps.afterPack` command had left half done.** `zip` and `kit` now refuse until `pack` ends OK. 0.4.0 to 0.12.0.
-- **After a stopped `plugin` or `pack`, you no longer move files out of dist by hand.** The next run takes them for the build's and clears them. See README, "After a step that failed or was stopped", for what that means for a file you put in dist in between.
+- **`zip` took what a failed or stopped `pack` or `steps.afterPack` command had left half done.** `zip` and `kit` now refuse until `pack` ends OK. 0.4.0 to 0.12.0. If you change or take out the command that failed, they and `pack` refuse until you run `build`; 0.12.0 shipped the half-written file.
+- **After a stopped `plugin` or `pack`, you no longer move the build's own files out of dist by hand.** The next `plugin` clears what the last complete build also made. It still names your files, and any file made there for the first time, and deletes nothing then.
 - **`pack` could end OK with an archive that isn't whole.** A ready archive (`archives` with `file`) is now tested before anything changes (exit 2). An archive Archive2 makes is tested too (exit 1); the real Archive2 was never seen to report success with a bad one (five ways tried), so that part is a safeguard. 0.4.0 to 0.12.0.
 - **`repack` copied a cut-short archive** from the input zip into the new one. It now refuses and writes nothing. 0.8.0 to 0.12.0.
 - **`description --check` could miss a forbidden text** that holds an allowed name. Such a format file is now refused (exit 2). 0.11.0 and 0.12.0.

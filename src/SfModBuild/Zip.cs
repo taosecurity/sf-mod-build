@@ -105,7 +105,7 @@ internal static class Zip
     /// reason) when something is missing or two files would get the same name.</summary>
     public static List<(string Source, string NameInZip)>? Entries(SfModProject project, out string? error)
     {
-        error = Common.Unfinished(project);
+        error = Common.Unfinished(project, "zip");
         if (error != null) return null;
         var plugin = Path.Combine(project.Dist, project.Plugin);
         if (!File.Exists(plugin))

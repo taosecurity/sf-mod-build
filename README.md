@@ -246,7 +246,7 @@ when it isn't found by itself. Every command has `--help`.
 | `sf-mod-build plugin [<sfmod.json>] [--game <folder>]` | Deletes what earlier builds made in dist (see [What dist may hold](#what-dist-may-hold)) and makes the plugin there with the builder: it runs `dotnet run -c Release --project <builder> -- <args>` (`builder.project`), runs your own command (`builder.command` followed by `builder.args`), or copies a ready plugin (`builder.prebuilt`). See [Other kinds of builder](#other-kinds-of-builder). It stops (exit 1) when a plugin listed in `parts` isn't in dist. Then it runs your `steps.afterPlugin` commands (see [Your own steps](#your-own-steps)). |
 | `sf-mod-build voice [<sfmod.json>] [--game <folder>] [--checker <exe>] [--wwise <folder>] [--vgmstream <folder>] [--masters-dir <folder>]...` | Makes the `.wem` voice files and `.ffxanim` lip files of the plugin's new lines from your WAVs, into `<voice.out>\data` (see [New voice lines](#new-voice-lines-wav-to-wem-and-lip-files)). It needs sf-mod-check 0.21.0 or later, your own Wwise 2021.1 and the Creation Kit. With `"xbox": true` it also makes the Xbox and PlayStation 5 copies (see [Console voice](#console-voice-with-xbox-true)). With no voice section it does nothing. It refuses (exit 2) after a `plugin` step that didn't end OK. |
 | `sf-mod-build pack [<sfmod.json>] [--game <folder>]` | Packs the compiled scripts and the general loose files into `<plugin> - Main.ba2` and the textures into `<plugin> - Textures.ba2`, in dist; with `"xbox": true` it also fills creations-out with dist's files plus `<plugin> - Main_xbox.ba2` and `<plugin> - Textures_xbox.ba2`, plus `<plugin> - Main_ps.ba2` and `<plugin> - Textures_ps.ba2` for PlayStation 5 (with voice in Main, Main_xbox and Main_ps hold the console voice files, see [Console voice](#console-voice-with-xbox-true); otherwise they are copies of the PC archives), first deleting only what earlier builds made there (see [What creations-out may hold](#what-creations-out-may-hold)). It also packs each part's scripts and loose files into `<part> - Main.ba2` and `<part> - Textures.ba2` (see [More plugins](#more-plugins-parts)) and makes each archive in the `archives` list (see [More archives](#more-archives-voices-and-ready-archives)). Then it runs your `steps.afterPack` commands. Before it changes anything it refuses (exit 2) what a failed or stopped step left (see [After a step that failed or was stopped](#after-a-step-that-failed-or-was-stopped)), a script of the project with no compiled file, and a ready archive that isn't whole or can't be read. An archive Archive2 made that isn't whole fails the step (exit 1). |
-| `sf-mod-build zip [<sfmod.json>] [--source-date <time>]` | Writes the zip: dist's files plus `zip.files`, sorted, with timestamps from the mod's last git commit (`--source-date` or `SOURCE_DATE_EPOCH` overrides), so the same inputs give the same bytes. It also writes `<zip>.files.sha256` beside the zip (see [Reproducible builds](#reproducible-builds)). Never `.psc`. A `.ba2` in dist that the build doesn't make and `zip.archives` doesn't list stops it (exit 2, naming the file); so does an archive from `archives` or `zip.archives`, or a plugin or archive of `parts`, that isn't in dist, and a plugin in dist that is neither `plugin` nor a part (unless `zip.split` is `false`). An archive that isn't whole, such as a cut-short one left by a `pack` that was stopped, also stops it: run `pack` again. An archive made without a list of file names (Archive2's `-nostrings`) can't be checked for that, and is taken. It also refuses (exit 2) while a `plugin` or `pack` step that didn't end OK has left its mark in dist. It warns when a file in dist has the name of a part's file, because both zips would hold that name. `zip.files` takes no archives. A mod with `parts` gets one zip per plugin (see [More plugins](#more-plugins-parts)). |
+| `sf-mod-build zip [<sfmod.json>] [--source-date <time>]` | Writes the zip: dist's files plus `zip.files`, sorted, with timestamps from the mod's last git commit (`--source-date` or `SOURCE_DATE_EPOCH` overrides), so the same inputs give the same bytes. It also writes `<zip>.files.sha256` beside the zip (see [Reproducible builds](#reproducible-builds)). Never `.psc`. A `.ba2` in dist that the build doesn't make and `zip.archives` doesn't list stops it (exit 2, naming the file); so does an archive from `archives` or `zip.archives`, or a plugin or archive of `parts`, that isn't in dist, and a plugin in dist that is neither `plugin` nor a part (unless `zip.split` is `false`). An archive that isn't whole, such as a cut-short one left by a `pack` that was stopped, also stops it: run `pack` again. An archive made without a list of file names (Archive2's `-nostrings`) can't be checked for that, and is taken. It also refuses (exit 2) after a `plugin` or `pack` step that didn't end OK. It warns when a file in dist has the name of a part's file, because both zips would hold that name. `zip.files` takes no archives. A mod with `parts` gets one zip per plugin (see [More plugins](#more-plugins-parts)). |
 | `sf-mod-build verify <zip> --against <zip, folder or Data folder>` | Compares every file in a zip with the file of the same name in another zip, a folder or the game's Data folder, by SHA-256. One line per file (`ok`, `DIFFERS` or `MISSING`). Exit 0 when all match, 1 when one differs or is missing, 2 when it can't check. The `zip.files` entries (such as the README and LICENSE every mod from the starter template has) are never in dist, so `--against dist` shows them as `MISSING`: compare with an unzipped copy of the zip or the Data folder instead. |
 | `sf-mod-build check [<sfmod.json>] [--game <folder>] [--checker <exe>] [--masters-dir <folder>]... [--require-check]` | Runs `<checker> release <zip> --data <game>\Data` on each zip, and reports the worst result. A part's zip also gets `--masters-dir <dist>`, because its master (the main plugin) is in the main zip. Each `--masters-dir` (it can be given more than once) is passed to the checker, for a master plugin that isn't in the Data folder, such as another mod's folder in your mod manager; a folder that isn't there stops it with exit 2. No checker is a WARNING, or a failure with `--require-check`. |
 | `sf-mod-build build [<sfmod.json>] [--game <folder>] [--checker <exe>] [--masters-dir <folder>]... [--wwise <folder>] [--vgmstream <folder>] [--source-date <time>] [--require-check]` | compile, plugin, voice (only with a voice section), pack, zip and check in order; stops at the first step that fails. |
@@ -282,8 +282,8 @@ plugin like `MyMod-backup.esm`, `plugin` deletes nothing and stops with exit 2, 
     RESULT: CANNOT BUILD THE PLUGIN (the dist folder C:\Mods\MyMod\dist holds "MyMod-backup.esm", "old" (a folder), which no earlier build listed as its own, and sf-mod-build deletes only the mod's own plugins and archives (the names sfmod.json gives) and what earlier builds made there, so nothing was deleted. Fix: move them out of dist and run again (...), or set "dist" in C:\Mods\MyMod\sfmod.json to a folder of its own).
 
 Move them out of dist. The first build after you update from 0.3.0 or earlier may name your builder's own extra
-files this way once, because those versions left no list; delete them and run again. The list never goes in the
-zip or the Creations set.
+files this way once, because those versions left no list; delete them and run again. The same goes for a file that your
+builder or a step made for the first time in a run that was stopped. The list never goes in the zip or the Creations set.
 
 ### What creations-out may hold
 
@@ -316,17 +316,21 @@ leaves a small mark file:
 | Mark | Left by | Refuses while it is there |
 |---|---|---|
 | `compile-unfinished.txt` in the stage folder | `compile` (not `--check-only`) | `pack` |
-| `.sf-mod-build-unfinished` in dist | `plugin`, with its `steps.afterPlugin` commands | `voice`, `pack`, `zip`, `kit` |
-| `voice-unfinished.txt` in `voice.out` | `voice`, once it has begun to change its files | `pack` |
-| `.sf-mod-build-unfinished` in dist | `pack`, with its `steps.afterPack` commands | `zip`, `kit` |
+| `dist-unfinished.txt` beside the dist folder | `plugin`, with its `steps.afterPlugin` commands | `voice`, `pack`, `zip`, `kit` |
+| `voice-unfinished.txt` in `voice.out` | `voice`, once it has a line to make, also when Wwise then makes none | `pack` |
+| `dist-unfinished.txt` beside the dist folder | `pack`, with its `steps.afterPack` commands | `zip`, `kit` |
 
 To clear a mark, run the step it names until it ends OK and then the steps after it, or run `build`. You don't delete
-a mark by hand. A step that stops before it changes anything leaves none. No mark goes in a zip or a Creations set.
+a mark by hand. A step that is refused before it starts (a missing program, a mistake in `sfmod.json`, a file of yours in
+dist) leaves none. No mark goes in a zip or a Creations set.
 
-- After a `plugin` run that was stopped before it could end, the next `plugin` takes everything in dist but the zips
-  (and the folder that holds `zip.folder`) for the builder's and deletes it, so a file you put in dist in between is
-  deleted too. After a run that ended FAILED, such a file is named and kept, as above.
-- After a `pack` that was stopped, a file you put in dist before the next `pack` or `plugin` counts as the build's.
+- After a failed `compile` or `voice`, `zip` and `kit` run by themselves still take the archives of the last `pack` that
+  ended OK. That is on purpose: those are whole, and hold nothing of the failed run. They are older than your sources, so
+  run `pack` before `zip`.
+- When a `steps.afterPack` command failed or was stopped and you then change it in `sfmod.json` or take it out, `pack`,
+  `zip` and `kit` refuse until you run `build` (or `plugin`, then the steps after it). Only that clears what the old
+  command left in dist.
+- A file you put in dist after a step failed or was stopped is still yours: `plugin` names it and deletes nothing.
 
 ## The project file, sfmod.json
 
@@ -441,7 +445,8 @@ in dist, checking the archives) still builds with one `sf-mod-build build`.
 - A command that exits with anything but 0 stops `plugin` or `pack` (exit 1, and `build` stops there too), and the
   RESULT line names the command, for example
   `RESULT: FAILED at steps.afterPack[1] (python.exe exited with code 3)`. The commands after it don't run, and a
-  failed builder or Archive2 run skips the steps.
+  failed builder or Archive2 run skips the steps. If you change or take out a `steps.afterPack` command that failed, run
+  `build` next.
 - A command can't run `sf-mod-build zip` or `kit` itself: its own step hasn't ended yet, so they refuse.
 - A file that a step (or the builder) makes and that should ship goes in dist, because zip takes dist's files as
   they are (with `"xbox": true`, see [Limits](#limits) for afterPack); a step can rename it there. `zip.files` takes only files that are there before the build, since
@@ -1394,7 +1399,7 @@ Alpine. The other commands don't need it.
 - `retarget` leaves out a UTF-16 project file that has no byte-order mark, and only the log says so (`--verbose`): save it as UTF-8.
 - `retarget` skips folders that start with "." apart from the top folder's `.github\workflows` (so `.config` and
   `.devcontainer` are not looked at), and folders `kit` made.
-- A builder that deletes everything in dist, the mark too, and is then stopped after it wrote the plugin leaves no mark, so run `plugin` again after you stop one.
+- When a builder that itself empties dist is stopped, `plugin` no longer knows what earlier builds made there. It names those files, other than the mod's own plugins and archives: delete them and run again.
 - The voice cache hash leaves out the Wwise project and face-set files, and the Creation Kit project copy is remade only when `Starfield.wproj` changes. Delete `.build\voice` after changing either.
 - A `WWISEROOT` that points at another Wwise version wins over an installed 2021.1; a WARNING names it.
 - `doctor`'s lip item doesn't check the `.facefx` files, and a line with no letters, such as "...", still goes to LipGenerator.

@@ -151,9 +151,10 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 - After a step failed or was stopped, the later steps refuse what it left (exit 2) and name the step to run again:
   `pack` after `compile`, `plugin` or `voice`; `voice` after `plugin`; `zip` and `kit` after `plugin` or `pack` (their
   `steps` commands included). Run the named step until it ends OK, then the steps after it, or `build`. Never delete the
-  mark files (`compile-unfinished.txt`, `voice-unfinished.txt`, `.sf-mod-build-unfinished`). After a `plugin` run that
-  was stopped, the next one deletes everything in dist but the zips, so ask the person to move their own files out
-  first. A `steps` command can't run `sf-mod-build zip` or `kit` itself.
+  mark files (`compile-unfinished.txt`, `voice-unfinished.txt`, `dist-unfinished.txt`). After you change or take out a
+  `steps.afterPack` command that failed, run `build`: `pack`, `zip` and `kit` refuse until then. After a failed `compile`
+  or `voice`, `zip` by itself still takes the last good archives, so run `pack` first. A `steps` command can't run
+  `sf-mod-build zip` or `kit` itself.
 - Troubleshoot: add `--verbose`, or `--log sf-mod-build-log.txt`, to any command.
 - Console voice (0.8.0): with `"xbox": true` and a `voice` section, `sf-mod-build build` (or `voice`) also makes the
   Xbox and PS5 copies of every voice `.wem` (WEM Opus, with the person's own Wwise, one run for both) in
@@ -372,7 +373,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 - With `public-copy --write`: the shared files in the folder given with `--to`.
 - With `art --write`: pictures in `<art.out>\nexus` and `<art.out>\creations`.
 - While a step hasn't ended OK: `<stage>\compile-unfinished.txt` (compile), `<voice.out>\voice-unfinished.txt` (voice)
-  and `<dist>\.sf-mod-build-unfinished` (plugin and pack). They never go in a zip.
+  and `dist-unfinished.txt` beside the dist folder (plugin and pack). They never go in a zip.
 - A cache of the game's script sources in `%LOCALAPPDATA%\sf-mod-build\vanilla\<sha256>\`.
 - Each command ends with one `RESULT:` line on stdout.
 

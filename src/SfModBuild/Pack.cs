@@ -49,39 +49,33 @@ internal static class Pack
     public static int Run(ParsedArgs p, IHostEnv env, TextWriter stdout)
     {
         var project = Common.LoadProject(p, TextWriter.Null, "");
-        var changed = false;
-        var code = Common.TrackDist(project?.Dist,
-            () => Steps.After("afterPack", p, env, stdout, "CANNOT PACK", o => PackProject(p, env, o, () => changed = true), () => project == null ? null : Common.EndMark(project, "pack", ok: true)),
+        return Common.TrackDist(project?.Dist,
+            () => Steps.After("afterPack", p, env, stdout, "CANNOT PACK", o => PackProject(p, env, o),
+                starting: c => Common.BeginCommand(project!, c), done: () => project == null ? null : Common.EndMark(project)),
             project);
-        if (code != ExitCodes.Ok && changed) Common.EndMark(project!, "pack", ok: false);
-        return code;
     }
 
     /// <summary>Marks dist before pack changes it. Null when done, else the exit code to return.</summary>
-    static int? Begin(SfModProject project, Action? changing, TextWriter stdout)
+    static int? Begin(SfModProject project, TextWriter stdout)
     {
-        if (Common.BeginPack(project) is { } why)
-        {
-            stdout.WriteLine($"RESULT: CANNOT PACK ({why}).");
-            return ExitCodes.BadInput;
-        }
-        changing?.Invoke();
-        return null;
+        if (Common.BeginPack(project) is not { } why) return null;
+        stdout.WriteLine($"RESULT: CANNOT PACK ({why}).");
+        return ExitCodes.BadInput;
     }
 
-    static int PackProject(ParsedArgs p, IHostEnv env, TextWriter stdout, Action changing)
+    static int PackProject(ParsedArgs p, IHostEnv env, TextWriter stdout)
     {
         var project = Common.LoadProject(p, stdout, "CANNOT PACK");
         if (project == null) return ExitCodes.BadInput;
-        if (Common.Unfinished(project, pluginOnly: true) is { } unfinished)
+        if (Common.Unfinished(project, "pack") is { } unfinished)
         {
             stdout.WriteLine($"RESULT: CANNOT PACK ({unfinished}).");
             return ExitCodes.BadInput;
         }
-        // a voice run that failed or was killed left files in voice.out that may be a rejected recording
+        // after a voice run that failed or was killed, voice.out may hold a rejected recording or lack a line
         if (project.Voice is { } voice && Voice.UnfinishedMark(voice) is var mark && File.Exists(mark))
         {
-            stdout.WriteLine($"RESULT: CANNOT PACK (the last voice run didn't end OK, so the voice files in {voice.Out} may be the wrong ones; it left {mark}). Fix: run sf-mod-build voice until it ends OK, then pack again (sf-mod-build build does both).");
+            stdout.WriteLine($"RESULT: CANNOT PACK (the last voice run didn't end OK, so the voice files in {voice.Out} may be wrong or incomplete; it left {mark}). Fix: run sf-mod-build voice until it ends OK, then pack again (sf-mod-build build does both).");
             return ExitCodes.BadInput;
         }
         if (!project.HasMainArchive && !project.HasTexturesArchive && project.Archives.Count == 0 && !project.Parts.Any(x => x.ArchiveNames.Any()))
@@ -90,10 +84,10 @@ internal static class Pack
             // the game folders are looked up once, and only when there is something to delete
             List<string>? found = null;
             List<string> Games() => found ??= NothingToPackGames(project, p.Get("--game"), env, stdout);
-            if (DeleteStale(project, Games, stdout, changing) is { } code) return code;
+            if (DeleteStale(project, Games, stdout) is { } code) return code;
             if (DeleteStaleCreations(project, Games, stdout) is { } xboxCode) return xboxCode;
             // the commands may change dist too
-            if (project.AfterPack.Count > 0 && Begin(project, changing, stdout) is { } markCode) return markCode;
+            if (project.AfterPack.Count > 0 && Begin(project, stdout) is { } markCode) return markCode;
             stdout.WriteLine($"RESULT: OK, nothing to pack (the project has no scripts{(project.Assets != null ? " and its assets folder has no files" : " and no assets")})");
             return ExitCodes.Ok;
         }
@@ -130,14 +124,14 @@ internal static class Pack
             stdout.WriteLine($"RESULT: CANNOT PACK ({error})");
             return ExitCodes.BadInput;
         }
-        if (!needsArchive2) return PackAll(project, game?.Folder, "", env, stdout, changing);
+        if (!needsArchive2) return PackAll(project, game?.Folder, "", env, stdout);
         var archive2 = Path.Combine(game!.Folder, "Tools", "Archive2", "Archive2.exe");
         if (!File.Exists(archive2))
         {
             stdout.WriteLine($"RESULT: CANNOT PACK (Archive2 isn't at {archive2}. {Doctor.CkHowTo})");
             return ExitCodes.BadInput;
         }
-        return PackAll(project, game!.Folder, archive2, env, stdout, changing);
+        return PackAll(project, game!.Folder, archive2, env, stdout);
     }
 
     /// <summary>Archive2's command line for a scripts-only archive:
@@ -275,7 +269,7 @@ internal static class Pack
     sealed record CreationsSet(string Folder, List<string> Copies, List<(string From, string To, string What)> PsCopies, List<Job> Jobs);
     const string PsMain = "PS5 reads the PC archive", PsTextures = "PS5 takes PC-format textures";
 
-    public static int PackAll(SfModProject project, string? gameFolder, string archive2, IHostEnv env, TextWriter stdout, Action? changing = null)
+    public static int PackAll(SfModProject project, string? gameFolder, string archive2, IHostEnv env, TextWriter stdout)
     {
         // every install found, not only the one in use: the mod may sit in a second install
         var games = Common.GameFolders(gameFolder, env);
@@ -324,7 +318,7 @@ internal static class Pack
             stdout.WriteLine($"RESULT: CANNOT PACK ({creationsWhy}).");
             return ExitCodes.BadInput;
         }
-        if (DeleteStale(project, () => games, stdout, changing) is { } staleCode) return staleCode;
+        if (DeleteStale(project, () => games, stdout) is { } staleCode) return staleCode;
         if (!project.Xbox)
         {
             // without the Creations set pack doesn't need to stop here, but zip will: say so one command earlier
@@ -426,7 +420,7 @@ internal static class Pack
             }
             partSets.Add(set);
         }
-        if (Begin(project, changing, stdout) is { } begun) return begun;
+        if (Begin(project, stdout) is { } begun) return begun;
         foreach (var job in pcJobs)
             if (Archive(project, archive2, job, env, stdout) is { } code) return code;
         // the archives list (refused with xbox, so these are PC only)
@@ -507,13 +501,13 @@ internal static class Pack
             if (project.CreationsSplit)
             {
                 Directory.CreateDirectory(project.CreationsOut);
-                Common.RecordMade(project.CreationsOut, project.CreationsSets, add: false);
+                Common.RecordMade(project.CreationsOut, project.CreationsSets, Common.Earlier.Go);
             }
             foreach (var set in sets)
             {
                 Directory.CreateDirectory(set.Folder);
                 // listed before anything is written, so a copy or Archive2 run that fails still leaves its file listed
-                Common.RecordMade(set.Folder, set.Copies.Concat(set.Jobs.Select(j => j.Ba2)).Select(f => Path.GetFileName(f)).Concat(set.PsCopies.Select(c => c.To)), add: false);
+                Common.RecordMade(set.Folder, set.Copies.Concat(set.Jobs.Select(j => j.Ba2)).Select(f => Path.GetFileName(f)).Concat(set.PsCopies.Select(c => c.To)), Common.Earlier.Go);
                 foreach (var f in set.Copies)
                 {
                     Common.CopyFile(f, Path.Combine(set.Folder, Path.GetFileName(f)), overwrite: true);
@@ -838,7 +832,7 @@ internal static class Pack
     /// disk can hold both), so neither can reach the zip. Before deleting anything, dist may not be or be inside any
     /// of <paramref name="games"/> (asked for only then); dist itself may never be a link, checked before it is
     /// read. Null when done, else the exit code to return.</summary>
-    static int? DeleteStale(SfModProject project, Func<List<string>> games, TextWriter stdout, Action? changing)
+    static int? DeleteStale(SfModProject project, Func<List<string>> games, TextWriter stdout)
     {
         var made = project.ArchiveNames.ToList();
         var old = new List<string>();
@@ -878,7 +872,7 @@ internal static class Pack
             stdout.WriteLine(DistRefused(project, why));
             return ExitCodes.BadInput;
         }
-        if (Begin(project, changing, stdout) is { } begun) return begun;
+        if (Begin(project, stdout) is { } begun) return begun;
         foreach (var path in old)
         {
             if (DeleteOld(path, stdout) is { } code) return code;

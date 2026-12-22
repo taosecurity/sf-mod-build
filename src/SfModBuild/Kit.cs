@@ -99,7 +99,7 @@ internal static class Kit
         if (Taken(output) is { } taken) return Cannot(stdout, $"--out {taken}. Fix: give a new folder");
         var project = Common.LoadProject(p, stdout, "CANNOT MAKE THE KIT");
         if (project == null) return ExitCodes.BadInput;
-        if (Common.Unfinished(project) is { } unfinished) return Cannot(stdout, unfinished);
+        if (Common.Unfinished(project, "kit") is { } unfinished) return Cannot(stdout, unfinished);
         if (!project.KitSites.TryGetValue(site, out var section))
             return Cannot(stdout, $"{project.File} has no \"kit\" section for {site}. Fix: add \"kit\": {{ \"{site}\": {{ \"texts\": [\"store/description.txt\"] }} }} (sf-mod-build kit --help shows a full one)");
         var zip = Path.GetFullPath(p.Get("--zip") ?? project.ZipPath);

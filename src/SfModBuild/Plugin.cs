@@ -29,8 +29,13 @@ internal static class Plugin
             var made = Make(p, env, o);
             if (made == ExitCodes.Ok) built = Common.LoadProject(p, TextWriter.Null, "");
             return made;
-        }, () => built == null ? null : Common.Settle(built, ok: true));
-        if (code != ExitCodes.Ok && built != null) Common.Settle(built, ok: false);
+        }, done: () =>
+        {
+            if (built == null) return null;
+            Common.RecordPlugin(built);
+            return Common.EndMark(built);
+        });
+        if (code != ExitCodes.Ok && built != null) Common.RecordPlugin(built);
         return code;
     }
 
@@ -206,10 +211,10 @@ internal static class Plugin
             return ExitCodes.BadInput;
         }
         // dist now holds only zips (and the zip folder), so everything else there when the builder ends (even when it
-        // fails) is the build's; when it ends OK, Run settles dist after the steps
+        // fails) is the build's; when it ends OK, Run lists it after the steps
         var code = ExitCodes.Failed;
         try { return code = MakeIn(project, exe, args, env, stdout, gapChecker); }
-        finally { if (code != ExitCodes.Ok) Common.Settle(project, ok: false); }
+        finally { if (code != ExitCodes.Ok) Common.RecordPlugin(project); }
     }
 
     /// <summary>BuildKit's gap check prints its lines through the builder; show its RESULT line, any ERROR lines and a "NOT RUN" line in the
@@ -297,7 +302,7 @@ internal static class Plugin
             var fix = r.ExitCode == 0 && r.Why == null
                 ? $"check that builder.args in {project.File} pass the output folder where the builder expects it ({{dist}}), and that the builder writes {project.Plugin}."
                 : "fix the error shown above (the full output is in the log: --log <file>) and run again.";
-            var left = File.Exists(plugin) ? $"the builder left a {project.Plugin} but didn't end OK, so pack and zip refuse it" : "the plugin wasn't built";
+            var left = File.Exists(plugin) ? $"the builder left {project.Plugin} there but didn't end OK, so pack and zip refuse it" : "the plugin wasn't built";
             stdout.WriteLine($"RESULT: FAILED, {left}. Fix: {fix}");
             return ExitCodes.Failed;
         }

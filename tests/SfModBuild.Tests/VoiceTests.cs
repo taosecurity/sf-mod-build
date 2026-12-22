@@ -1321,25 +1321,52 @@ public partial class VoiceTests
         Assert.Equal(0, Pack(r, out _));
     }
 
-    // the files of the last good run are still a whole set, so pack takes them
+    // the author asked for a line and voice said FAILED, so pack may not leave it out and say OK, also when no file changed
+    [Theory]
+    [InlineData("0001A2B3")]   // a new take of a line that is there
+    [InlineData("0001A2B4")]   // a new line
+    public void AVoiceRunWhereWwiseMakesNothingStopsPack(string file)
+    {
+        using var r = new Rig();
+        if (file == "0001A2B4") r.Tsv += Row("npcfmyvoice", file, "Goodbye for now.");
+        Assert.Equal(0, r.Run(out _));
+        Assert.Equal(0, Pack(r, out _));
+        r.Wav("npcfmyvoice", file, "a take Wwise can't read");
+        var real = r.Env.ExecResult!;
+        r.Env.ExecResult = (exe, args, dir) => Path.GetFileNameWithoutExtension(exe) == "WwiseConsole" ? new ProcessResult(2, "error: not a WAV") : real(exe, args, dir);
+        Assert.Equal(ExitCodes.Failed, r.Run(out var o));
+        Assert.Contains("Wwise made no .wem for 1 line(s)", o);
+        r.Env.ExecResult = real;
+        RefusedByTheMark(r);
+        Assert.Equal(0, r.Run(out _));
+        Assert.Equal(0, Pack(r, out _));
+        Assert.Equal("wem of a take Wwise can't read", r.Packed["MyMod - Main.ba2"].Files[$@"Sound\Voice\MyMod.esm\npcfmyvoice\{file}.wem"]);
+    }
+
     [Fact]
-    public void AVoiceRunThatStopsBeforeItChangesAFileDoesntStopPack()
+    public void AVoiceRunThatIsRefusedOrHasNothingToDoDoesntStopPack()
     {
         using var r = new Rig();
         Assert.Equal(0, r.Run(out _));
+        // nothing to do
+        Assert.Equal(0, r.Run(out var o));
+        Assert.Contains("0 made", o);
+        Assert.False(File.Exists(Mark(r)));
+        Assert.Equal(0, Pack(r, out _));
+        // no Wwise: refused before it starts
         r.Wav("npcfmyvoice", "0001A2B3", "a new take");
-        var wwise = r.Env.Vars["WWISEROOT"];
         r.Env.Vars.Remove("WWISEROOT");
         Assert.Equal(ExitCodes.BadInput, r.Run(out _));
-        Assert.Equal(0, Pack(r, out _));
-        // Wwise runs but makes nothing (its license, for example)
-        r.Env.Vars["WWISEROOT"] = wwise;
-        var real = r.Env.ExecResult!;
-        r.Env.ExecResult = (exe, args, dir) => Path.GetFileNameWithoutExtension(exe) == "WwiseConsole" ? new ProcessResult(1, "error: license") : real(exe, args, dir);
-        Assert.Equal(ExitCodes.Failed, r.Run(out _));
-        r.Env.ExecResult = real;
+        Assert.False(File.Exists(Mark(r)));
         Assert.Equal(0, Pack(r, out _));
         Assert.Equal("wem of wav one", r.Packed["MyMod - Main.ba2"].Files[@"Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem"]);
+        // a bad project file
+        var json = File.ReadAllText(r.Sfmod);
+        File.WriteAllText(r.Sfmod, "{");
+        Assert.Equal(ExitCodes.BadInput, r.Run(out _));
+        File.WriteAllText(r.Sfmod, json);
+        Assert.False(File.Exists(Mark(r)));
+        Assert.Equal(0, Pack(r, out _));
     }
 
     [Fact]
