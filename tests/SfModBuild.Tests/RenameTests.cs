@@ -66,6 +66,19 @@ public class RenameTests
     }
 
     [Fact]
+    public void AFiledKitStaysAsItWentUp()
+    {
+        using var t = new TempDir();
+        var root = MakeMod(t);
+        t.File("uploads/2026-12-01/MANIFEST.txt", "# MyMod-0.1.0.zip, upload kit for nexus, made by sf-mod-build 0.12.0\n");
+        t.File("uploads/2026-12-01/texts/page.txt", "The door is MyMod_Quest.\n");
+        t.File("uploads/page.txt", "The door is MyMod_Quest.\n");
+        Assert.True(RunApp(out var o, "rename", root, "--from", "MyMod_", "--to", "BejMM_", "--write") == 0, o);
+        Assert.Equal("The door is MyMod_Quest.\n", Read(root, "uploads/2026-12-01/texts/page.txt"));
+        Assert.Equal("The door is BejMM_Quest.\n", Read(root, "uploads/page.txt"));
+    }
+
+    [Fact]
     public void WriteRenamesNamesLockKeysAndNamespaceAndKeepsTheExceptions()
     {
         using var t = new TempDir();

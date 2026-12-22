@@ -47,9 +47,12 @@ internal static class PublicCopy
     const int WindowsPath = 259, LongPath = 160;
     static readonly EnumerationOptions All = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
 
-    /// <summary>One word of the words file, as a search in text and in the bytes of a file that isn't text.</summary>
+    /// <summary>One word of the words file, as a search in text and in the bytes of a file that isn't UTF-8 or UTF-16 text
+    /// (read as one character for each byte).</summary>
     sealed record Word(string Text, Regex InText, Regex InBytes);
-    static readonly Encoding Windows1252 = CodePagesEncodingProvider.Instance.GetEncoding(1252)!;
+    /// <summary>The ways a word may stand in such bytes. Windows-1252 gives no bytes for a letter it doesn't have.</summary>
+    static readonly Encoding[] InFiles = { Encoding.UTF8, Encoding.Unicode,
+        CodePagesEncodingProvider.Instance.GetEncoding(1252, new EncoderReplacementFallback(""), DecoderFallback.ReplacementFallback)! };
 
     /// <summary>A file to write: what is there now (null when it is new) and what goes there. A new file takes the
     /// permissions of From (null when it isn't a copy). art uses it too.</summary>
@@ -210,16 +213,21 @@ internal static class PublicCopy
         catch (DecoderFallbackException) { return null; }
         foreach (var line in lines.Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '#').Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            // a file that isn't text is read as one character for each byte, and may hold the word as UTF-8 or UTF-16
-            string Bytes(Encoding e) => Pattern(line, s => Encoding.Latin1.GetString(e.GetBytes(s)));
-            words.Add(new(line, Search(Pattern(line, s => s)), Search($"{Bytes(Encoding.UTF8)}|{Bytes(Encoding.Unicode)}")));
+            var inBytes = InFiles.Select(e => Pattern(line, s => string.Concat(s.EnumerateRunes().Select(r => AnyCase(e, r)))));
+            words.Add(new(line, new(Pattern(line, Regex.Escape), RegexOptions.CultureInvariant | RegexOptions.IgnoreCase), new(string.Join('|', inBytes), RegexOptions.CultureInvariant)));
         }
         return words;
 
-        static Regex Search(string pattern) => new(pattern, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
         // C:\Mods also finds C:/Mods and the C:\\Mods of a JSON file
         static string Pattern(string word, Func<string, string> written) =>
-            string.Join($"(?:{Regex.Escape(written("\\"))}|{Regex.Escape(written("/"))})+", Regex.Split(word, @"[\\/]+").Select(x => Regex.Escape(written(x))));
+            string.Join($"(?:{written("\\")}|{written("/")})+", Regex.Split(word, @"[\\/]+").Select(written));
+        // a capital letter's bytes aren't its small letter's bytes with another case, so both are spelled out
+        static string AnyCase(Encoding e, Rune r)
+        {
+            var forms = new[] { r, Rune.ToUpperInvariant(r), Rune.ToLowerInvariant(r) }.Distinct().Select(x => e.GetBytes(x.ToString()))
+                .Where(b => b.Length > 0).Select(b => Regex.Escape(Encoding.Latin1.GetString(b))).ToList();
+            return forms.Count == 0 ? "(?!)" : $"(?:{string.Join('|', forms)})";   // (?!) never matches
+        }
     }
 
     /// <summary>A file's bytes, after a search of its name and content for the words; null when it is too big.</summary>
@@ -235,14 +243,11 @@ internal static class PublicCopy
         var text = Retarget.Decode(data, out var utf8);
         if (text == null) notText++;
         var searched = words.Count == 0 ? "" : text ?? Encoding.Latin1.GetString(data);
-        var ansi = text != null && !utf8 && text.Length == data.Length ? Windows1252.GetString(data) : null;
+        // text that isn't all UTF-8 was read as one character for each byte, and the word itself may still be UTF-8 in it
+        var bytes = text == null || (!utf8 && text.Length == data.Length);
         foreach (var w in words)
         {
-            var hits = (text != null ? w.InText : w.InBytes).Matches(searched);
-            // not all of it is UTF-8, so it was read as one character for each byte, but the word itself may be UTF-8
-            if (hits.Count == 0 && text != null && !utf8) hits = w.InBytes.Matches(searched);
-            // or Windows-1252, which has letters and marks where Latin-1 has control characters
-            if (hits.Count == 0 && ansi != null) hits = w.InText.Matches(ansi);
+            var hits = (bytes ? w.InBytes : w.InText).Matches(searched);
             if (hits.Count == 0) continue;
             var line = text != null ? $":{searched.AsSpan(0, hits[0].Index).Count('\n') + 1}" : "";
             problems.Add($"{whose}{Shown(rel)}{line} has \"{Common.OneLine(w.Text)}\" (publicCopy.words){(hits.Count > 1 ? $", {hits.Count} times in the file" : "")}. Fix: take it out, or don't share the file");

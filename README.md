@@ -1059,8 +1059,8 @@ If a write fails partway, put the project back from git (or your copy) before yo
 The run's own `--log` file, and a dry run's report or log saved in the project (`> rename-plan.txt`), are skipped
 (not read or changed), so they don't stop the `--write` run that follows.
 The prefix alone, where code puts a name together (`"DEMO_" + id`), is renamed too and listed with its line, so you
-check each one. Without `--write` nothing is written. Folders starting with `.`, and `bin`, `obj`, `node_modules` and
-`dist`, are skipped. Exit codes: 0 renamed (or would rename, or nothing to rename), 1 a problem stopped it (nothing
+check each one. Without `--write` nothing is written. Folders starting with `.`, `bin`, `obj`, `node_modules`, `dist`
+and any folder `kit` made are skipped. Exit codes: 0 renamed (or would rename, or nothing to rename), 1 a problem stopped it (nothing
 written), 2 it couldn't run. Example, a made-up mod `BejDemo` with a `bej-exceptions.txt` that lists `DEMO_KeepMe`:
 
 ```
@@ -1227,7 +1227,7 @@ what each site gets; every key is optional:
 - It doesn't check picture sizes, text lengths or placeholder text in your notes: read the kit before you upload.
 
 ```
-> sf-mod-build kit --site nexus --tested <SHA-256> --out upload/nexus --update uploads/2026-12-22
+> sf-mod-build kit --site nexus --tested <SHA-256> --out upload/nexus --update uploads/2026-12-01
 tested   MyMod-0.1.0.zip (<SHA-256>)
 update   MyMod-0.1.0.zip, nexus: what changes on the page
 update
@@ -1352,7 +1352,7 @@ RESULT: OK, wrote 2 pictures (2 new, 0 replaced); 0 already the same. Next: look
   only for a project whose own file sets `OutputType` to `Exe` or `WinExe`, so not for a web project or one that gets
   its `OutputType` from `Directory.Build.props`.
 - `retarget` skips folders that start with "." apart from the top folder's `.github\workflows` (so `.config` and
-  `.devcontainer` are not looked at).
+  `.devcontainer` are not looked at), and folders `kit` made.
 - The voice cache hash leaves out the Wwise project and face-set files, and the Creation Kit project copy is remade only when `Starfield.wproj` changes. Delete `.build\voice` after changing either.
 - A `WWISEROOT` that points at another Wwise version wins over an installed 2021.1; a WARNING names it.
 - `doctor`'s lip item doesn't check the `.facefx` files, and a line with no letters, such as "...", still goes to LipGenerator.

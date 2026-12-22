@@ -278,9 +278,13 @@ internal static class Kit
         return ExitCodes.Ok;
     }
 
-    /// <summary>True for a folder kit made, filed or not (bump leaves it as it went up).</summary>
-    internal static bool IsKit(string folder) =>
-        Path.Combine(folder, Manifest) is var file && File.Exists(file) && File.ReadLines(file).FirstOrDefault()?.Contains(KitMark, StringComparison.Ordinal) == true;
+    /// <summary>True for a folder kit made, filed or not (rename, retarget and bump leave it as it went up).</summary>
+    internal static bool IsKit(string folder)
+    {
+        var file = Path.Combine(folder, Manifest);
+        try { return File.Exists(file) && File.ReadLines(file).FirstOrDefault()?.Contains(KitMark, StringComparison.Ordinal) == true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"{file}: {e.Message}"); return false; }
+    }
 
     static bool IsArchive(ZipArchiveEntry e) => e.Name.EndsWith(".ba2", StringComparison.OrdinalIgnoreCase);
 

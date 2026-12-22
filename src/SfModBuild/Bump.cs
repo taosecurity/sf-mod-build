@@ -274,11 +274,6 @@ internal static class Bump
             Log.Write($"bump: {other} not searched (another mod: it has its own {SfModProject.FileName})");
             skip.Add(other);
         }
-        foreach (var kit in folders.Where(Kit.IsKit))
-        {
-            Log.Write($"bump: {kit} not searched (an upload kit: it stays as it went up)");
-            skip.Add(kit);
-        }
         folders.RemoveAll(d => skip.Any(s => Common.Same(Common.Full(d), Common.Full(s)) || Common.Under(Common.Full(d), Common.Full(s))));
 
         var left = 0;

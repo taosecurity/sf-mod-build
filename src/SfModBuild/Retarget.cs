@@ -30,7 +30,8 @@ internal static class Retarget
         "  A workflow that sets up .NET gets a WARNING when no global.json in the top folder names an SDK version and\n" +
         "  the workflow doesn't mention one.\n" +
         "  without --write nothing is written: it lists what would change. It uses no network and runs no other program\n" +
-        "  skipped folders: ones starting with \".\" (other than .github/workflows), bin, obj, node_modules and dist\n" +
+        "  skipped folders: ones starting with \".\" (other than .github/workflows), bin, obj, node_modules, dist and\n" +
+        "  any folder kit made\n" +
         "  example: sf-mod-build retarget . --from net9.0 --to net10.0 --sdk 10.0.405 --write\n" +
         "  exit codes: 0 edited (or would edit), or nothing to edit, 1 a problem stopped it (nothing written),\n" +
         "  2 it couldn't run (a wrong option or folder)";

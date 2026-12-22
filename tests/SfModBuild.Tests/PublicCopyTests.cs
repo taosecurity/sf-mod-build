@@ -171,6 +171,42 @@ public class PublicCopyTests
         Assert.Empty(Files(t));
     }
 
+    [Theory]
+    [InlineData("utf-8", "\u0001\u0002")]
+    [InlineData("utf-8", "\0")]
+    [InlineData("utf-16", "\0")]
+    [InlineData("windows-1252", "")]
+    [InlineData("windows-1252", "\0")]
+    public void AnAccentedWordIsFoundWhateverItsLetterCaseAndEncoding(string encoding, string before)
+    {
+        using var t = new TempDir();
+        MakeMod(t);
+        t.File("mod/private-words.txt", "Mil\u00F6\u0161 x\n");
+        // the stray 0x96 (a Windows-1252 dash) keeps the file from being UTF-8
+        byte[] Bytes(string s) => encoding == "windows-1252" ? Encoding.Latin1.GetBytes(s.Replace('\u0160', '\u008A').Replace('\u0161', '\u009A'))
+            : (encoding == "utf-8" ? Encoding.UTF8 : Encoding.Unicode).GetBytes(s);
+        foreach (var name in new[] { "Mil\u00F6\u0161 x", "MIL\u00D6\u0160 X", "mIL\u00D6\u0161 x" })
+        {
+            File.WriteAllBytes(P(t.Path, "mod", "README.md"), Encoding.Latin1.GetBytes(before).Append((byte)0x96).Concat(Bytes(name)).ToArray());
+            Assert.Equal(1, Copy(out var o, t, "--write"));
+            Assert.Contains("has \"Mil\u00F6\u0161 x\"", o);
+            Assert.Empty(Files(t));
+        }
+    }
+
+    [Fact]
+    public void AWordWithALetterWindows1252LacksIsFoundOnlyWhole()
+    {
+        // the capital of the micro sign isn't in Windows-1252, and neither is the letter zhe
+        using var t = new TempDir();
+        MakeMod(t);
+        t.File("mod/private-words.txt", "\u00B5Mod\nZ\u0436mod\n");
+        File.WriteAllBytes(P(t.Path, "mod", "README.md"), Encoding.Latin1.GetBytes("\0 \u00B5MOD Zmod"));
+        Assert.Equal(1, Copy(out var o, t, "--write"));
+        Assert.Contains("has \"\u00B5Mod\"", o);
+        Assert.Contains("(1 problem;", o);
+    }
+
     [Fact]
     public void AWordsFileThatIsNotUtf8OrUtf16StopsIt()
     {

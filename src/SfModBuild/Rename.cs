@@ -46,7 +46,7 @@ internal static class Rename
         "  each one by hand\n" +
         "  without --write nothing is written: it lists what would change. Markdown (.md) and built files (.esm, .esp, .esl,\n" +
         "  .pex) are never changed: edit the docs by hand, then compile and build again\n" +
-        "  skipped folders: ones starting with \".\", bin, obj, node_modules and dist\n" +
+        "  skipped folders: ones starting with \".\", bin, obj, node_modules, dist and any folder kit made\n" +
         "  example: sf-mod-build rename . --from MyMod_ --to BejMM_ --namespace MyMod=BejMM --write\n" +
         "  exit codes: 0 renamed (or would rename), or nothing to rename, 1 a problem stopped it (nothing written),\n" +
         "  2 it couldn't run (a wrong option or folder)";
@@ -512,9 +512,9 @@ internal static class Rename
     static readonly EnumerationOptions Shallow = new() { RecurseSubdirectories = false, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
 
     /// <summary>Every folder under root (root left out) that the rename looks in: no linked folders, none starting with
-    /// "." and none named bin, obj, node_modules or dist. A folder with its own bej-exceptions.txt (other than the list
-    /// this run uses) is a sub-project: it and everything in it is left out and added to subProjects. Without that list
-    /// (retarget) there are no sub-projects.</summary>
+    /// ".", none named bin, obj, node_modules or dist, and no upload kit. A folder with its own bej-exceptions.txt (other
+    /// than the list this run uses) is a sub-project: it and everything in it is left out and added to subProjects.
+    /// Without that list (retarget) there are no sub-projects.</summary>
     internal static IEnumerable<string> Folders(string root, string? ownList = null, List<string>? subProjects = null)
     {
         var stack = new Stack<string>();
@@ -526,6 +526,7 @@ internal static class Rename
             {
                 var name = Path.GetFileName(sub);
                 if (name.StartsWith('.') || SkippedFolders.Contains(name)) continue;
+                if (Kit.IsKit(sub)) { Log.Write($"{sub} not searched (an upload kit: it stays as it went up)"); continue; }
                 if (subProjects != null && Directory.EnumerateFiles(sub, "*", Shallow).Any(f => Path.GetFileName(f).Equals(ExceptionsFile, StringComparison.OrdinalIgnoreCase)
                         && !string.Equals(Path.GetFullPath(f), ownList, StringComparison.OrdinalIgnoreCase)))
                 {

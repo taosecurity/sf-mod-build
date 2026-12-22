@@ -207,6 +207,17 @@ public class BumpTests
     }
 
     [Fact]
+    public void AManifestThatCannotBeReadIsAWarning()
+    {
+        using var t = new TempDir();
+        var root = MakeMod(t);
+        t.File("other/MANIFEST.txt", "a list of my own\n");
+        using var held = new FileStream(P(t.Path, "other", "MANIFEST.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Assert.Equal(0, Bump(out var o, root, "0.8.8"));
+        Assert.Contains(P("other", "MANIFEST.txt") + " couldn't be read; not searched", o);
+    }
+
+    [Fact]
     public void APlaceThatEndsAtTheVersionDoesntTakeALongerOne()
     {
         using var t = new TempDir();
