@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.12.1 (unreleased)
+
+Fixes only. Most are one kind of fault: a step failed or was stopped, you ran the next step by itself, and it took what the failed step had left and ended `RESULT: OK`. `build` always stopped at the failed step.
+
+**Who should act:** if you ran `pack` or `zip` by itself after a step had failed or been stopped, run `sf-mod-build build` and compare the result with what you shipped. A `voice` run that failed under 0.12.0 or earlier left no mark that 0.12.1 can see, so after such a run, run `voice` again once before `pack`.
+
+### Example
+
+On a made-up mod whose builder writes `MyMod.esm` and then exits 1, `sf-mod-build plugin` ends `RESULT: FAILED, the builder left a MyMod.esm but didn't end OK, so pack and zip refuse it. Fix: ...`, and `sf-mod-build zip` run next ends `RESULT: CANNOT ZIP (the last plugin step didn't end OK, so the files in C:\Mods\MyMod\dist may be wrong or incomplete; it left C:\Mods\MyMod\dist\.sf-mod-build-unfinished. Fix: run sf-mod-build plugin until it ends OK, then the steps after it again (sf-mod-build build runs them all)).` 0.12.0 wrote the zip.
+
+### Fixes
+
+The versions named are the released ones that were run and showed the fault. Older ones weren't run.
+
+- **`pack` could pack a recording from a failed `voice` run**, also after you had put the good WAV back. `pack` now refuses until `voice` ends OK. 0.6.0 to 0.12.0.
+- **`pack` could leave scripts out.** After a `compile` that failed or was stopped, it packed the scripts that had compiled, and `zip` ended OK. It also ended OK when a script had been added to the project after the last `compile`. `pack` now names each script that has no compiled file. 0.4.0 to 0.12.0.
+- **`pack` could pack a `.pex` cut short** when `compile` and the compiler were stopped while it wrote. 0.4.0 to 0.12.0.
+- **`pack` and `zip` took the plugin a failed `plugin` step left** (a builder that fails its own check after writing, a `steps.afterPlugin` command that fails half way, a stopped run). They now refuse until `plugin` ends OK, and so does `kit`. 0.4.0 to 0.12.0.
+- **`voice` made lip files from that rejected plugin.** It now refuses too. 0.6.0 to 0.12.0.
+- **`zip` took what a failed or stopped `pack` or `steps.afterPack` command had left half done.** `zip` and `kit` now refuse until `pack` ends OK. 0.4.0 to 0.12.0.
+- **After a stopped `plugin` or `pack`, you no longer move files out of dist by hand.** The next run takes them for the build's and clears them. See README, "After a step that failed or was stopped", for what that means for a file you put in dist in between.
+- **`pack` could end OK with an archive that isn't whole.** A ready archive (`archives` with `file`) is now tested before anything changes (exit 2). An archive Archive2 makes is tested too (exit 1); the real Archive2 was never seen to report success with a bad one (five ways tried), so that part is a safeguard. 0.4.0 to 0.12.0.
+- **`repack` copied a cut-short archive** from the input zip into the new one. It now refuses and writes nothing. 0.8.0 to 0.12.0.
+- **`description --check` could miss a forbidden text** that holds an allowed name. Such a format file is now refused (exit 2). 0.11.0 and 0.12.0.
+- **`pack` could replace your file in creations-out** when `zip.folder` was in a plugin's own Creations folder (a mod with parts and `"xbox": true`). Such a `zip.folder` is now refused (exit 2). 0.11.0 and 0.12.0.
+- `publicCopy.files` could name a file in git's own folder, which `public-copy` then copied to the public folder. It is now refused (exit 2).
+- `pack` now warns when the main mod's assets hold an old loose copy of a part's script. 0.4.0 to 0.12.0 said nothing.
+- `bump` now lists an old version left in any file it edits, such as the next line of a workflow, and shows a long changed line where it changed. 0.11.0 and 0.12.0.
+- `zip` now warns when a file in dist has the name of a part's file, so both zips would hold that name. 0.11.0 and 0.12.0.
+- `zip` now names the right list when two files have one name, and two `voice` warnings name the master and its line list.
+
+### Changes
+
+- A `description --check` format file or a `zip.folder` that 0.12.0 took can now be refused (see above).
+- A `steps.afterPlugin` or `steps.afterPack` command that itself runs `sf-mod-build zip` or `kit` is now refused, because its step hasn't ended yet.
+- `pack` exits 2 for a script added after the last `compile`: run `compile` again.
+
 ## 0.12.0 (2026-12-22)
 
 ### What's new
@@ -16,7 +53,7 @@ On a made-up mod, `sf-mod-build art --write` prints `new      nexus/banner.png  
 ### Fixes
 
 - **`voice` could keep a recording you had taken back out.** When a run failed after Wwise had converted a new WAV (at the lip files, for example) and you then put the old WAV back, the next run called the line unchanged and left the rejected recording in the build. The same happened to a lip file made from `voice.spoken` words you then removed, to a WAV put back over a `voice.reuse` copy, and to the Xbox and PlayStation copies when the run failed while it put them in place. Now a failed run's lines are always made again. 0.10.0 and 0.11.0 have this bug (0.9.0 has the same kind of code and wasn't tested). If you stay on one of them, delete `.build\voice` after a failed `voice` run. If you undid a change after a failed run and have built since, delete `.build\voice` and build again. If your last `voice` run before upgrading failed, delete `.build\voice` once.
-- **`zip` could pack a cut-short archive and say `RESULT: OK`.** When `pack` was stopped while Archive2 was writing (Ctrl+C, a closed window), or Archive2 failed or ran past its time limit, the archive it had begun stayed in dist or creations-out, and a later `zip` run by itself packed it. `zip` now refuses an archive that isn't whole and names it, and so does the new `kit`, for the Xbox and PlayStation archives too. (An archive made without a list of file names, with Archive2's `-nostrings`, can't be checked, and is taken as before. `pack` never makes one.) `pack` also deletes what a failed Archive2 run leaves. 0.4.0 to 0.11.0 have this bug. If your last `pack` failed or was stopped, run `pack` again.
+- **`zip` could pack a cut-short archive and say `RESULT: OK`.** When `pack` was stopped while Archive2 was writing (Ctrl+C, a closed window), or Archive2 failed or ran past its time limit, the archive it had begun stayed in dist or creations-out. A later `zip` run by itself packed the one in dist, and `kit` took the ones in creations-out. `zip` now refuses an archive that isn't whole and names it, and so does the new `kit`, for the Xbox and PlayStation archives too. (An archive made without a list of file names, with Archive2's `-nostrings`, can't be checked, and is taken as before. `pack` never makes one.) `pack` also deletes what a failed Archive2 run leaves. 0.4.0 to 0.11.0 have this bug. If your last `pack` failed or was stopped, run `pack` again.
 - `retarget --help` said everything else that names the old version is listed. A condition that uses the short form, such as `StartsWith('net9')`, is not; the help now says so, as the README's Known limits already did.
 
 ## 0.11.0 (2026-12-22)

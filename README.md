@@ -158,7 +158,7 @@ and press Enter. A Command Prompt window opens in that folder, ready for the com
 
 Pick one way to install the tool:
 
-- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.12.0.nupkg` from the
+- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.12.1.nupkg` from the
   [release](https://github.com/taosecurity/sf-mod-build/releases) into a folder of its own, open a Command Prompt
   in that folder, and run:
 
@@ -167,15 +167,15 @@ Pick one way to install the tool:
   ```
 
   Update later with `dotnet tool update --global sf-mod-build --add-source <that folder>`.
-- **As a program**: download `sf-mod-build-0.12.0-win-x64.zip` from the release and check it against
-  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.12.0-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
+- **As a program**: download `sf-mod-build-0.12.1-win-x64.zip` from the release and check it against
+  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.12.1-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
   `sha256sum -c SHA256SUMS` in the download folder checks every file, from 0.2.1 on). Right-click the zip,
   choose **Extract All...**, and put that folder on PATH (or call `sf-mod-build.exe` by its full path). Keep the
   folder's files together: `art` needs the `libSkiaSharp.dll` beside the program.
 - **From source**: `dotnet build src\SfModBuild -c Release`; the program is
   `src\SfModBuild\bin\Release\net10.0\sf-mod-build.exe`.
 
-Then install the starter template. Unzip `sf-mod-build-template-0.12.0.zip` from the release into a folder of its
+Then install the starter template. Unzip `sf-mod-build-template-0.12.1.zip` from the release into a folder of its
 own, for example `C:\Tools\sfmod-template`, and give that folder to `dotnet new install`:
 
 ```
@@ -242,21 +242,21 @@ when it isn't found by itself. Every command has `--help`.
 |---|---|
 | `sf-mod-build doctor [--game <folder>] [--checker <exe>] [--my-games <folder>]` | Finds the game, the Creation Kit's tools, .NET and the checker, and says how to get anything missing. Then it checks your setup (see [Setup checks](#setup-checks-in-doctor)). |
 | `sf-mod-build validate [<sfmod.json>]` | Checks the project file and prints what a build would use. Each problem names the field and the fix. |
-| `sf-mod-build compile [<sfmod.json>] [--game <folder>] [--check-only --out <folder>]` | Compiles the scripts into `<stage>\Scripts` (stage is emptied first), and each part's scripts into `<stage>\parts\<part>\Scripts` (see [More plugins](#more-plugins-parts)). Never `-release`: asking for it is refused with the reason. With `--check-only --out <folder>` it only proves that every script compiles, and writes the `.pex` files into `<folder>` instead (see [Check that the scripts compile](#check-that-the-scripts-compile-compile---check-only)). |
+| `sf-mod-build compile [<sfmod.json>] [--game <folder>] [--check-only --out <folder>]` | Compiles the scripts into `<stage>\Scripts` (stage is emptied first), and each part's scripts into `<stage>\parts\<part>\Scripts` (see [More plugins](#more-plugins-parts)). Never `-release`: asking for it is refused with the reason. With `--check-only --out <folder>` it only proves that every script compiles, and writes the `.pex` files into `<folder>` instead (see [Check that the scripts compile](#check-that-the-scripts-compile-compile---check-only)). `pack` refuses until a `compile` has ended OK (see [After a step that failed or was stopped](#after-a-step-that-failed-or-was-stopped)). |
 | `sf-mod-build plugin [<sfmod.json>] [--game <folder>]` | Deletes what earlier builds made in dist (see [What dist may hold](#what-dist-may-hold)) and makes the plugin there with the builder: it runs `dotnet run -c Release --project <builder> -- <args>` (`builder.project`), runs your own command (`builder.command` followed by `builder.args`), or copies a ready plugin (`builder.prebuilt`). See [Other kinds of builder](#other-kinds-of-builder). It stops (exit 1) when a plugin listed in `parts` isn't in dist. Then it runs your `steps.afterPlugin` commands (see [Your own steps](#your-own-steps)). |
-| `sf-mod-build voice [<sfmod.json>] [--game <folder>] [--checker <exe>] [--wwise <folder>] [--vgmstream <folder>] [--masters-dir <folder>]...` | Makes the `.wem` voice files and `.ffxanim` lip files of the plugin's new lines from your WAVs, into `<voice.out>\data` (see [New voice lines](#new-voice-lines-wav-to-wem-and-lip-files)). It needs sf-mod-check 0.21.0 or later, your own Wwise 2021.1 and the Creation Kit. With `"xbox": true` it also makes the Xbox and PlayStation 5 copies (see [Console voice](#console-voice-with-xbox-true)). With no voice section it does nothing. |
-| `sf-mod-build pack [<sfmod.json>] [--game <folder>]` | Packs the compiled scripts and the general loose files into `<plugin> - Main.ba2` and the textures into `<plugin> - Textures.ba2`, in dist; with `"xbox": true` it also fills creations-out with dist's files plus `<plugin> - Main_xbox.ba2` and `<plugin> - Textures_xbox.ba2`, plus `<plugin> - Main_ps.ba2` and `<plugin> - Textures_ps.ba2` for PlayStation 5 (with voice in Main, Main_xbox and Main_ps hold the console voice files, see [Console voice](#console-voice-with-xbox-true); otherwise they are copies of the PC archives), first deleting only what earlier builds made there (see [What creations-out may hold](#what-creations-out-may-hold)). It also packs each part's scripts and loose files into `<part> - Main.ba2` and `<part> - Textures.ba2` (see [More plugins](#more-plugins-parts)) and makes each archive in the `archives` list (see [More archives](#more-archives-voices-and-ready-archives)). Then it runs your `steps.afterPack` commands. |
-| `sf-mod-build zip [<sfmod.json>] [--source-date <time>]` | Writes the zip: dist's files plus `zip.files`, sorted, with timestamps from the mod's last git commit (`--source-date` or `SOURCE_DATE_EPOCH` overrides), so the same inputs give the same bytes. It also writes `<zip>.files.sha256` beside the zip (see [Reproducible builds](#reproducible-builds)). Never `.psc`. A `.ba2` in dist that the build doesn't make and `zip.archives` doesn't list stops it (exit 2, naming the file); so does an archive from `archives` or `zip.archives`, or a plugin or archive of `parts`, that isn't in dist, and a plugin in dist that is neither `plugin` nor a part (unless `zip.split` is `false`). An archive that isn't whole, such as a cut-short one left by a `pack` that was stopped, also stops it: run `pack` again. An archive made without a list of file names (Archive2's `-nostrings`) can't be checked for that, and is taken. `zip.files` takes no archives. A mod with `parts` gets one zip per plugin (see [More plugins](#more-plugins-parts)). |
+| `sf-mod-build voice [<sfmod.json>] [--game <folder>] [--checker <exe>] [--wwise <folder>] [--vgmstream <folder>] [--masters-dir <folder>]...` | Makes the `.wem` voice files and `.ffxanim` lip files of the plugin's new lines from your WAVs, into `<voice.out>\data` (see [New voice lines](#new-voice-lines-wav-to-wem-and-lip-files)). It needs sf-mod-check 0.21.0 or later, your own Wwise 2021.1 and the Creation Kit. With `"xbox": true` it also makes the Xbox and PlayStation 5 copies (see [Console voice](#console-voice-with-xbox-true)). With no voice section it does nothing. It refuses (exit 2) after a `plugin` step that didn't end OK. |
+| `sf-mod-build pack [<sfmod.json>] [--game <folder>]` | Packs the compiled scripts and the general loose files into `<plugin> - Main.ba2` and the textures into `<plugin> - Textures.ba2`, in dist; with `"xbox": true` it also fills creations-out with dist's files plus `<plugin> - Main_xbox.ba2` and `<plugin> - Textures_xbox.ba2`, plus `<plugin> - Main_ps.ba2` and `<plugin> - Textures_ps.ba2` for PlayStation 5 (with voice in Main, Main_xbox and Main_ps hold the console voice files, see [Console voice](#console-voice-with-xbox-true); otherwise they are copies of the PC archives), first deleting only what earlier builds made there (see [What creations-out may hold](#what-creations-out-may-hold)). It also packs each part's scripts and loose files into `<part> - Main.ba2` and `<part> - Textures.ba2` (see [More plugins](#more-plugins-parts)) and makes each archive in the `archives` list (see [More archives](#more-archives-voices-and-ready-archives)). Then it runs your `steps.afterPack` commands. Before it changes anything it refuses (exit 2) what a failed or stopped step left (see [After a step that failed or was stopped](#after-a-step-that-failed-or-was-stopped)), a script of the project with no compiled file, and a ready archive that isn't whole or can't be read. An archive Archive2 made that isn't whole fails the step (exit 1). |
+| `sf-mod-build zip [<sfmod.json>] [--source-date <time>]` | Writes the zip: dist's files plus `zip.files`, sorted, with timestamps from the mod's last git commit (`--source-date` or `SOURCE_DATE_EPOCH` overrides), so the same inputs give the same bytes. It also writes `<zip>.files.sha256` beside the zip (see [Reproducible builds](#reproducible-builds)). Never `.psc`. A `.ba2` in dist that the build doesn't make and `zip.archives` doesn't list stops it (exit 2, naming the file); so does an archive from `archives` or `zip.archives`, or a plugin or archive of `parts`, that isn't in dist, and a plugin in dist that is neither `plugin` nor a part (unless `zip.split` is `false`). An archive that isn't whole, such as a cut-short one left by a `pack` that was stopped, also stops it: run `pack` again. An archive made without a list of file names (Archive2's `-nostrings`) can't be checked for that, and is taken. It also refuses (exit 2) while a `plugin` or `pack` step that didn't end OK has left its mark in dist. It warns when a file in dist has the name of a part's file, because both zips would hold that name. `zip.files` takes no archives. A mod with `parts` gets one zip per plugin (see [More plugins](#more-plugins-parts)). |
 | `sf-mod-build verify <zip> --against <zip, folder or Data folder>` | Compares every file in a zip with the file of the same name in another zip, a folder or the game's Data folder, by SHA-256. One line per file (`ok`, `DIFFERS` or `MISSING`). Exit 0 when all match, 1 when one differs or is missing, 2 when it can't check. The `zip.files` entries (such as the README and LICENSE every mod from the starter template has) are never in dist, so `--against dist` shows them as `MISSING`: compare with an unzipped copy of the zip or the Data folder instead. |
 | `sf-mod-build check [<sfmod.json>] [--game <folder>] [--checker <exe>] [--masters-dir <folder>]... [--require-check]` | Runs `<checker> release <zip> --data <game>\Data` on each zip, and reports the worst result. A part's zip also gets `--masters-dir <dist>`, because its master (the main plugin) is in the main zip. Each `--masters-dir` (it can be given more than once) is passed to the checker, for a master plugin that isn't in the Data folder, such as another mod's folder in your mod manager; a folder that isn't there stops it with exit 2. No checker is a WARNING, or a failure with `--require-check`. |
 | `sf-mod-build build [<sfmod.json>] [--game <folder>] [--checker <exe>] [--masters-dir <folder>]... [--wwise <folder>] [--vgmstream <folder>] [--source-date <time>] [--require-check]` | compile, plugin, voice (only with a voice section), pack, zip and check in order; stops at the first step that fails. |
-| `sf-mod-build repack <zip> --set <name in zip>=<file>... --out <new zip>` | Writes a copy of a zip that passed its tests with only its text entries (`.md` and `.txt`) replaced, and proves the rest unchanged (see [Change a zip's text without a rebuild](#change-a-zips-text-without-a-rebuild-repack)). |
+| `sf-mod-build repack <zip> --set <name in zip>=<file>... --out <new zip>` | Writes a copy of a zip that passed its tests with only its text entries (`.md` and `.txt`) replaced, and proves the rest unchanged (see [Change a zip's text without a rebuild](#change-a-zips-text-without-a-rebuild-repack)). A zip with an archive that isn't whole is refused. |
 | `sf-mod-build description [<sfmod.json>] [--features <file>] [--out <file>]` | Turns the mod's FEATURES Markdown into the plain text of the Creation Kit's Description box and counts it against the box's 10,000 characters (see [The Creations description](#the-creations-description-description)). |
 | `sf-mod-build description --check <file> --format <format file> [--live <saved text>]` | Checks a Nexus Mods description against your own house format, and compares its sentences with a copy of the live page's text. Writes nothing. See [Check a Nexus description](#check-a-nexus-description-description---check). |
 | `sf-mod-build rename [<folder>] --from <old prefix> --to <new prefix> [--namespace <OLD>=<NEW>] [--exceptions <file>] [--keep <name or prefix*>]... [--write]` | Renames the mod's own record names (an EditorID prefix) and script namespace in its source files and `ids.lock.json` keys, keeping the names `bej-exceptions.txt` lists. A dry run unless `--write`; see [Rename a mod's names](#rename-a-mods-names-rename). |
 | `sf-mod-build retarget [<folder>] --from <netN.0> --to <netN.0> [--sdk <version>] [--write]` | Moves a .NET tool's folder (such as a mod's builder) from one .NET version to the next, and lists what's left to change by hand. A dry run unless `--write`. See [Move a tool to the next .NET version](#move-a-tool-to-the-next-net-version-retarget). |
 | `sf-mod-build bump <new version> [<sfmod.json>] [--write]` | Changes the mod's version in `sfmod.json` and in every place its `bump` section names, and lists every other line that names the old one. A dry run unless `--write`; see [Change a mod's version](#change-a-mods-version-bump). |
-| `sf-mod-build kit [<sfmod.json>] --site nexus\|creations --tested <SHA-256 or checksum file> --out <new folder> [--zip <zip>] [--update <folder>]` | Puts everything one upload needs in a new folder, from the zip you tested. `kit --archive <kit folder> --to <new folder> --uploaded "<date and link>"` files it after you upload. See [Put together an upload](#put-together-an-upload-kit). |
+| `sf-mod-build kit [<sfmod.json>] --site nexus\|creations --tested <SHA-256 or checksum file> --out <new folder> [--zip <zip>] [--update <folder>]` | Puts everything one upload needs in a new folder, from the zip you tested. `kit --archive <kit folder> --to <new folder> --uploaded "<date and link>"` files it after you upload. It refuses after a `plugin` or `pack` step that didn't end OK. See [Put together an upload](#put-together-an-upload-kit). |
 | `sf-mod-build public-copy [<sfmod.json>] --to <folder> [--write]` | Copies the files the mod shares to the folder you publish, and stops on a file that isn't shared or holds a private word. A dry run unless `--write`. See [A mod's public copy](#a-mods-public-copy-public-copy). |
 | `sf-mod-build art [<sfmod.json>] [--write]` | Makes the store pictures from your snapshots. A dry run unless `--write`. See [Store pictures](#store-pictures-art). |
 | `sf-mod-build --version` | The version. |
@@ -306,6 +306,27 @@ When a plugin in `parts` has scripts or loose files, each plugin's set is in its
 [More plugins](#more-plugins-parts)). Each folder has its own list, the same rule holds in each, and when a build
 changes between the one set and the folders, `pack` removes the old sets. When nothing is left to pack, it removes
 only their archives (see [Limits](#limits)).
+
+### After a step that failed or was stopped
+
+A step that fails, or is stopped (Ctrl+C, a closed window), can leave files half made. `build` stops there. A step you
+then run by itself refuses what that step left (exit 2) and names the step to run again. Until it ends OK, a step
+leaves a small mark file:
+
+| Mark | Left by | Refuses while it is there |
+|---|---|---|
+| `compile-unfinished.txt` in the stage folder | `compile` (not `--check-only`) | `pack` |
+| `.sf-mod-build-unfinished` in dist | `plugin`, with its `steps.afterPlugin` commands | `voice`, `pack`, `zip`, `kit` |
+| `voice-unfinished.txt` in `voice.out` | `voice`, once it has begun to change its files | `pack` |
+| `.sf-mod-build-unfinished` in dist | `pack`, with its `steps.afterPack` commands | `zip`, `kit` |
+
+To clear a mark, run the step it names until it ends OK and then the steps after it, or run `build`. You don't delete
+a mark by hand. A step that stops before it changes anything leaves none. No mark goes in a zip or a Creations set.
+
+- After a `plugin` run that was stopped before it could end, the next `plugin` takes everything in dist but the zips
+  (and the folder that holds `zip.folder`) for the builder's and deletes it, so a file you put in dist in between is
+  deleted too. After a run that ended FAILED, such a file is named and kept, as above.
+- After a `pack` that was stopped, a file you put in dist before the next `pack` or `plugin` counts as the build's.
 
 ## The project file, sfmod.json
 
@@ -421,6 +442,7 @@ in dist, checking the archives) still builds with one `sf-mod-build build`.
   RESULT line names the command, for example
   `RESULT: FAILED at steps.afterPack[1] (python.exe exited with code 3)`. The commands after it don't run, and a
   failed builder or Archive2 run skips the steps.
+- A command can't run `sf-mod-build zip` or `kit` itself: its own step hasn't ended yet, so they refuse.
 - A file that a step (or the builder) makes and that should ship goes in dist, because zip takes dist's files as
   they are (with `"xbox": true`, see [Limits](#limits) for afterPack); a step can rename it there. `zip.files` takes only files that are there before the build, since
   `validate` checks that each one exists.
@@ -551,7 +573,9 @@ ships twice. It may be filled by a `steps.afterPlugin` command, so `validate` do
 with exit 2, before Archive2 runs, when it isn't there, is empty, holds a file at its top, a link, or a `.psc`,
 plugin, archive or zip. Because Archive2 packs the folder as it is, `pack` also stops on a dot file (such as
 `.gitkeep`), a file in a dot folder (such as `.git`), `Thumbs.db` or `desktop.ini` anywhere in it, which
-`assets.source` would leave out. A `file` must be there when `validate` runs. A copy that `pack` or `plugin` makes of a read-only file is not read-only, so the next
+`assets.source` would leave out. A `file` must be there when `validate` runs, and
+whole: `pack` stops with exit 2, before it changes anything, at one that isn't whole or can't be read (one made with
+Archive2's `-nostrings` can't be checked, and is taken). A copy that `pack` or `plugin` makes of a read-only file is not read-only, so the next
 build can replace it.
 
 An archive can't be in both `archives` and `zip.archives`. In this version
@@ -944,6 +968,8 @@ at `--out` (exit 1). `--out` must end in `.zip` and may not be the input, a fold
 unsafe name (empty, a backslash, a leading `/`, a colon, a control character or a `..` part), a link, or two names that
 differ only in letter case is refused. `verify` of the new zip against the old one lists the replaced entries as
 `DIFFERS` and every other file as `ok`, by design.
+A zip that holds an archive that isn't whole is refused too (exit 2) and nothing is written: run `pack` and `zip`
+again.
 
 ### The Creations description: `description`
 
@@ -987,7 +1013,7 @@ The format file is JSON (comments allowed) with any of these keys, and at least 
 
 | Key | What it asks |
 |---|---|
-| `lines` | Lines that must be there, word for word. |
+| `lines` | Texts that must be in the file, letter case included. Each may stand anywhere in a line, so `Requires Starfield 1.15` is also found in `Requires Starfield 1.15.216`. |
 | `strayBrackets` | `true`: no `[` or `]` but BBCode tags. |
 | `forbidden` | Text that may not appear, `[code]` blocks included. |
 | `allowed` | Names that may appear although they hold a bracket or a forbidden mark, such as a log tag. A `forbidden` text that holds an allowed name would never be found, so such a format file is refused. |
@@ -1229,6 +1255,7 @@ what each site gets; every key is optional:
   the zip's. An Xbox archive made from other `assets.xboxTextures` files isn't noticed, because the zip has no copy.
 - An archive that isn't whole, in the zip or among the `_xbox` and `_ps` ones, stops the kit: run `pack` again. (One made
   without a list of file names, with Archive2's `-nostrings`, can't be checked, and is taken.)
+- After a `plugin` or `pack` step that didn't end OK, `kit` refuses until that step ends OK.
 - `--out` must be new or empty. `--update <folder of the last upload>` also shows every text that changed, old and
   new, and writes it to `update.txt` with the pictures that changed.
 - It doesn't check picture sizes, text lengths or placeholder text in your notes: read the kit before you upload.
@@ -1363,9 +1390,11 @@ Alpine. The other commands don't need it.
   `$(TargetFramework.StartsWith('net9'))`): search the project files for it yourself. The "no RollForward" line comes
   only for a project whose own file sets `OutputType` to `Exe` or `WinExe`, so not for a web project or one that gets
   its `OutputType` from `Directory.Build.props`.
+- `retarget --sdk` changes nothing in a `global.json` that names another major version, and says nothing about it: check that file yourself.
+- `retarget` leaves out a UTF-16 project file that has no byte-order mark, and only the log says so (`--verbose`): save it as UTF-8.
 - `retarget` skips folders that start with "." apart from the top folder's `.github\workflows` (so `.config` and
   `.devcontainer` are not looked at), and folders `kit` made.
-- `pack` run by itself after a failed `voice` run packs the voice files that run left, so run `voice` again first (`build` stops at the failed step).
+- A builder that deletes everything in dist, the mark too, and is then stopped after it wrote the plugin leaves no mark, so run `plugin` again after you stop one.
 - The voice cache hash leaves out the Wwise project and face-set files, and the Creation Kit project copy is remade only when `Starfield.wproj` changes. Delete `.build\voice` after changing either.
 - A `WWISEROOT` that points at another Wwise version wins over an installed 2021.1; a WARNING names it.
 - `doctor`'s lip item doesn't check the `.facefx` files, and a line with no letters, such as "...", still goes to LipGenerator.
@@ -1500,8 +1529,8 @@ tool stops on an unexpected error, it says so in one `RESULT: CANNOT RUN` line a
 | Code | Meaning |
 |---|---|
 | 0 | OK (a missing checker is only a WARNING, unless you require the check) |
-| 1 | the build or the check failed (a script didn't compile, the builder failed, a `steps` command exited non-zero, the checker found problems) |
-| 2 | bad input or setup (a wrong option, a broken sfmod.json, a missing tool, `-release` asked for, an archive in dist that the build doesn't make or that isn't whole, a file or folder in dist or creations-out that no earlier build made, a plugin or archive there that isn't the mod's own) |
+| 1 | the build or the check failed (a script didn't compile, the builder failed, a `steps` command exited non-zero, Archive2 made an archive that isn't whole, the checker found problems) |
+| 2 | bad input or setup (a wrong option, a broken sfmod.json, a missing tool, `-release` asked for, an archive in dist that the build doesn't make or that isn't whole, a file or folder in dist or creations-out that no earlier build made, a plugin or archive there that isn't the mod's own, a step before that didn't end OK, a zip given to `repack` with an archive that isn't whole) |
 
 ## Found a mistake?
 

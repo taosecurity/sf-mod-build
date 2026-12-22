@@ -1,6 +1,6 @@
 # AGENTS.md: sf-mod-build for AI assistants
 
-Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.12.0. The README has the
+Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.12.1. The README has the
 background; this file has what to run.
 
 ## 1. What it is for
@@ -148,6 +148,12 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   ...\creations-out, in the folders MyMod, MyMod-Extra, MyMod-Patch`.
 - One step at a time: `sf-mod-build compile`, `sf-mod-build plugin`, `sf-mod-build pack`, `sf-mod-build zip`,
   `sf-mod-build check` (each needs the steps before it to have run).
+- After a step failed or was stopped, the later steps refuse what it left (exit 2) and name the step to run again:
+  `pack` after `compile`, `plugin` or `voice`; `voice` after `plugin`; `zip` and `kit` after `plugin` or `pack` (their
+  `steps` commands included). Run the named step until it ends OK, then the steps after it, or `build`. Never delete the
+  mark files (`compile-unfinished.txt`, `voice-unfinished.txt`, `.sf-mod-build-unfinished`). After a `plugin` run that
+  was stopped, the next one deletes everything in dist but the zips, so ask the person to move their own files out
+  first. A `steps` command can't run `sf-mod-build zip` or `kit` itself.
 - Troubleshoot: add `--verbose`, or `--log sf-mod-build-log.txt`, to any command.
 - Console voice (0.8.0): with `"xbox": true` and a `voice` section, `sf-mod-build build` (or `voice`) also makes the
   Xbox and PS5 copies of every voice `.wem` (WEM Opus, with the person's own Wwise, one run for both) in
@@ -162,7 +168,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   source, the builder or game folder; it stops at the first failing script; it takes no lock, so it can run beside a
   build). Example: exit 0 prints `RESULT: OK, 1 script(s) compile (check only: ...)`; a broken script is exit 1 with the compiler's message.
 - Change the text in a zip that already passed its tests: `sf-mod-build repack <zip> --set <name in zip>=<file> --out
-  <new zip>`. Only `.md` and `.txt` entries the zip already has, with UTF-8 text files; anything else is exit 2. The new
+  <new zip>`. Only `.md` and `.txt` entries the zip already has, with UTF-8 text files; anything else is exit 2, and so is a zip with an
+  archive that isn't whole. The new
   zip is read back and each entry is compared by SHA-256, and `<new zip>.files.sha256` is written. `verify` of the new zip
   against the old one lists the replaced entries as DIFFERS by design. Example: `sf-mod-build repack MyMod-0.1.0.zip --set
   README-MyMod.md=README.md --out MyMod-0.1.0-r2.zip` prints `RESULT: OK, 1 text entry replaced, 3 entries byte-identical`.
@@ -264,7 +271,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   shell. Placeholders: the builder's plus `{name}` and `{plugin}` (without extension). A missing program stops the
   step before any work with exit 2; a command that exits non-zero stops it with exit 1 and a RESULT line naming it,
   such as `RESULT: FAILED at steps.afterPack[1] (python.exe exited with code 3)`. A failed builder or Archive2 run
-  skips the steps. These run whatever they name too, and validate shows each one as a `runs:` line.
+  skips the steps. A `plugin` or `pack` step that ended this way has not ended OK (see Common tasks). These run whatever they name too, and validate shows each one as a `runs:` line.
 - Loose files under `assets.source` (and Xbox textures under `assets.xboxTextures`), when the project has them.
 - Optional top-level `archives`: a list of `{ "suffix", "source" or "file", "compression": "default" | "none",
   "format": "general" | "dds" }`. A `source` folder must be inside the mod's folder and apart from dist, stage and
@@ -272,7 +279,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   hold the other); validate doesn't look inside it (a `steps.afterPlugin` command may fill it), and pack stops with
   exit 2 before Archive2 runs when it is missing, empty, holds a file at its top, a link, a dot file or folder, `Thumbs.db`,
   `desktop.ini`, or a `.psc`, plugin, archive or zip. A `file` is a ready `.ba2` that must exist (it may be outside the mod; it is only read);
-  `compression` and `format` are refused with it. The suffix may be `Main` or `Textures` only when pack doesn't make
+  `compression` and `format` are refused with it. pack stops with exit 2 at a `file` that isn't whole. The suffix may be `Main` or `Textures` only when pack doesn't make
   that archive itself. Refused with `"xbox": true`, and a name can't also be in `zip.archives`.
 - Optional `parts`: a list of `{ "plugin", "scripts", "zipPart", "files", "assets" }`, the other plugins the builder
   writes into dist. `files` is written like `zip.files`, for the part's zip (`{plugin}` is the part's name; a name in
@@ -364,14 +371,16 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   `--update`) and `MANIFEST.txt`; with `--archive`, that folder moved to `--to`.
 - With `public-copy --write`: the shared files in the folder given with `--to`.
 - With `art --write`: pictures in `<art.out>\nexus` and `<art.out>\creations`.
+- While a step hasn't ended OK: `<stage>\compile-unfinished.txt` (compile), `<voice.out>\voice-unfinished.txt` (voice)
+  and `<dist>\.sf-mod-build-unfinished` (plugin and pack). They never go in a zip.
 - A cache of the game's script sources in `%LOCALAPPDATA%\sf-mod-build\vanilla\<sha256>\`.
 - Each command ends with one `RESULT:` line on stdout.
 
 ## 8. Exit codes
 
 - 0: OK (warnings allowed).
-- 1: the build or the check failed (compiler errors, builder failure, a `steps` command that exited non-zero, checker found problems).
-- 2: bad input or setup (wrong option, broken sfmod.json, missing tool, `-release` asked for, unsafe folder, an archive in dist the build doesn't make, a file or folder in dist or creations-out that no earlier build made, a `--masters-dir` that isn't a folder).
+- 1: the build or the check failed (compiler errors, builder failure, a `steps` command that exited non-zero, an archive from Archive2 that isn't whole, checker found problems).
+- 2: bad input or setup (wrong option, broken sfmod.json, missing tool, `-release` asked for, unsafe folder, an archive in dist the build doesn't make, a file or folder in dist or creations-out that no earlier build made, a `--masters-dir` that isn't a folder, a step before that didn't end OK, a ready archive or an archive in `repack`'s input that isn't whole).
 
 ## 9. The log
 

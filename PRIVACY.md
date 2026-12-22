@@ -31,6 +31,9 @@ sf-mod-build runs on your own computer. It collects no data and sends nothing an
   `creations-out` with `"xbox": true`, the zip (in `zip.folder`, by default the mod's folder), and small made-lists
   (`.sf-mod-build-made`) that name the files it made in `dist` and `creations-out`, so it never deletes a file it didn't
   make. The folder names come from `sfmod.json`.
+- While a step hasn't ended OK, a small mark file: `compile-unfinished.txt` in the stage folder,
+  `voice-unfinished.txt` in `voice.out`, `.sf-mod-build-unfinished` in `dist`. The one `pack` writes lists the names that
+  were in `dist` before it began.
 - The game's script sources, copied once from the Creation Kit's own zip to `%LOCALAPPDATA%\sf-mod-build\vanilla\`
   (on Linux `$XDG_DATA_HOME/sf-mod-build/vanilla/`, by default `~/.local/share/sf-mod-build/vanilla/`). That copy is the game's data from your own install; it stays on your
   computer. Delete the folder at any time and the next compile makes it again.
