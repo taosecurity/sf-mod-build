@@ -282,8 +282,8 @@ internal static class Common
     /// <summary>The mark while plugin or pack changes dist, dist-unfinished.txt beside the dist folder (not in it, because a
     /// builder may empty dist): written before the first change, gone when the step ends OK (steps.afterPlugin or
     /// steps.afterPack included). A failed or killed run leaves it, and zip and kit then refuse, and after plugin voice and
-    /// pack too. Its first line names the step. Under it, plugin's has the names that were in dist's made list, and pack's
-    /// has CommandStarted once a steps.afterPack command has started.</summary>
+    /// pack too. Its first line names the step. Under it, pack's has CommandStarted once a steps.afterPack command has
+    /// started.</summary>
     public static string UnfinishedMark(SfModProject project) => Full(project.Dist) + "-unfinished.txt";
 
     static string MarkText(string step) =>
@@ -323,21 +323,11 @@ internal static class Common
 
     /// <summary>Writes the mark for the step, with these lines under its first one. A link in its place is removed first,
     /// never followed.</summary>
-    static void MarkUnfinished(SfModProject project, string step, IEnumerable<string>? lines = null)
+    static void MarkUnfinished(SfModProject project, string step, params string[] lines)
     {
         var mark = new FileInfo(UnfinishedMark(project));
         if (mark.LinkTarget != null) mark.Delete();
-        File.WriteAllLines(mark.FullName, new[] { MarkText(step) }.Concat(lines ?? Array.Empty<string>()));
-    }
-
-    /// <summary>What earlier builds made in dist: its made list, or, when a killed plugin run (or its builder) had deleted
-    /// that already, the names that run put in its mark.</summary>
-    static HashSet<string> EarlierMade(SfModProject project)
-    {
-        var mark = UnfinishedMark(project);
-        if (File.Exists(Path.Combine(project.Dist, MadeList)) || !File.Exists(mark)) return ReadMadeList(project.Dist);
-        var lines = File.ReadAllLines(mark);
-        return (lines.FirstOrDefault() == MarkText("plugin") ? lines.Skip(1).Where(PlainName) : Array.Empty<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        File.WriteAllLines(mark.FullName, lines.Prepend(MarkText(step)));
     }
 
     /// <summary>Before pack first changes dist: writes its mark, unless an earlier pack left it. Null when done, else why
@@ -350,7 +340,7 @@ internal static class Common
     /// <summary>Before a steps.afterPack command starts: the mark says so from here on. Null when done, else why not.</summary>
     public static string? BeginCommand(SfModProject project) => Marking(project, "written", () =>
     {
-        if (File.Exists(UnfinishedMark(project))) MarkUnfinished(project, "pack", new[] { CommandStarted });
+        if (File.Exists(UnfinishedMark(project))) MarkUnfinished(project, "pack", CommandStarted);
     });
 
     /// <summary>The step ended OK: deletes the mark. Null when done, else why not.</summary>
@@ -364,12 +354,13 @@ internal static class Common
         try { change(); return null; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return $"{UnfinishedMark(project)} can't be {what}: {e.Message} Fix: check that this account can write there, close any program using it, and run again";
+            return $"{UnfinishedMark(project)} can't be {what}: {e.Message} Fix: check that this account can write there, close any program using it, and run sf-mod-build build";
         }
     }
 
-    /// <summary>After the plugin step has changed dist: everything there but the zips and the zip folder is the build's
-    /// (CleanDist left nothing else), so that is the new made list. A killed run never gets here.</summary>
+    /// <summary>After the builder, and again after the steps.afterPlugin commands: everything in dist but the zips and the
+    /// zip folder is the build's (CleanDist left nothing else), so that is the new made list. What a killed program had
+    /// made is in no list, so the next plugin run names it.</summary>
     public static void RecordPlugin(SfModProject project) =>
         RecordMade(project.Dist, (DistEntries(project.Dist) ?? new HashSet<string>()).Where(n => !HoldsZipFolder(project, Path.Combine(project.Dist, n))), add: false);
 
@@ -463,8 +454,8 @@ internal static class Common
     /// <summary>Gets dist ready for a new plugin, deleting only what earlier builds made there: the names in the made
     /// list, the mod's own plugins and archives (<see cref="OwnNames"/>), and half-written zips. Zips stay. When dist holds anything else (a folder or
     /// file the user keeps there), nothing is deleted and the reason names each one. The mark (<see cref="UnfinishedMark"/>)
-    /// is written before the first delete and holds the made list's names, so the builder finds only zips in dist. Null when
-    /// done, else why it can't (with the fix).</summary>
+    /// is written before the first delete, and the builder finds only zips in dist. Null when done, else why it can't (with
+    /// the fix).</summary>
     public static string? CleanDist(SfModProject project)
     {
         var folder = project.Dist;
@@ -482,7 +473,7 @@ internal static class Common
             // deleting files through a link would delete them wherever it points (a game's Data folder included)
             if (d.LinkTarget is { } to)
                 return $"the dist folder {folder} is a link or junction to {to}, so deleting the earlier build's files there would delete them wherever it points. Fix: in {project.File}, set \"dist\" to a real folder of its own, for example \"dist\"";
-            var made = EarlierMade(project);
+            var made = ReadMadeList(folder);
             var own = OwnNames(project);
             var delete = new List<FileSystemInfo>();
             var foreign = new List<string>();
@@ -503,7 +494,7 @@ internal static class Common
             if (foreign.Count > 0)
                 return $"the dist folder {folder} holds {string.Join(", ", foreign)}, which no earlier build listed as its own, and sf-mod-build deletes only the mod's own plugins and archives (the names sfmod.json gives) and what earlier builds made there, so nothing was deleted. "
                        + $"Fix: move {(foreign.Count == 1 ? "it" : "them")} out of dist and run again (a build by sf-mod-build 0.3.0 or earlier left no list of what it made, so its builder's other files are named here once; so are files that a builder or a step made in a run that was stopped), or set \"dist\" in {project.File} to a folder of its own";
-            MarkUnfinished(project, "plugin", made.Order(StringComparer.OrdinalIgnoreCase));
+            MarkUnfinished(project, "plugin");
             // the made list goes last, so a delete that fails (a file in use) leaves it for the next run
             foreach (var e in delete.OrderBy(e => Same(e.Name, MadeList)))
             {
@@ -538,14 +529,20 @@ internal static class Common
     /// <summary>The --log file when it is inside the folder, else null.</summary>
     public static string? LogIn(string folder) => Log.FilePath is { } log && Under(Full(log), Full(folder)) ? log : null;
 
-    /// <summary>Deletes the folder (when there) and makes it again, empty. Null when done, else why it failed.</summary>
-    public static string? Empty(string folder)
+    /// <summary>Deletes the folder (when there) and makes it again, empty. With keep, the folder stays and so does the file
+    /// of that name in it. Null when done, else why it failed.</summary>
+    public static string? Empty(string folder, string? keep = null)
     {
         if (LogIn(folder) is { } log)
             return $"the log file {log} is inside {folder}, which is emptied on every build. Fix: give --log a file outside the mod's output folders";
         try
         {
-            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            if (keep != null)
+            {
+                foreach (var e in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0 }).Where(e => !Same(e.Name, keep)).ToList())
+                    if (e is DirectoryInfo sub && sub.LinkTarget == null) sub.Delete(recursive: true); else e.Delete();
+            }
+            else if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
             Directory.CreateDirectory(folder);
             Log.Write($"emptied: {folder}");
             return null;

@@ -211,10 +211,9 @@ internal static class Plugin
             return ExitCodes.BadInput;
         }
         // dist now holds only zips (and the zip folder), so everything else there when the builder ends (even when it
-        // fails) is the build's; when it ends OK, Run lists it after the steps
-        var code = ExitCodes.Failed;
-        try { return code = MakeIn(project, exe, args, env, stdout, gapChecker); }
-        finally { if (code != ExitCodes.Ok) Common.RecordPlugin(project); }
+        // fails) is the build's; Run lists it again after the steps
+        try { return MakeIn(project, exe, args, env, stdout, gapChecker); }
+        finally { Common.RecordPlugin(project); }
     }
 
     /// <summary>BuildKit's gap check prints its lines through the builder; show its RESULT line, any ERROR lines and a "NOT RUN" line in the

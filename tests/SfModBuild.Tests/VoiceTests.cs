@@ -1400,6 +1400,19 @@ public partial class VoiceTests
         Assert.Equal(0, Pack(r, out _));
     }
 
+    // the README says so: with voice.reuse, voice has copied recordings before it looks for Wwise
+    [Fact]
+    public void AVoiceRunThatReusedLinesAndThenFindsNoWwiseStopsPack()
+    {
+        using var r = ConsoleRig(out var masters);
+        File.WriteAllText(r.Sfmod, File.ReadAllText(r.Sfmod).Replace("\"xbox\": true,", ""));
+        r.Env.Vars.Remove("WWISEROOT");
+        Assert.Equal(ExitCodes.BadInput, r.Run(out var o, "--masters-dir", masters));
+        Assert.Contains("CANNOT MAKE VOICE", o);
+        Assert.True(File.Exists(Mark(r)), o);
+        Assert.Equal(ExitCodes.BadInput, Pack(r, out _));
+    }
+
     [Fact]
     public void AMarkThatCantBeWrittenStopsVoiceBeforeAFileChanges()
     {

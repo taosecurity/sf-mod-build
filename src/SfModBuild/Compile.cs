@@ -217,9 +217,22 @@ internal static class Compile
         return null;
     }
 
-    /// <summary>In the stage from before the first script is compiled until compile ends OK, so a failed or killed run
-    /// leaves it, and pack refuses: a compiler stopped while it writes leaves a .pex that is cut short.</summary>
-    public static string UnfinishedMark(SfModProject project) => Path.Combine(project.Stage, "compile-unfinished.txt");
+    const string MarkName = "compile-unfinished.txt";
+
+    /// <summary>In the stage from before compile deletes anything there until it ends OK, so a failed or killed run leaves
+    /// it, and pack refuses: old scripts may still be there, and a compiler stopped while it writes leaves a .pex that is
+    /// cut short.</summary>
+    public static string UnfinishedMark(SfModProject project) => Path.Combine(project.Stage, MarkName);
+
+    /// <summary>Empties the stage, but writes the mark first and keeps it. Null when done, else why not.</summary>
+    static string? EmptyStage(SfModProject project)
+    {
+        var stage = new DirectoryInfo(project.Stage);
+        // with no stage there is nothing to mark yet, of a link only the link is deleted, and Common.Empty refuses a --log
+        // file in the stage before it changes anything
+        if (!stage.Exists || stage.LinkTarget != null || Common.LogIn(project.Stage) != null) return Common.Empty(project.Stage);
+        return MarkUnfinished(project) is { } why ? $"{why} Fix: check that this account can write there and close any program using it" : Common.Empty(project.Stage, keep: MarkName);
+    }
 
     /// <summary>Writes that mark. Null when done, else why not.</summary>
     static string? MarkUnfinished(SfModProject project)
@@ -254,13 +267,9 @@ internal static class Compile
             stdout.WriteLine($"RESULT: CANNOT COMPILE ({unsafeWhy}). Fix: {Common.EmptyFix(unsafeWhy, "stage", project.File, ".build/stage")}.");
             return ExitCodes.BadInput;
         }
-        // Common.Empty also refuses when the --log file is inside stage
-        else if (Common.Empty(project.Stage) is { } emptyError)
+        else if (EmptyStage(project) is { } emptyError)
         {
-            // what couldn't be deleted (an old or cut .pex another program has open) may be all pack asks for, and the mark
-            // of an earlier run is gone with the rest; a --log file in the stage stopped it before it changed anything
-            var unmarked = Directory.Exists(project.Stage) && Common.LogIn(project.Stage) == null ? MarkUnfinished(project) : null;
-            stdout.WriteLine($"RESULT: CANNOT COMPILE ({emptyError}{(unmarked != null ? $"; {unmarked}, so don't run pack before compile ends OK" : "")}).");
+            stdout.WriteLine($"RESULT: CANNOT COMPILE ({emptyError}).");
             return ExitCodes.BadInput;
         }
         var root = checkOut ?? project.Stage;

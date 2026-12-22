@@ -74,7 +74,8 @@ public partial class PluginPackTests
         return Zip.Sha256(Mod(t, "MyMod-0.1.0.zip"));
     }
 
-    static void AssertRefusedUntilPluginEndsOk(TempDir t, string sfmod, string game, FakeHostEnv env, string tested)
+    /// <summary>named: the file a killed run made that no list has, so plugin names it and the author deletes it.</summary>
+    static void AssertRefusedUntilPluginEndsOk(TempDir t, string sfmod, string game, FakeHostEnv env, string tested, string? named = null)
     {
         var mark = Mark(t);
         Assert.True(File.Exists(mark));
@@ -93,7 +94,13 @@ public partial class PluginPackTests
         Assert.Equal(tested, Zip.Sha256(Mod(t, "MyMod-0.1.0.zip")));
         Assert.False(Directory.Exists(Mod(t, "up")));
 
-        // the author deletes nothing by hand: the same steps again clear it, and the same files give the same zip
+        if (named != null)
+        {
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out var stopped, "plugin", sfmod, "--game", game));
+            Assert.Contains($"holds \"{named}\", which", stopped);
+            File.Delete(Mod(t, "dist", named));
+        }
+        // the same steps again clear the mark, and the same files give the same zip
         Assert.Equal(tested, GoodBuild(t, sfmod, game, env));
         RunOk(env, kit);
         Assert.False(File.Exists(mark));
@@ -134,7 +141,7 @@ public partial class PluginPackTests
         {
             var tested = GoodBuild(t, sfmod, game, env);
             Kill(t, env, how, at, "plugin", sfmod, "--game", game);
-            AssertRefusedUntilPluginEndsOk(t, sfmod, game, env, tested);
+            AssertRefusedUntilPluginEndsOk(t, sfmod, game, env, tested, at == "builder" ? "MyMod.ini" : "MyMod_step.txt");
         }
     }
 
@@ -173,8 +180,9 @@ public partial class PluginPackTests
             var folder = t.File(Path.Combine("mod", "dist", "backup", "old.esm"), "the user's too");
             if (at == "archive2") RunOk(env, "pack", sfmod, "--game", game);   // it doesn't take them for the build's either
             Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "plugin", sfmod, "--game", game));
-            // nothing can tell the file a killed afterPack command made from the user's, so it is named too
-            Assert.Contains($"holds {(at == "afterPack" ? "\"MyMod_table.txt\", " : "")}\"backup\" (a folder), \"my-notes.txt\", which", output);
+            // nothing can tell what the killed program made from the user's, so it is named too
+            var killed = at switch { "builder" => "MyMod.ini", "step" => "MyMod_step.txt", "afterPack" => "MyMod_table.txt", _ => null };
+            Assert.Contains($"holds {(killed != null ? $"\"{killed}\", " : "")}\"backup\" (a folder), \"my-notes.txt\", which", output);
             Assert.Contains("so nothing was deleted", output);
             Assert.Equal("the user's", File.ReadAllText(mine));
             Assert.Equal("the user's too", File.ReadAllText(folder));
@@ -183,8 +191,39 @@ public partial class PluginPackTests
 
             File.Delete(mine);
             Directory.Delete(Mod(t, "dist", "backup"), recursive: true);
-            if (at == "afterPack") File.Delete(Mod(t, "dist", "MyMod_table.txt"));
+            if (killed != null) File.Delete(Mod(t, "dist", killed));
             Assert.Equal(tested, GoodBuild(t, sfmod, game, env));
+        }
+    }
+
+    // the mark held the names of earlier builds, so the next plugin run deleted the user's file without a word
+    [Fact]
+    public void AfterAKilledPluginAFileWithTheNameOfAnEarlierBuildsFileIsKept()
+    {
+        var (t, sfmod, game, env) = SetupUnfinished();
+        using (t)
+        {
+            GoodBuild(t, sfmod, game, env);
+            Kill(t, env, "good", "builder", "plugin", sfmod, "--game", game);
+            var mine = t.File(Path.Combine("mod", "dist", "MyMod.ini"), "the user's");
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "plugin", sfmod, "--game", game));
+            Assert.Contains("holds \"MyMod.ini\", which", output);
+            Assert.Equal("the user's", File.ReadAllText(mine));
+        }
+    }
+
+    // a slow afterPlugin command stopped in the first build: 0.12.0 had listed the builder's files by then
+    [Fact]
+    public void AfterAKilledAfterPluginCommandTheBuildersFilesAreKnown()
+    {
+        var (t, sfmod, game, env) = SetupUnfinished();
+        using (t)
+        {
+            Kill(t, env, "good", "step", "plugin", sfmod, "--game", game);
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "plugin", sfmod, "--game", game));
+            Assert.Contains("holds \"MyMod_step.txt\", which", output);   // and not the builder's MyMod.ini
+            File.Delete(Mod(t, "dist", "MyMod_step.txt"));
+            RunOk(env, "plugin", sfmod, "--game", game);
         }
     }
 
@@ -459,6 +498,7 @@ public partial class PluginPackTests
             open!.Dispose();
             Assert.Equal(ExitCodes.BadInput, code);
             Assert.Contains("can't be deleted", output);
+            Assert.Contains("and run sf-mod-build build", output);   // after an afterPack command, pack by itself is refused
             Assert.Single(output.Split('\n'), l => l.StartsWith("RESULT:"));
         }
     }
@@ -673,6 +713,36 @@ public partial class VoiceTests
         Assert.Equal(ExitCodes.BadInput, Command(r, "pack", "", out var refused));
         Assert.Contains("(the last compile didn't end OK", refused);
         BuildFamily(r, r.Env.ExecResult!);
+    }
+
+    // stopped while it emptied the stage, compile left no mark and every old .pex, and pack took them: so the mark is
+    // written before the first delete (here it can't be, and nothing is deleted)
+    [Fact]
+    public void CompileWritesItsMarkBeforeItEmptiesTheStage()
+    {
+        using var r = FamilyRig();
+        BuildFamily(r, r.Env.ExecResult!);
+        var pex = r.Mod(".build", "stage", "Scripts", "MYM", "Alpha.pex");
+        var mark = r.Mod(".build", "stage", "compile-unfinished.txt");
+        Directory.CreateDirectory(mark);
+        Assert.True(Command(r, "compile", "", out var output) == ExitCodes.BadInput, output);
+        Assert.Contains($"RESULT: CANNOT COMPILE ({mark} can't be written", output);
+        Assert.True(File.Exists(pex));
+        Directory.Delete(mark);
+        BuildFamily(r, r.Env.ExecResult!);
+    }
+
+    // the stage may be a link: only the link goes, never what is in the folder it points to
+    [Fact]
+    public void CompileNeverEmptiesOrMarksTheFolderALinkedStagePointsTo()
+    {
+        using var r = FamilyRig();
+        var outside = r.T.File(Path.Combine("outside", "notes.txt"), "the user's");
+        Directory.CreateDirectory(r.Mod(".build"));
+        try { Directory.CreateSymbolicLink(r.Mod(".build", "stage"), Path.GetDirectoryName(outside)!); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; } // this account can't make links; Linux tests it
+        BuildFamily(r, r.Env.ExecResult!);
+        Assert.Equal(new[] { outside }, Directory.GetFileSystemEntries(Path.GetDirectoryName(outside)!));
     }
 
     [Theory]

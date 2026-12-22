@@ -282,9 +282,9 @@ plugin like `MyMod-backup.esm`, `plugin` deletes nothing and stops with exit 2, 
     RESULT: CANNOT BUILD THE PLUGIN (the dist folder C:\Mods\MyMod\dist holds "MyMod-backup.esm", "old" (a folder), which no earlier build listed as its own, and sf-mod-build deletes only the mod's own plugins and archives (the names sfmod.json gives) and what earlier builds made there, so nothing was deleted. Fix: move them out of dist and run again (...), or set "dist" in C:\Mods\MyMod\sfmod.json to a folder of its own).
 
 Move them out of dist. The first build after you update from 0.3.0 or earlier may name your builder's own extra
-files this way once, because those versions left no list; delete them and run again. The same goes for a file that your
-builder or a step made in a run that was stopped, when the last build didn't list it. The list never goes in the zip or
-the Creations set.
+files this way once, because those versions left no list; delete them and run again. The same goes for files that your
+builder or a step made in a run that was stopped (Ctrl+C, a closed window): a stopped run can't list them. The list
+never goes in the zip or the Creations set.
 
 ### What creations-out may hold
 
@@ -318,14 +318,16 @@ leaves a small mark file:
 |---|---|---|
 | `compile-unfinished.txt` in the stage folder | `compile` (not `--check-only`) | `pack` |
 | `dist-unfinished.txt` beside the dist folder | `plugin`, with its `steps.afterPlugin` commands | `voice`, `pack`, `zip`, `kit` |
-| `voice-unfinished.txt` in `voice.out` | `voice`, once it has a line to make and has found Wwise, also when Wwise then makes none | `pack` |
+| `voice-unfinished.txt` in `voice.out` | `voice`, once it has a line to make and has found Wwise (also when Wwise then makes none), or before it first changes a voice file | `pack` |
 | `dist-unfinished.txt` beside the dist folder | `pack`, with its `steps.afterPack` commands | `zip`, `kit`, and `pack` itself once one of the commands had started |
 
 To clear a mark, run the step it names until it ends OK and then the steps after it, or run `build`. You don't delete
 a mark by hand. A step that is refused before it starts (a missing program, a mistake in `sfmod.json`, a file of yours in
 dist) leaves none, so the steps after it still run: when `voice` can't find Wwise, `pack` and `zip` by themselves go on
-without the new lines. No mark goes in a zip or a Creations set. Projects made before 0.12.1 should add
-`dist-unfinished.txt` (your dist folder's name, then `-unfinished.txt`) to `.gitignore`.
+with the voice files of the last good run, without the new lines and with the old take of a line you recorded again.
+`voice` can also miss Wwise or vgmstream after it has copied lines from a `voice.reuse` plugin, or when only the console
+copies are left to make. Then it leaves its mark, and `pack` refuses. No mark goes in a zip or a Creations set. Projects
+made before 0.12.1 should add `dist-unfinished.txt` (your dist folder's name, then `-unfinished.txt`) to `.gitignore`.
 
 - After a failed `compile` or `voice`, `zip` and `kit` run by themselves still take the archives of the last `pack` that
   ended OK. That is on purpose: those are whole, and hold nothing of the failed run. They are older than your sources, so
@@ -335,7 +337,10 @@ without the new lines. No mark goes in a zip or a Creations set. Projects made b
 - When a `steps.afterPack` command failed or was stopped, `pack`, `zip` and `kit` refuse until you run `build` (or
   `plugin`, then the steps after it). Only that clears what the command left in dist. When it was stopped, `plugin` may
   name a file it had made there, because nothing tells it from one of yours: delete it and run again.
-- A file you put in dist after a step failed or was stopped is still yours: `plugin` names it and deletes nothing.
+- After a stopped `plugin`, the next one may name files that the builder or a `steps.afterPlugin` command had made in dist:
+  delete them and run again.
+- A file you put in dist after a step failed or was stopped is still yours: `plugin` names it and deletes nothing, unless
+  dist's list has its name (then it counts as the build's, as always).
 
 ## The project file, sfmod.json
 
