@@ -322,6 +322,33 @@ public class RetargetTests
         else Assert.Contains(line, o);
     }
 
+    /// <summary>A program whose target is in Directory.Build.props names no version in its own file.</summary>
+    [Theory]
+    [InlineData("net9.0", "", true)]
+    [InlineData("net8.0", "", false)]
+    [InlineData("net9.0", "<TargetFramework>net8.0</TargetFramework>", false)]
+    public void AProgramThatGetsItsTargetFromAPropsFileIsListedWithoutRollForward(string shared, string own, bool listed)
+    {
+        using var t = new TempDir();
+        t.File("Directory.Build.props", "<Project><PropertyGroup><TargetFramework>" + shared + "</TargetFramework></PropertyGroup></Project>\n");
+        t.File("src/MyTool.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType>" + own + "</PropertyGroup></Project>\n");
+        Assert.Equal(0, Move(out var o, t.Path));
+        Assert.Equal(listed, o.Contains("by hand  " + P("src", "MyTool.csproj") + ": no RollForward"));
+    }
+
+    /// <summary>Without --sdk the steps can't name the version, so the WARNING says to put it in.</summary>
+    [Fact]
+    public void TheStepsToPasteSayToPutTheSdkVersionInWhenNoneWasGiven()
+    {
+        using var t = new TempDir();
+        var root = MakeTool(t);
+        Assert.Equal(0, Move(out var o, root));
+        Assert.Contains("\"10.0.xxx\" > global.json", o);
+        Assert.Contains("with your SDK version in place of 10.0.xxx", o);
+        Assert.Equal(0, Move(out o, root, "--sdk", "10.0.405"));
+        Assert.DoesNotContain("xxx", o);
+    }
+
     [Fact]
     public void WriteKeepsLineEndsAndTheByteOrderMark()
     {

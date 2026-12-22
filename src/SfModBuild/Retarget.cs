@@ -364,7 +364,7 @@ internal static class Retarget
             PlanWorkflow(plan, f, fromMajor, toMajor, sdk);
             if (!ownGlobalJson && f.Text.Contains("actions/setup-dotnet", StringComparison.OrdinalIgnoreCase) && !f.Text.Contains("global.json", StringComparison.OrdinalIgnoreCase))
             {
-                plan.Warnings.Add($"{Common.OneLine(f.Relative)} sets up .NET but makes no global.json, so when the runner also has a newer SDK, dotnet uses that one. Paste the two steps below, the first before setup-dotnet and the second after it");
+                plan.Warnings.Add($"{Common.OneLine(f.Relative)} sets up .NET but makes no global.json, so when the runner also has a newer SDK, dotnet uses that one. Paste the two steps below, the first before setup-dotnet and the second after it{(sdk == null ? $", with your SDK version in place of {toMajor}.0.xxx" : "")}");
                 plan.StepsToPaste = true;
             }
         }
@@ -448,16 +448,17 @@ internal static class Retarget
     static void PlanRollForward(Plan plan, List<Source> projects, string from, string to)
     {
         static bool Shared(Source f) => Path.GetExtension(f.Path).ToLowerInvariant() is ".props" or ".targets";
-        // one set in Directory.Build.props counts for every project
-        var sharedSet = false;
+        // one set in Directory.Build.props counts for every project, and so does a target set there
+        var (sharedSet, sharedTarget) = (false, false);
+        bool Moves(Source f) => NamesTarget(f.Text, from) || NamesTarget(f.Text, to);
         foreach (var f in projects.OrderBy(f => !Shared(f)))
         {
             var comments = Comments(f.Text);
             var set = RollForward.Matches(f.Text).Where(m => !comments(m.Index)).ToList();
             foreach (var m in set)
                 plan.Hand(f, m.Index, $"RollForward is {m.Groups["v"].Value}: {NewerWord(m.Groups["v"].Value)}; check that the docs say the same");
-            if (Shared(f)) { sharedSet |= set.Count > 0; continue; }
-            if (set.Count > 0 || sharedSet || !ProgramOutput.IsMatch(f.Text) || !(NamesTarget(f.Text, from) || NamesTarget(f.Text, to))) continue;
+            if (Shared(f)) { sharedSet |= set.Count > 0; sharedTarget |= Moves(f); continue; }
+            if (set.Count > 0 || sharedSet || !ProgramOutput.IsMatch(f.Text) || !(Moves(f) || (sharedTarget && !f.Text.Contains("<TargetFramework", StringComparison.Ordinal)))) continue;
             plan.ByHand.Add((f.Relative, 0, "no RollForward: unless .NET is built in, the program starts only on its own major .NET version, not a newer one. <RollForward>Major</RollForward> allows a newer one; check that the docs say the same"));
         }
     }
