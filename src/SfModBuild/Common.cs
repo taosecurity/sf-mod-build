@@ -283,11 +283,16 @@ internal static class Common
     /// builder may empty dist): written before the first change, gone when the step ends OK (steps.afterPlugin or
     /// steps.afterPack included). A failed or killed run leaves it, and zip and kit then refuse, and voice, pack and check
     /// (of a part's zip) too after plugin or once a steps.afterPack command had started. Its first line names the step. Under
-    /// it, pack's has CommandStarted once such a command has started.</summary>
+    /// it, pack's has CommandStarted once such a command has started. While pack only copies the files to pack, its mark is
+    /// PackStaging, which stops no step: zip and kit go ahead with a WARNING (<see cref="OlderArchives"/>).</summary>
     public static string UnfinishedMark(SfModProject project) => Full(project.Dist) + "-unfinished.txt";
 
     static string MarkText(string step) =>
         $"sf-mod-build {step} was changing the files in dist and hasn't ended OK since, so {(step == "pack" ? "" : "voice, pack, ")}zip and kit refuse them. Run sf-mod-build {step} again: it deletes this file when it ends OK.";
+
+    const string PackStaging = "sf-mod-build pack was copying the files to pack and hasn't ended OK since. It hadn't changed dist yet. Run sf-mod-build pack again: it deletes this file when it ends OK.";
+
+    static bool IsStaging(string mark) => File.ReadLines(mark).FirstOrDefault() == PackStaging;
 
     const string CommandStarted = "A steps.afterPack command had started, so voice, pack and check refuse too. Run sf-mod-build build instead: it makes dist again.";
 
@@ -297,7 +302,7 @@ internal static class Common
     public static string? Unfinished(SfModProject project, string step)
     {
         var mark = UnfinishedMark(project);
-        if (!File.Exists(mark)) return null;
+        if (!File.Exists(mark) || IsStaging(mark)) return null;
         var lines = File.ReadAllLines(mark);
         var pack = lines.Length > 0 && lines[0] == MarkText("pack");
         // the command may have changed any file in dist, and that would stay when it is corrected; a new plugin run clears dist
@@ -308,17 +313,19 @@ internal static class Common
         return $"the last {last} step didn't end OK, so the files in {project.Dist} may be wrong or incomplete; it left {mark}. Fix: run sf-mod-build {last} until it ends OK, then the steps after it again (sf-mod-build build runs them all)";
     }
 
-    /// <summary>The WARNING of zip and kit when they go ahead after a failed or killed compile or voice (its mark is there):
-    /// pack has refused since, so the zip's archives are from before that run. Null when neither mark is there.</summary>
+    /// <summary>The WARNING of zip and kit when they go ahead after a failed or killed compile or voice, or a pack that hadn't
+    /// changed dist yet (its mark is there; they refused any other pack mark before): no pack has ended OK since, so the
+    /// zip's archives are from before that run. Null when no mark is there.</summary>
     public static string? OlderArchives(SfModProject project, string zip, string pack)
     {
         var failed = new List<(string Step, string Mark)>();
         if (project.Scripts != null || project.Parts.Any(x => x.Scripts != null)) failed.Add(("compile", Compile.UnfinishedMark(project)));
         if (project.Voice is { } voice) failed.Add(("voice", Voice.UnfinishedMark(voice)));
+        failed.Add(("pack", UnfinishedMark(project)));
         failed.RemoveAll(x => !File.Exists(x.Mark));
         if (failed.Count == 0) return null;
         var one = failed.Count == 1;
-        return $"WARNING  the last {string.Join(" and ", failed.Select(x => x.Step))} {(one ? "step" : "steps")} didn't end OK (left: {string.Join(" and ", failed.Select(x => x.Mark))}), so the archives in {zip} are from {pack} that ended OK before that. Fix: run {string.Join(" and ", failed.Select(x => "sf-mod-build " + x.Step))} until {(one ? "it ends" : "both end")} OK, then pack and zip again (sf-mod-build build runs them all), and test the new zip";
+        return $"WARNING  the last {string.Join(" and ", failed.Select(x => x.Step))} {(one ? "step" : "steps")} didn't end OK (left: {string.Join(" and ", failed.Select(x => x.Mark))}), so the archives in {zip} are from {pack} that ended OK before that. Fix: run {string.Join(" and ", failed.Select(x => "sf-mod-build " + x.Step))} until {(one ? "it ends" : failed.Count == 2 ? "both end" : "all end")} OK, then {(failed[^1].Step == "pack" ? "" : "pack and ")}zip again (sf-mod-build build runs them all), and test the new zip";
     }
 
     /// <summary>Writes the mark for the step, with these lines under its first one.</summary>
@@ -333,11 +340,19 @@ internal static class Common
         File.WriteAllLines(path, lines);
     }
 
+    /// <summary>Before pack empties its staging folder: writes its first mark, unless an earlier pack left one. Null when
+    /// done, else why not.</summary>
+    public static string? BeginStaging(SfModProject project) => Marking(project, "written", () =>
+    {
+        if (!File.Exists(UnfinishedMark(project))) WriteMark(UnfinishedMark(project), new[] { PackStaging });
+    });
+
     /// <summary>Before pack first changes dist: writes its mark, unless an earlier pack left it. Null when done, else why
     /// not.</summary>
     public static string? BeginPack(SfModProject project) => Marking(project, "written", () =>
     {
-        if (Directory.Exists(project.Dist) && !File.Exists(UnfinishedMark(project))) MarkUnfinished(project, "pack");
+        var mark = UnfinishedMark(project);
+        if (Directory.Exists(project.Dist) && (!File.Exists(mark) || IsStaging(mark))) MarkUnfinished(project, "pack");
     });
 
     /// <summary>Before a steps.afterPack command starts: the mark says so from here on. Null when done, else why not.</summary>

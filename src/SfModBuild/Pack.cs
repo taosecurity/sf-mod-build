@@ -354,7 +354,7 @@ internal static class Pack
         {
             var pack = PackFolder(project);
             var why = Common.UnsafeToEmpty("pack", pack, project.Folder, Keep(project, project.CreationsOut), games)
-                      ?? Common.Empty(pack);
+                      ?? Common.BeginStaging(project) ?? Common.Empty(pack);
             if (why != null)
             {
                 stdout.WriteLine($"RESULT: CANNOT PACK ({why}).");
@@ -979,6 +979,7 @@ internal static class Pack
             stdout.WriteLine($"RESULT: CANNOT PACK ({why}). Fix: {Common.EmptyFix(why, "creationsOut", project.File, "creations-out")}.");
             return ExitCodes.BadInput;
         }
+        if (Begin(project, stdout) is { } begun) return begun;
         foreach (var path in files)
         {
             if (DeleteOld(path, stdout) is { } code) return code;

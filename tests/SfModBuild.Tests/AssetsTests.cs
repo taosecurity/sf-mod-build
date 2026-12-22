@@ -793,6 +793,30 @@ public class AssetsTests
         }
         """;
 
+    // pack had deleted one old console archive and couldn't delete the next, and left no mark
+    [Fact]
+    public void NothingToPackWritesItsMarkBeforeItDeletesConsoleArchives()
+    {
+        using var t = new TempDir();
+        var game = Fake.Game(t, "game");
+        t.File(Path.Combine("mod", "Builder", "Builder.csproj"), "<Project />");
+        t.File(Path.Combine("mod", "dist", "MyMod.esm"), "the plugin");
+        var sfmod = t.File(Path.Combine("mod", "sfmod.json"), NothingToPackJson);
+        var old = t.File(Path.Combine("mod", "creations-out", "MyMod - Main_xbox.ba2"), "old");
+        var mark = Path.Combine(t.Path, "mod", "dist-unfinished.txt");
+        var env = Fake.EnvWithPath(t, "dotnet");
+        using (new Held(old))
+        {
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "pack", sfmod, "--game", game));
+            Assert.Contains("can't be deleted", output);
+        }
+        Assert.True(File.Exists(mark));
+        Assert.Equal(ExitCodes.BadInput, RunApp(env, out var refused, "zip", sfmod));
+        Assert.Contains("(the last pack step didn't end OK", refused);
+        Assert.Equal(ExitCodes.Ok, RunApp(env, out _, "pack", sfmod, "--game", game));
+        Assert.False(File.Exists(mark));
+    }
+
     [Fact]
     public void NothingToPackRefusesACreationsFolderInsideTheGame()
     {

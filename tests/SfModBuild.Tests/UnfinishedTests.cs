@@ -712,6 +712,46 @@ public partial class VoiceTests
         Assert.Equal(tested, Zip.Sha256(r.Mod("MyMod-0.1.0.zip")));
     }
 
+    // pack couldn't empty its staging folder: dist is as the last good pack left it, so zip and kit still take it, and say so
+    [Fact]
+    public void ZipAndKitWarnThatTheArchivesAreFromBeforeAPackThatChangedNothing()
+    {
+        using var r = FamilyRig();
+        var real = r.Env.ExecResult!;
+        var tested = BuildFamily(r, real);
+        var mark = r.Mod("dist-unfinished.txt");
+        var staged = Directory.GetFiles(r.Mod(".build", "stage", "pack"), "*.wem", SearchOption.AllDirectories).Single();
+        using (new Held(staged))
+        {
+            Assert.True(Command(r, "pack", "", out var output) == ExitCodes.BadInput, output);
+            Assert.Contains("can't be emptied", output);
+        }
+        foreach (var (command, pack) in new[] { ("zip", "the last pack"), ("kit", "an earlier pack") })
+        {
+            Assert.True(Command(r, command, tested, out var output) == ExitCodes.Ok, output);
+            var warning = Assert.Single(output.Split('\n', StringSplitOptions.TrimEntries), x => x.StartsWith("WARNING", StringComparison.Ordinal));
+            Assert.StartsWith($"WARNING  the last pack step didn't end OK (left: {mark}), so the archives in MyMod-0.1.0.zip are from {pack} that ended OK before that. Fix: run sf-mod-build pack until it ends OK, then zip again", warning);
+        }
+        Directory.Delete(r.Mod("up"), recursive: true);
+        Assert.Equal(tested, Zip.Sha256(r.Mod("MyMod-0.1.0.zip")));
+        // the other steps run, as after any pack that failed before a steps.afterPack command
+        Assert.True(Command(r, "voice", "", out var voice) == ExitCodes.Ok, voice);
+
+        // the next pack gets as far as dist and fails there: from then on zip and kit refuse
+        Steer(r, real, "pack");
+        Assert.Equal(ExitCodes.Failed, Command(r, "pack", "", out _));
+        foreach (var command in new[] { "zip", "kit" })
+        {
+            Assert.Equal(ExitCodes.BadInput, Command(r, command, tested, out var refused));
+            Assert.Contains("(the last pack step didn't end OK", refused);
+        }
+        // and a pack that is stopped at its staging folder after that doesn't make them go ahead
+        using (new Held(staged)) Assert.Equal(ExitCodes.BadInput, Command(r, "pack", "", out _));
+        Assert.Equal(ExitCodes.BadInput, Command(r, "zip", "", out _));
+        Assert.Equal(tested, BuildFamily(r, real));
+        Assert.False(File.Exists(mark));
+    }
+
     // compile deleted its mark with the rest of the stage, and left the .pex it couldn't delete: pack then took it
     [Fact]
     public void PackRefusesAPexThatCompileCouldNotDelete()
