@@ -16,6 +16,7 @@ The versions named are the released ones that were run and showed the fault. Old
 
 - **`pack` could pack a recording from a failed `voice` run**, also after you had put the good WAV back. `pack` now refuses until `voice` ends OK. 0.6.0 to 0.12.0.
 - **`pack` could leave a voice line out, or pack its old take**, when Wwise couldn't convert the new WAV and `voice` had ended FAILED, or when `voice` was stopped while Wwise worked. `pack` refuses that too. 0.6.0 to 0.12.0 (the old take was run on 0.10.0 to 0.12.0 only).
+- **`pack` could pack a line's old take when `voice` had ended `CANNOT MAKE VOICE`** because another program had a file open in the `work` or `wwise` folder of `voice.out`. `voice` left no mark, and `pack` and `zip` ended OK. `pack` now refuses until `voice` ends OK. 0.6.0 to 0.12.0. If the last `voice` run of a mod ended that way and you then ran `pack` by itself, build the mod again.
 - **`zip` could end OK with no voice in it** in a mod with voice lines and nothing else to pack, when Wwise made nothing in the first `voice` run. The zip then held the plugin alone, and `kit` took it. `zip` now refuses until `voice` and `pack` have ended OK. 0.6.0 to 0.12.0.
 - **`pack` could leave scripts out.** After a `compile` that failed or was stopped, it packed the scripts that had compiled, and `zip` ended OK. It also ended OK when a script had been added to the project after the last `compile`. `pack` now names each script that has no compiled file. 0.4.0 to 0.12.0.
 - **`pack` could pack a `.pex` cut short** when `compile` and the compiler were stopped while it wrote. 0.4.0 to 0.12.0.
@@ -36,7 +37,8 @@ The versions named are the released ones that were run and showed the fault. Old
 
 ### Changes
 
-- After a failed or stopped `compile` or `voice`, `zip` and `kit` run by themselves still take the archives of the last `pack` that ended OK, as before. They now print a WARNING that names the failed step and says so. The `RESULT` line and the exit code stay the same.
+- After a failed or stopped `compile` or `voice`, `zip` and `kit` run by themselves still take the archives of the last `pack` that ended OK, as before. They now print a WARNING that names the failed step and says so. The `RESULT` line and the exit code stay the same. They print it too after a `pack` that stopped before it changed dist, such as when another program had a file in its staging folder open.
+- When a mod has nothing left to pack and `pack` can't delete an old console archive in creations-out, `zip` and `kit` now refuse until `pack` ends OK.
 - A `description --check` format file or a `zip.folder` that 0.12.0 took can now be refused (see above).
 - A `steps.afterPlugin` or `steps.afterPack` command that itself runs `sf-mod-build zip`, `kit`, `pack` or `voice` is now refused, because its step hasn't ended yet. So is one that runs `check` in a mod with a zip for a part.
 - After a `steps.afterPack` command failed, run `build` again, not `pack`.

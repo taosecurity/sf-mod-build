@@ -318,8 +318,8 @@ leaves a small mark file:
 |---|---|---|
 | `compile-unfinished.txt` in the stage folder | `compile` (not `--check-only`) | `pack` |
 | `dist-unfinished.txt` beside the dist folder | `plugin`, with its `steps.afterPlugin` commands | `voice`, `pack`, `zip`, `kit`, and `check` when a part has its own zip |
-| `voice-unfinished.txt` in `voice.out` | `voice`, once it has a line to make and has found Wwise (also when Wwise then makes none), or before it first changes a voice file | `pack` |
-| `dist-unfinished.txt` beside the dist folder | `pack`, with its `steps.afterPack` commands | `zip` and `kit`; once one of the commands had started, also `voice`, `pack`, and `check` when a part has its own zip |
+| `voice-unfinished.txt` in `voice.out` | `voice`, once it has a line to make and has found Wwise (also when it then can't empty its own folders, or Wwise makes none), or before it first changes a voice file | `pack` |
+| `dist-unfinished.txt` beside the dist folder | `pack`, with its `steps.afterPack` commands | `zip` and `kit`, unless `pack` stopped before it changed dist or creations-out (they print a WARNING then); once one of the commands had started, also `voice`, `pack`, and `check` when a part has its own zip |
 
 To clear a mark, run the step it names until it ends OK and then the steps after it, or run `build`. You don't delete
 a mark by hand. A step that is refused before it starts (a missing program, a mistake in `sfmod.json`, a file of yours in
@@ -330,10 +330,11 @@ copies are left to make. Then it leaves its mark, and `pack` refuses. No mark go
 made before 0.12.1 should add `dist-unfinished.txt` (your dist folder's name, then `-unfinished.txt`) to `.gitignore`.
 
 - After a failed `compile` or `voice`, `zip` and `kit` run by themselves still take the archives of the last `pack` that
-  ended OK. That is on purpose: those are whole, and hold nothing of the failed run. They are older than your sources, so
-  both print a WARNING that names the failed step and says so. The `RESULT` line and the exit code (0) stay the same. To
-  get your newest files, run that step until it ends OK, then `pack` and `zip`. When there is no such archive in dist,
-  `zip` refuses (exit 2).
+  ended OK. So they do after a `pack` that stopped before it changed dist, such as when another program has a file in its
+  staging folder (`pack` in the stage folder) open. That is on purpose: those are whole, and hold nothing of the failed
+  run. They are older than your sources, so both print a WARNING that names the failed step and says so. The `RESULT` line
+  and the exit code (0) stay the same. To get your newest files, run that step until it ends OK, then `pack` and `zip`.
+  When there is no such archive in dist, `zip` refuses (exit 2).
 - When a `steps.afterPack` command failed or was stopped, every step in that row refuses until you run `build` (or
   `plugin`, then the steps after it). Only that clears what the command left in dist. When it was stopped, `plugin` may
   name a file it had made there, because nothing tells it from one of yours: delete it and run again.
@@ -1397,6 +1398,11 @@ Alpine. The other commands don't need it.
 
 ## Known limits
 
+- If this account may not write to the stage folder (another account made it, say), `compile` ends `CANNOT COMPILE` but can't
+  leave its mark there. `pack` and `zip` run by themselves then use the scripts of the last good `compile`. After any step
+  that failed or was stopped, run `build`, not the single steps: it stops at the step that fails.
+- If `compile` is stopped in its first second or so, before it has written anything, there is no mark either, and `pack`
+  and `zip` run by themselves use the scripts of the last good `compile`. Run `build` here too.
 - `retarget` lists a package's version only in the project file that has it, not in docs or comments, and it doesn't
   look at action versions in workflows.
 - `retarget` searches only these kinds of text file: `.csproj`, `.fsproj`, `.vbproj`, `.props`, `.targets`, `.pubxml`,
