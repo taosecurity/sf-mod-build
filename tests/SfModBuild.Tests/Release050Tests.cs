@@ -278,6 +278,37 @@ public class Release050Tests
         }
     }
 
+    // the checker finds a part's master in dist, so after a failed plugin step it would judge the part by a rejected plugin
+    [Theory]
+    [InlineData(true, "plugin", false)]
+    [InlineData(true, "pack", true)]     // pack leaves the plugins as they are
+    [InlineData(false, "plugin", true)]  // the one zip holds its own plugin
+    public void CheckRefusesAPartsZipAfterAFailedPluginStep(bool part, string failed, bool runs)
+    {
+        var (t, sfmod, env) = Setup(Json(part ? Patch : "", more: " \"steps\": { \"afterPack\": [[\"python\", \"table.py\"]] },"), part ? new[] { "MyMod.esm", "MyMod-Patch.esm" } : new[] { "MyMod.esm" });
+        using (t)
+        {
+            t.File(Path.Combine("bin", Fake.ExeName("sf-mod-check")));
+            t.File(Path.Combine("bin", Fake.ExeName("python")));
+            var game = Fake.Game(t, "game");
+            Directory.CreateDirectory(Path.Combine(game, "Data"));
+            Assert.Equal(ExitCodes.Ok, RunApp(env, out _, "zip", sfmod));
+            env.ExecResult = (_, _, _) =>
+            {
+                File.WriteAllText(Mod(t, "dist", "MyMod.esm"), "rejected");
+                return new ProcessResult(1, "");
+            };
+            Assert.True(RunApp(env, out var output, failed, sfmod, "--game", game) == ExitCodes.Failed, output);
+            Assert.True(File.Exists(Mod(t, "dist-unfinished.txt")), output);
+            env.Execs.Clear();
+            env.ExecResult = (_, _, _) => new ProcessResult(0, "RESULT: OK\n");
+            var code = RunApp(env, out output, "check", sfmod, "--game", game);
+            Assert.True(code == (runs ? ExitCodes.Ok : ExitCodes.BadInput), output);
+            Assert.Equal(!runs ? 0 : part ? 2 : 1, env.Execs.Count);
+            if (!runs) Assert.Contains("RESULT: CANNOT CHECK (the last plugin step didn't end OK", output);
+        }
+    }
+
     [Fact]
     public void PartDocNamesFollowTheSplitRules()
     {

@@ -149,14 +149,15 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 - One step at a time: `sf-mod-build compile`, `sf-mod-build plugin`, `sf-mod-build pack`, `sf-mod-build zip`,
   `sf-mod-build check` (each needs the steps before it to have run).
 - After a step failed or was stopped, the later steps refuse what it left (exit 2) and name the step to run again:
-  `pack` after `compile`, `plugin` or `voice`; `voice` after `plugin`; `zip` and `kit` after `plugin` or `pack` (their
-  `steps` commands included). Run the named step until it ends OK, then the steps after it, or `build`. Never delete the
+  `pack` after `compile`, `plugin` or `voice`; `voice` after `plugin`, and so does `check` when a part has its own zip;
+  `zip` and `kit` after `plugin` or `pack` (their `steps` commands included). Run the named step until it ends OK, then the steps after it, or `build`. Never delete the
   mark files (`compile-unfinished.txt`, `voice-unfinished.txt`, `dist-unfinished.txt`). When `plugin` was stopped, the next
   one may name files its builder had made in dist: ask the person before you delete them. After a `steps.afterPack` command
   failed or was stopped, correct it and run `build`: `pack`, `zip` and `kit` refuse until then. After a failed `compile`
   or `voice`, `zip` and `kit` by themselves still take the last good archives and end OK, with a `WARNING` that names the
   failed step: tell the person, run that step until it ends OK, then `pack` and `zip`. A `steps` command can't run
-  `sf-mod-build zip` or `kit` itself, nor `pack`, and a `steps.afterPlugin` command can't run `voice`.
+  `sf-mod-build zip` or `kit` itself, nor `pack`, and a `steps.afterPlugin` command can't run `voice` (nor `check` when
+  a part has its own zip).
 - Troubleshoot: add `--verbose`, or `--log sf-mod-build-log.txt`, to any command.
 - Console voice (0.8.0): with `"xbox": true` and a `voice` section, `sf-mod-build build` (or `voice`) also makes the
   Xbox and PS5 copies of every voice `.wem` (WEM Opus, with the person's own Wwise, one run for both) in

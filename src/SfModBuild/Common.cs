@@ -281,9 +281,9 @@ internal static class Common
 
     /// <summary>The mark while plugin or pack changes dist, dist-unfinished.txt beside the dist folder (not in it, because a
     /// builder may empty dist): written before the first change, gone when the step ends OK (steps.afterPlugin or
-    /// steps.afterPack included). A failed or killed run leaves it, and zip and kit then refuse, and after plugin voice and
-    /// pack too. Its first line names the step. Under it, pack's has CommandStarted once a steps.afterPack command has
-    /// started.</summary>
+    /// steps.afterPack included). A failed or killed run leaves it, and zip and kit then refuse, and after plugin voice, pack
+    /// and check (of a part's zip) too. Its first line names the step. Under it, pack's has CommandStarted once a
+    /// steps.afterPack command has started.</summary>
     public static string UnfinishedMark(SfModProject project) => Full(project.Dist) + "-unfinished.txt";
 
     static string MarkText(string step) =>
@@ -291,15 +291,15 @@ internal static class Common
 
     const string CommandStarted = "A steps.afterPack command had started, so pack refuses too. Run sf-mod-build build instead: it makes dist again.";
 
-    /// <summary>Why the step (voice, pack, zip or kit) can't take what is in dist (the mark is there), with the fix; else
-    /// null. After a failed pack, voice may run, and so may pack while no steps.afterPack command had started.</summary>
+    /// <summary>Why the step (voice, pack, zip, check or kit) can't take what is in dist (the mark is there), with the fix; else
+    /// null. After a failed pack, voice and check may run, and so may pack while no steps.afterPack command had started.</summary>
     public static string? Unfinished(SfModProject project, string step)
     {
         var mark = UnfinishedMark(project);
         if (!File.Exists(mark)) return null;
         var lines = File.ReadAllLines(mark);
         var pack = lines.Length > 0 && lines[0] == MarkText("pack");
-        if (pack && step == "voice") return null;
+        if (pack && step is "voice" or "check") return null;
         // what the command left in dist would stay there when it is corrected and pack runs again; a new plugin run clears dist
         if (pack && lines.Contains(CommandStarted))
             return $"the last pack step didn't end OK in its steps.afterPack commands, so {project.Dist} may hold what one of them left half done; the mark is {mark}. Fix: once the command is right, run sf-mod-build build, which makes dist again";
@@ -321,13 +321,16 @@ internal static class Common
         return $"WARNING  the last {string.Join(" and ", failed.Select(x => x.Step))} {(one ? "step" : "steps")} didn't end OK (left: {string.Join(" and ", failed.Select(x => x.Mark))}), so the archives in {zip} are from {pack} that ended OK before that. Fix: run {string.Join(" and ", failed.Select(x => "sf-mod-build " + x.Step))} until {(one ? "it ends" : "both end")} OK, then pack and zip again (sf-mod-build build runs them all), and test the new zip";
     }
 
-    /// <summary>Writes the mark for the step, with these lines under its first one. A link in its place is removed first,
-    /// never followed.</summary>
-    static void MarkUnfinished(SfModProject project, string step, params string[] lines)
+    /// <summary>Writes the mark for the step, with these lines under its first one.</summary>
+    static void MarkUnfinished(SfModProject project, string step, params string[] lines) =>
+        WriteMark(UnfinishedMark(project), lines.Prepend(MarkText(step)));
+
+    /// <summary>Writes a mark file. A link in its place is removed first, never followed.</summary>
+    public static void WriteMark(string path, IEnumerable<string> lines)
     {
-        var mark = new FileInfo(UnfinishedMark(project));
+        var mark = new FileInfo(path);
         if (mark.LinkTarget != null) mark.Delete();
-        File.WriteAllLines(mark.FullName, lines.Prepend(MarkText(step)));
+        File.WriteAllLines(path, lines);
     }
 
     /// <summary>Before pack first changes dist: writes its mark, unless an earlier pack left it. Null when done, else why

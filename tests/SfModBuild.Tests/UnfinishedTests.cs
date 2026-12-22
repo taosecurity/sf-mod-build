@@ -127,8 +127,8 @@ public partial class PluginPackTests
         }
     }
 
-    // a killed run writes nothing more, so dist stays as it was then, with no made list: the names of what earlier builds
-    // made are in the mark, where a builder that empties dist can't delete them
+    // a killed run writes nothing more, so dist stays as it was then, with no made list: the next plugin run names what the
+    // killed program made, and the author deletes it
     [Theory]
     [InlineData("builder", "good")]
     [InlineData("step", "good")]
@@ -730,6 +730,19 @@ public partial class VoiceTests
         Assert.True(File.Exists(pex));
         Directory.Delete(mark);
         BuildFamily(r, r.Env.ExecResult!);
+    }
+
+    // compile writes its mark before it empties the stage, so a link there (a mod's files may come with one) isn't gone yet
+    [Fact]
+    public void CompileReplacesALinkInItsMarksPlaceAndKeepsItsTarget()
+    {
+        using var r = FamilyRig();
+        var target = r.T.File("outside.txt", "the user's");
+        Directory.CreateDirectory(r.Mod(".build", "stage"));
+        try { File.CreateSymbolicLink(r.Mod(".build", "stage", "compile-unfinished.txt"), target); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; } // this account can't make links; Linux tests it
+        BuildFamily(r, r.Env.ExecResult!);
+        Assert.Equal("the user's", File.ReadAllText(target));
     }
 
     // the stage may be a link: only the link goes, never what is in the folder it points to

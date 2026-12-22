@@ -94,6 +94,13 @@ internal static class Check
                 return ExitCodes.BadInput;
             }
 
+        // a part's zip is checked with the main plugin in dist, which a failed or killed plugin step may have left wrong
+        if (zips.Count > 1 && Common.Unfinished(project, "check") is { } unfinished)
+        {
+            stdout.WriteLine($"RESULT: CANNOT CHECK ({unfinished}).");
+            return ExitCodes.BadInput;
+        }
+
         var hasData = project.CheckArgs.Any(a => a == "--data" || a.StartsWith("--data=", StringComparison.Ordinal));
         string? data = null;
         if (!hasData)

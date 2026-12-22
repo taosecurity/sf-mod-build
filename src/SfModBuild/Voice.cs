@@ -1285,8 +1285,8 @@ internal static class Voice
         return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>voice.out\voice-unfinished.txt: there from when a run knows it has a line to make, or before it first changes a
-    /// file in voice.out\data, data-xbox or data-ps, until a run ends OK. So a failed or killed run leaves it, and pack
+    /// <summary>voice.out\voice-unfinished.txt: there from when a run has a line to make and has found Wwise, or before it first
+    /// changes a file in voice.out\data, data-xbox or data-ps, until a run ends OK. So a failed or killed run leaves it, and pack
     /// refuses the files.</summary>
     public static string UnfinishedMark(SfModProject.VoiceSection voice) => Path.Combine(voice.Out, "voice-unfinished.txt");
 

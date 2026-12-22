@@ -224,25 +224,22 @@ internal static class Compile
     /// cut short.</summary>
     public static string UnfinishedMark(SfModProject project) => Path.Combine(project.Stage, MarkName);
 
-    /// <summary>Empties the stage, but writes the mark first and keeps it. Null when done, else why not.</summary>
+    /// <summary>Empties the stage (made when it isn't there), but writes the mark first and keeps it. Null when done, else
+    /// why not.</summary>
     static string? EmptyStage(SfModProject project)
     {
-        var stage = new DirectoryInfo(project.Stage);
-        // with no stage there is nothing to mark yet, of a link only the link is deleted, and Common.Empty refuses a --log
-        // file in the stage before it changes anything
-        if (!stage.Exists || stage.LinkTarget != null || Common.LogIn(project.Stage) != null) return Common.Empty(project.Stage);
-        return MarkUnfinished(project) is { } why ? $"{why} Fix: check that this account can write there and close any program using it" : Common.Empty(project.Stage, keep: MarkName);
-    }
-
-    /// <summary>Writes that mark. Null when done, else why not.</summary>
-    static string? MarkUnfinished(SfModProject project)
-    {
+        // no mark yet: of a link only the link is deleted, and a --log file in the stage is refused before anything changes
+        if ((new DirectoryInfo(project.Stage).LinkTarget != null || Common.LogIn(project.Stage) != null) && Common.Empty(project.Stage) is { } why) return why;
         try
         {
-            File.WriteAllText(UnfinishedMark(project), "sf-mod-build compile was writing the files here and hasn't ended OK since, so pack refuses them. Run sf-mod-build compile again: it deletes this file when it ends OK.\n");
-            return null;
+            Directory.CreateDirectory(project.Stage);
+            Common.WriteMark(UnfinishedMark(project), new[] { "sf-mod-build compile was writing the files here and hasn't ended OK since, so pack refuses them. Run sf-mod-build compile again: it deletes this file when it ends OK." });
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return $"{UnfinishedMark(project)} can't be written: {e.Message}"; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return $"{UnfinishedMark(project)} can't be written: {e.Message} Fix: check that this account can write there and close any program using it";
+        }
+        return Common.Empty(project.Stage, keep: MarkName);
     }
 
     /// <summary>Empties the stage folder, then compiles each script in turn, stopping at the first failure. With
@@ -292,11 +289,6 @@ internal static class Compile
                 return ExitCodes.BadInput;
             }
 
-        if (checkOut == null && MarkUnfinished(project) is { } markError)
-        {
-            stdout.WriteLine($"RESULT: CANNOT COMPILE ({markError}). Fix: check that this account can write to {root}.");
-            return ExitCodes.BadInput;
-        }
 
         var total = jobs.Sum(j => j.Scripts.Count);
         var n = 0;

@@ -22,7 +22,8 @@ The versions named are the released ones that were run and showed the fault. Old
 - **`pack` could pack an old `.pex`** that `compile` couldn't delete because another program had it open. `compile` ended `CANNOT COMPILE`, but `pack` run next ended OK. It now refuses until `compile` ends OK. 0.4.0 to 0.12.0. The same after a `compile` that was stopped while it still emptied the stage folder (run on 0.12.0 only).
 - **`pack` and `zip` took the plugin a failed `plugin` step left** (a builder that fails its own check after writing, a `steps.afterPlugin` command that fails half way, a stopped run). They now refuse until `plugin` ends OK, and so does `kit`. 0.4.0 to 0.12.0.
 - **`voice` made lip files from that rejected plugin.** It now refuses too. 0.6.0 to 0.12.0.
-- **`zip` took what a failed or stopped `pack` or `steps.afterPack` command had left half done.** `zip` and `kit` now refuse until `pack` ends OK. 0.4.0 to 0.12.0. Once an `afterPack` command had started, `pack` refuses too, until you run `build`, because only a new dist is sure to hold nothing of the failed command.
+- **`check` could judge a part's zip by that rejected plugin**, because it finds the part's master in dist, and end OK. In a mod with a zip for a part it now refuses until `plugin` ends OK. 0.5.0 to 0.12.0.
+- **`zip` took what a failed or stopped `pack` or `steps.afterPack` command had left half done.** `zip` and `kit` now refuse until `pack` ends OK, or `plugin` has made dist again. 0.4.0 to 0.12.0. Once an `afterPack` command had started, `pack` refuses too, until you run `build`, because only a new dist is sure to hold nothing of the failed command.
 - **`pack` could end OK with an archive that isn't whole.** A ready archive (`archives` with `file`) is now tested before anything changes (exit 2). An archive Archive2 makes is tested too (exit 1); the real Archive2 was never seen to report success with a bad one (five ways tried), so that part is a safeguard. 0.4.0 to 0.12.0.
 - **`repack` copied a cut-short archive** from the input zip into the new one. It now refuses and writes nothing. 0.8.0 to 0.12.0.
 - **`description --check` could miss a forbidden text** that holds an allowed name. Such a format file is now refused (exit 2). 0.11.0 and 0.12.0.
@@ -37,7 +38,7 @@ The versions named are the released ones that were run and showed the fault. Old
 
 - After a failed or stopped `compile` or `voice`, `zip` and `kit` run by themselves still take the archives of the last `pack` that ended OK, as before. They now print a WARNING that names the failed step and says so. The `RESULT` line and the exit code stay the same.
 - A `description --check` format file or a `zip.folder` that 0.12.0 took can now be refused (see above).
-- A `steps.afterPlugin` or `steps.afterPack` command that itself runs `sf-mod-build zip`, `kit` or `pack` is now refused, because its step hasn't ended yet. So is an `afterPlugin` command that runs `voice`.
+- A `steps.afterPlugin` or `steps.afterPack` command that itself runs `sf-mod-build zip`, `kit` or `pack` is now refused, because its step hasn't ended yet. So is an `afterPlugin` command that runs `voice`, or `check` in a mod with a zip for a part.
 - After a `steps.afterPack` command failed, run `build` again, not `pack`.
 - In a project made before 0.12.1, add `dist-unfinished.txt` (your dist folder's name, then `-unfinished.txt`) to `.gitignore`. It is there only after a step failed or was stopped.
 - `pack` exits 2 for a script added after the last `compile`: run `compile` again.
