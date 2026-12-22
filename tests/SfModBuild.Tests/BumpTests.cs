@@ -325,6 +325,46 @@ public class BumpTests
         Assert.DoesNotContain("plan2.txt", o);
     }
 
+    /// <summary>A file whose first line only starts like the report ("bump: patch") is the mod's own.</summary>
+    [Fact]
+    public void AFileThatOnlyStartsLikeAReportIsSearched()
+    {
+        using var t = new TempDir();
+        var root = MakeMod(t);
+        t.File("release.yml", "bump: patch\nlast: 0.8.7\nscript: MYM:Alpha\n");
+        Assert.Equal(0, Bump(out var o, root, "0.8.8"));
+        Assert.Contains("left     release.yml:2: last: 0.8.7", o);
+        Assert.Equal(0, RunApp(out o, "rename", root, "--namespace", "MYM=MYN", "--write"));
+        Assert.Contains("script: MYN:Alpha", Read(root, "release.yml"));
+    }
+
+    [Theory]
+    [InlineData("VERSION")]
+    [InlineData("docs/page.html")]
+    [InlineData("docs/page.htm")]
+    [InlineData("docs/style.css")]
+    [InlineData("docs/page.js")]
+    [InlineData("page.bbcode")]
+    public void WebPagesAndFilesWithNoExtensionAreSearched(string file)
+    {
+        using var t = new TempDir();
+        t.File("sfmod.json", Project(""));
+        t.File(file, "Version 0.8.7\n");
+        Assert.Equal(0, Bump(out var o, t.Path, "0.8.8"));
+        Assert.Contains($"left     {P(file.Split('/'))}:1: Version 0.8.7", o);
+        Assert.Contains("; 1 line left.", o);
+    }
+
+    /// <summary>The help and the README name every file type bump searches, so a file it skips is no surprise.</summary>
+    [Fact]
+    public void TheHelpNamesEveryFileTypeItSearches()
+    {
+        Assert.Equal(0, RunApp(out var o, "bump", "--help"));
+        foreach (var ext in SfModBuild.Bump.SearchedExtensions.Where(e => e.Length > 0))
+            Assert.Matches(System.Text.RegularExpressions.Regex.Escape(ext) + @"[ ,\r\n]", o);
+        Assert.Contains("files with no extension", o);
+    }
+
     /// <summary>A place that ends right after the version ("version {version}." at the end of a sentence) isn't the
     /// front of a longer version: 1.2 isn't in 1.2.5.</summary>
     [Theory]
@@ -334,6 +374,8 @@ public class BumpTests
     [InlineData("v{version}.0", "v1.2.0.5", "isn't in the file")]
     [InlineData("v{version}.0", "v1.2.01", "isn't in the file")]
     [InlineData("v{version}\\\\.", "v1\\.2\\.5", "isn't in the file")]
+    [InlineData("0.{version}", "Works since 10.1.2", "isn't in the file")]
+    [InlineData("0.{version}", "Works since 3.0.1.2", "isn't in the file")]
     public void APlaceIsNotTheFrontOfALongerVersion(string place, string text, string says)
     {
         using var t = new TempDir();
@@ -351,6 +393,8 @@ public class BumpTests
     [InlineData("version {version}.", "Not version 1.2.5. This is version 1.2.", "Not version 1.2.5. This is version 1.3.")]
     [InlineData("v{version}.0", "v1.2.0.", "v1.3.0.")]
     [InlineData("{version}, part 2", "1.2, part 2.5", "1.3, part 2.5")]
+    [InlineData("0.{version}", "Not 10.1.2 but 0.1.2", "Not 10.1.2 but 0.1.3")]
+    [InlineData("part 2: {version}", "part 2: 1.2", "part 2: 1.3")]
     public void APlaceThatEndsInADotOrADigitIsStillFound(string place, string text, string after)
     {
         using var t = new TempDir();

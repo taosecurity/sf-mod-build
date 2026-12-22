@@ -298,7 +298,8 @@ archives; the `.sf-mod-build-made` list stays behind.
 
 When a plugin in `parts` has scripts or loose files, each plugin's set is in its own folder in creations-out (see
 [More plugins](#more-plugins-parts)). Each folder has its own list, the same rule holds in each, and when a build
-changes between the one set and the folders, `pack` removes the old sets.
+changes between the one set and the folders, `pack` removes the old sets. When nothing is left to pack, it removes
+only their archives (see [Limits](#limits)).
 
 ## The project file, sfmod.json
 
@@ -1106,6 +1107,11 @@ is forgotten.
 - Every other line that names the old version is listed as `left` for you to read, and never changed. CHANGELOG,
   HISTORY and NOTES files (`.md`) get one line with a count. An old `{number}` outside the named places isn't searched
   for.
+- It searches files with no extension (`VERSION`, `LICENSE`), Dockerfiles, and these types, each up to 16 MB: `.bat`,
+  `.bbcode`, `.cmd`, `.cs`, `.csproj`, `.css`, `.csv`, `.csx`, `.dockerfile`, `.fs`, `.fsproj`, `.htm`, `.html`, `.ini`,
+  `.iss`, `.js`, `.json`, `.jsonc`, `.md`, `.nuspec`, `.ppj`, `.props`, `.ps1`, `.psc`, `.pubxml`, `.py`, `.sh`,
+  `.targets`, `.toml`, `.tsv`, `.txt`, `.vb`, `.vbproj`, `.wxs`, `.xml`, `.yaml`, `.yml`. A file of another type isn't
+  searched, so check those by hand.
 - It doesn't search folders starting with ".", `bin`, `obj`, `node_modules`, dist, the build's output folders, or a
   subfolder with its own `sfmod.json` (another mod). A saved report of its own (`> plan.txt`) or `--log` file is
   skipped too.

@@ -235,6 +235,39 @@ public class DescriptionCheckTests
         Assert.True(code == 0, output);
     }
 
+    /// <summary>A tag on a line of its own, as editors write them, isn't the text before the list.</summary>
+    [Theory]
+    [InlineData("[size=3]It does this:\n[/size]\n[list]", true)]
+    [InlineData("[center][b]It does this:\n[/b]\n\n[/center]\n[list]", true)]
+    [InlineData("It does this:\n[size=3]\n[list]", true)]
+    [InlineData("It does this:\n[size=3][list]", true)]
+    [InlineData("[size=3][list]\n[*]Hum\n[/list]\n[/size]\n[list]", false)]   // one PROBLEM, for the first list only
+    [InlineData("[size=3]Features\n[/size]\n[list]", false)]
+    [InlineData("[size=3]\n[/size]\n[list]", false)]
+    public void A_tag_on_its_own_line_before_a_list_is_passed_over(string before, bool ok)
+    {
+        var code = RunCheck(out var output, $"{before}\n[*]Glow\n[/list]", "{ \"listIntro\": true }");
+        Assert.True(code == (ok ? 0 : 1), output);
+        Assert.Contains(ok ? "RESULT: OK" : "RESULT: PROBLEMS (1 PROBLEM(S))", output);
+    }
+
+    [Fact]
+    public void A_header_with_its_closing_tag_on_the_next_line_is_still_no_sentence()
+    {
+        var code = RunCheck(out var output, "[b]Why?[/b]\n[size=3]\n[list]\n[*]Glow\n[/list]",
+            "{ \"header\": \"[b]{title}[/b]\", \"sections\": [\"Why?\"], \"listIntro\": true }");
+        Assert.Equal(1, code);
+        Assert.Contains("line 3: there is no sentence before this list", output);
+    }
+
+    [Fact]
+    public void A_code_block_with_a_language_is_a_code_block()
+    {
+        var code = RunCheck(out var output, "[list]\n[*]Type this. [code=ini]\n[Kitchen]\nx=1\n[/code]\n[/list]",
+            "{ \"strayBrackets\": true, \"itemEnd\": \".\" }");
+        Assert.True(code == 0, output);
+    }
+
     [Theory]
     [InlineData("\"TOAST\", \"[TOAST]\"", "Its lines start with [TOAST] or TOAST.")]
     [InlineData("\"[TOAST]\", \"TOAST\"", "Its lines start with [toast].")]

@@ -26,15 +26,18 @@ internal static class DescriptionCheck
     static readonly Regex Tag = new(
         @"\[/?(?:b|i|u|s|url|color|size|font|list|center|left|right|quote|img|youtube|spoiler|heading|line|code)(?:=[^\[\]\n]*)?\]|\[/?\*\]",
         RegexOptions.IgnoreCase);
-    static readonly Regex CodeBlock = new(@"(?<=\[code\]).*?(?=\[/code\])", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+    static readonly Regex CodeBlock = new(@"(?<=\[code(?:=[^\[\]\n]*)?\]).*?(?=\[/code\])", RegexOptions.IgnoreCase | RegexOptions.Singleline);
     // the tags that open, close or end a list and its items
     static readonly Regex ListTag = new(@"\[list(?:=[^\[\]\n]*)?\]|\[/list\]|\[\*\]|\[/\*\]", RegexOptions.IgnoreCase);
-    static readonly Regex EmptyCode = new(@"\[code\]\n*\[/code\]", RegexOptions.IgnoreCase);
+    static readonly Regex EmptyCode = new(@"\[code(?:=[^\[\]\n]*)?\]\n*\[/code\]", RegexOptions.IgnoreCase);
 
     // a picture or video: what its tags hold is an address or ID, not text on the page
     static readonly Regex Media = new(@"\[(img|youtube)(?:=[^\[\]\n]*)?\].*?\[/\1\]", RegexOptions.IgnoreCase);
     // the tags that stay within a line; the page starts a new line at every other one
     static readonly Regex InlineTag = new(@"^\[/?(?:b|i|u|s|url|color|size|font|img)\b", RegexOptions.IgnoreCase);
+
+    // tags at the end of a text that show nothing themselves; an editor may put them on a line of their own
+    static readonly Regex EndTags = new(@"(?:\s*\[/?(?:b|i|u|s|url|color|size|font|center|left|right)(?:=[^\[\]\n]*)?\])+\z", RegexOptions.IgnoreCase);
 
     static string Visible(string s) => Tag.Replace(Media.Replace(s, ""), "").Trim();
 
@@ -243,7 +246,7 @@ internal static class DescriptionCheck
 
         void Intro(int at)
         {
-            var before = masked[..at].TrimEnd();
+            var before = EndTags.Replace(masked[..at].TrimEnd(), "").TrimEnd();
             // a list right after another one goes on with it (sub-items get a list of their own, not a nested one)
             if (before.EndsWith("[/list]", StringComparison.OrdinalIgnoreCase)) return;
             var line = before[(before.LastIndexOf('\n') + 1)..];

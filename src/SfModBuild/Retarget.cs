@@ -44,7 +44,7 @@ internal static class Retarget
 
     static readonly string[] ProjectExtensions = { ".csproj", ".fsproj", ".vbproj", ".props", ".targets" };
     /// <summary>Text files read here and not by rename: project and packaging kinds a mod doesn't have.</summary>
-    static readonly string[] MoreTextExtensions = { ".fsproj", ".vbproj", ".pubxml", ".md", ".nuspec", ".iss", ".wxs", ".dockerfile" };
+    internal static readonly string[] MoreTextExtensions = { ".fsproj", ".vbproj", ".pubxml", ".md", ".nuspec", ".iss", ".wxs", ".dockerfile" };
     const int MaxLineShown = 160;
 
     static readonly Regex Target = new(@"^net([0-9]{1,3})\.0$", RegexOptions.CultureInvariant);

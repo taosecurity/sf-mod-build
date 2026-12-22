@@ -31,6 +31,9 @@ internal static class Bump
         "  when a place doesn't hold the version sfmod.json has now, it says what is there and writes nothing\n" +
         "  every other line that names the old version is listed as \"left\" for you to read, and never changed; CHANGELOG,\n" +
         "  HISTORY and NOTES files (.md) get one line with a count. An old {number} elsewhere isn't searched for\n" +
+        "  searched for the old version: files with no extension and Dockerfiles, and these types, each up to 16 MB:\n" +
+        "    .bat .bbcode .cmd .cs .csproj .css .csv .csx .dockerfile .fs .fsproj .htm .html .ini .iss .js .json .jsonc\n" +
+        "    .md .nuspec .ppj .props .ps1 .psc .pubxml .py .sh .targets .toml .tsv .txt .vb .vbproj .wxs .xml .yaml .yml\n" +
         "  not searched: folders starting with \".\", bin, obj, node_modules, dist, the build's output folders, and a\n" +
         "  subfolder with its own sfmod.json (another mod)\n" +
         "  without --write nothing is written: it lists what would change\n" +
@@ -39,6 +42,11 @@ internal static class Bump
         "  version, option or project file, or a file that can't be written)";
 
     public static readonly ArgSpec Spec = new(Array.Empty<string>(), new[] { "--write" }, MaxPositionals: 2);
+
+    /// <summary>The file types searched for the old version: retarget's, web pages and files with no extension
+    /// (VERSION, LICENSE). The help and the README list them.</summary>
+    internal static readonly IReadOnlyList<string> SearchedExtensions =
+        Rename.TextExtensions.Concat(Retarget.MoreTextExtensions).Concat(new[] { "", ".html", ".htm", ".css", ".js", ".bbcode" }).ToList();
 
     static readonly Regex Placeholder = new(@"\{(version|number)\}", RegexOptions.CultureInvariant);
     const string Dot = @"\\{0,2}\.";   // 0.1.0, and 0\.1\.0 or 0\\.1\\.0 in a log rule
@@ -193,24 +201,21 @@ internal static class Bump
     const string Starts = "(?<![0-9])(?<![0-9]" + Dot + ")", Ends = "(?!(?:" + Dot + ")?[0-9])";
     static string Exact(string version) => string.Join(Dot, version.Split('.'));
 
-    /// <summary>A place's text as a search, with a group (p0, p1, ...) for each placeholder. Where the place has text of
-    /// its own beside {version}, that text says where the version starts or ends ("{version}.0"). When nothing but dots
-    /// and digits follows, the version could go on after them (1.2.5 has "1.2."), so what comes next counts too.</summary>
+    /// <summary>A place's text as a search, with a group (p0, p1, ...) for each placeholder. The place's own text says
+    /// where a version starts and ends. Only where the place starts or ends with a version, or with nothing but dots and
+    /// digits beside one ("0.{version}", "{version}."), could a longer version go on, so what is around it counts too.</summary>
     static Regex Search(string pattern, string version, string number)
     {
         var (sb, last, n) = (new StringBuilder(), 0, 0);
+        if (Regex.IsMatch(pattern, @"\A(?:\{version\}|[0-9.\\]+\{)")) sb.Append(Starts);
         foreach (Match m in Placeholder.Matches(pattern))
         {
             sb.Append(Regex.Escape(pattern[last..m.Index]));
-            var end = m.Index + m.Length;
-            var next = m.NextMatch() is { Success: true } after ? after.Index : -1;
-            var starts = m.Index > last ? "" : Starts;
-            var ends = end < pattern.Length && next != end ? "" : Ends;
-            sb.Append($"(?<p{n++}>{(m.Groups[1].Value == "version" ? $"{starts}(?:{version}){ends}" : $"(?<![0-9]){number}(?![0-9])")})");
-            last = end;
+            sb.Append($"(?<p{n++}>{(m.Groups[1].Value == "version" ? version : $"(?<![0-9]){number}(?![0-9])")})");
+            last = m.Index + m.Length;
         }
         sb.Append(Regex.Escape(pattern[last..]));
-        if (Regex.IsMatch(pattern[last..], @"\A[0-9.\\]+\z")) sb.Append(pattern[^1] == '.' ? "(?![0-9])" : Ends);
+        if (Regex.IsMatch(pattern, @"(?:\{version\}|\}[0-9.\\]+)\z")) sb.Append(pattern[^1] == '.' ? "(?![0-9])" : Ends);
         return new Regex(sb.ToString(), RegexOptions.CultureInvariant);
     }
 
@@ -272,7 +277,8 @@ internal static class Bump
         folders.RemoveAll(d => skip.Any(s => Common.Same(Common.Full(d), Common.Full(s)) || Common.Under(Common.Full(d), Common.Full(s))));
 
         var left = 0;
-        foreach (var path in Rename.Files(project.Folder, folders).Where(Retarget.IsSearched))
+        foreach (var path in Rename.Files(project.Folder, folders)
+                     .Where(f => Retarget.IsSearched(f) || SearchedExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)))
         {
             if (Log.FilePath is { } log && Common.Same(Path.GetFullPath(path), log)) continue;
             var rel = Path.GetRelativePath(project.Folder, path);
