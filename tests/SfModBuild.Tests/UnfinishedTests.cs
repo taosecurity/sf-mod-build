@@ -325,6 +325,25 @@ public partial class PluginPackTests
         }
     }
 
+    // plugin ended OK and left its mark, so pack refused after every good run: the project was loaded again between the
+    // builder and the commands, and that load failed
+    [Fact]
+    public void PluginThatEndsOkLeavesNoMarkWhenTheProjectCouldNotBeReadInBetween()
+    {
+        var (t, sfmod, game, env) = SetupUnfinished();
+        using (t)
+        {
+            var json = File.ReadAllText(sfmod);
+            env.ExecResult = Steered(t, "good", at => File.WriteAllText(sfmod, at == "builder" ? "{" : json));
+            RunOk(env, "plugin", sfmod, "--game", game);
+            Assert.False(File.Exists(Mark(t)));
+            env.ExecResult = Steered(t, "good");
+            RunOk(env, "pack", sfmod, "--game", game);
+            RunOk(env, "zip", sfmod);
+            RunOk(env, "plugin", sfmod, "--game", game);   // the command's file is on dist's list
+        }
+    }
+
     // Archive2 failed, no command had started: nothing of a command is in dist
     [Fact]
     public void ACommandThatNeverStartedCanBeTakenOutAfterAFailedPack()
@@ -765,7 +784,7 @@ public partial class VoiceTests
     [InlineData("voice", "pack refuses, zip ok, kit ok")]
     [InlineData("voice: Wwise makes nothing", "pack refuses, zip ok, kit ok")]
     [InlineData("pack", "voice ok, pack ok, zip refuses, kit refuses")]
-    [InlineData("steps.afterPack", "voice ok, pack refuses, zip refuses, kit refuses")]
+    [InlineData("steps.afterPack", "voice refuses, pack refuses, zip refuses, kit refuses")]
     public void NoStepByItselfEndsOkWithWhatAStoppedStepLeft(string stopped, string table)
     {
         foreach (var killed in new[] { false, true })

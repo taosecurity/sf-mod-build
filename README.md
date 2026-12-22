@@ -319,7 +319,7 @@ leaves a small mark file:
 | `compile-unfinished.txt` in the stage folder | `compile` (not `--check-only`) | `pack` |
 | `dist-unfinished.txt` beside the dist folder | `plugin`, with its `steps.afterPlugin` commands | `voice`, `pack`, `zip`, `kit`, and `check` when a part has its own zip |
 | `voice-unfinished.txt` in `voice.out` | `voice`, once it has a line to make and has found Wwise (also when Wwise then makes none), or before it first changes a voice file | `pack` |
-| `dist-unfinished.txt` beside the dist folder | `pack`, with its `steps.afterPack` commands | `zip`, `kit`, and `pack` itself once one of the commands had started |
+| `dist-unfinished.txt` beside the dist folder | `pack`, with its `steps.afterPack` commands | `zip` and `kit`; once one of the commands had started, also `voice`, `pack`, and `check` when a part has its own zip |
 
 To clear a mark, run the step it names until it ends OK and then the steps after it, or run `build`. You don't delete
 a mark by hand. A step that is refused before it starts (a missing program, a mistake in `sfmod.json`, a file of yours in
@@ -334,7 +334,7 @@ made before 0.12.1 should add `dist-unfinished.txt` (your dist folder's name, th
   both print a WARNING that names the failed step and says so. The `RESULT` line and the exit code (0) stay the same. To
   get your newest files, run that step until it ends OK, then `pack` and `zip`. When there is no such archive in dist,
   `zip` refuses (exit 2).
-- When a `steps.afterPack` command failed or was stopped, `pack`, `zip` and `kit` refuse until you run `build` (or
+- When a `steps.afterPack` command failed or was stopped, every step in that row refuses until you run `build` (or
   `plugin`, then the steps after it). Only that clears what the command left in dist. When it was stopped, `plugin` may
   name a file it had made there, because nothing tells it from one of yours: delete it and run again.
 - After a stopped `plugin`, the next one may name files that the builder or a `steps.afterPlugin` command had made in dist:
@@ -456,8 +456,8 @@ in dist, checking the archives) still builds with one `sf-mod-build build`.
   RESULT line names the command, for example
   `RESULT: FAILED at steps.afterPack[1] (python.exe exited with code 3)`. The commands after it don't run, and a
   failed builder or Archive2 run skips the steps. After a `steps.afterPack` command failed, correct it and run `build`.
-- A command can't run `sf-mod-build zip` or `kit` itself: its own step hasn't ended yet, so they refuse. For the same
-  reason a `steps.afterPlugin` command can't run `voice` or `pack`, and a `steps.afterPack` command can't run `pack`.
+- A command can't run `sf-mod-build voice`, `pack`, `zip` or `kit` itself: its own step hasn't ended yet, so they
+  refuse. So does `check` when a part has its own zip.
 - A file that a step (or the builder) makes and that should ship goes in dist, because zip takes dist's files as
   they are (with `"xbox": true`, see [Limits](#limits) for afterPack); a step can rename it there. `zip.files` takes only files that are there before the build, since
   `validate` checks that each one exists.
@@ -1268,9 +1268,11 @@ what each site gets; every key is optional:
 - For Nexus the zip goes in as it is. For Creations the plugin and archives come out of the zip byte for byte, and
   with `"xbox": true` the `_xbox` and `_ps` archives come from creations-out, once its other files are proved to be
   the zip's. An Xbox archive made from other `assets.xboxTextures` files isn't noticed, because the zip has no copy.
+  Neither is one that a failed `steps.afterPack` command changed, if you then run only `plugin`: run `build`, which makes them again.
 - An archive that isn't whole, in the zip or among the `_xbox` and `_ps` ones, stops the kit: run `pack` again. (One made
   without a list of file names, with Archive2's `-nostrings`, can't be checked, and is taken.)
-- After a `plugin` or `pack` step that didn't end OK, `kit` refuses until that step ends OK.
+- After a `plugin` or `pack` step that didn't end OK, `kit` refuses until that step ends OK. After a failed
+  `steps.afterPack` command, run `build`: `pack` refuses too.
 - `--out` must be new or empty. `--update <folder of the last upload>` also shows every text that changed, old and
   new, and writes it to `update.txt` with the pictures that changed.
 - It doesn't check picture sizes, text lengths or placeholder text in your notes: read the kit before you upload.

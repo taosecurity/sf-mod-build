@@ -281,29 +281,29 @@ internal static class Common
 
     /// <summary>The mark while plugin or pack changes dist, dist-unfinished.txt beside the dist folder (not in it, because a
     /// builder may empty dist): written before the first change, gone when the step ends OK (steps.afterPlugin or
-    /// steps.afterPack included). A failed or killed run leaves it, and zip and kit then refuse, and after plugin voice, pack
-    /// and check (of a part's zip) too. Its first line names the step. Under it, pack's has CommandStarted once a
-    /// steps.afterPack command has started.</summary>
+    /// steps.afterPack included). A failed or killed run leaves it, and zip and kit then refuse, and voice, pack and check
+    /// (of a part's zip) too after plugin or once a steps.afterPack command had started. Its first line names the step. Under
+    /// it, pack's has CommandStarted once such a command has started.</summary>
     public static string UnfinishedMark(SfModProject project) => Full(project.Dist) + "-unfinished.txt";
 
     static string MarkText(string step) =>
         $"sf-mod-build {step} was changing the files in dist and hasn't ended OK since, so {(step == "pack" ? "" : "voice, pack, ")}zip and kit refuse them. Run sf-mod-build {step} again: it deletes this file when it ends OK.";
 
-    const string CommandStarted = "A steps.afterPack command had started, so pack refuses too. Run sf-mod-build build instead: it makes dist again.";
+    const string CommandStarted = "A steps.afterPack command had started, so voice, pack and check refuse too. Run sf-mod-build build instead: it makes dist again.";
 
     /// <summary>Why the step (voice, pack, zip, check or kit) can't take what is in dist (the mark is there), with the fix; else
-    /// null. After a failed pack, voice and check may run, and so may pack while no steps.afterPack command had started.</summary>
+    /// null. After a failed pack, voice, check and pack may run while no steps.afterPack command had started: pack itself
+    /// leaves the plugins as they are.</summary>
     public static string? Unfinished(SfModProject project, string step)
     {
         var mark = UnfinishedMark(project);
         if (!File.Exists(mark)) return null;
         var lines = File.ReadAllLines(mark);
         var pack = lines.Length > 0 && lines[0] == MarkText("pack");
-        if (pack && step is "voice" or "check") return null;
-        // what the command left in dist would stay there when it is corrected and pack runs again; a new plugin run clears dist
+        // the command may have changed any file in dist, and that would stay when it is corrected; a new plugin run clears dist
         if (pack && lines.Contains(CommandStarted))
             return $"the last pack step didn't end OK in its steps.afterPack commands, so {project.Dist} may hold what one of them left half done; the mark is {mark}. Fix: once the command is right, run sf-mod-build build, which makes dist again";
-        if (pack && step == "pack") return null;
+        if (pack && step is "voice" or "check" or "pack") return null;
         var last = pack ? "pack" : "plugin";
         return $"the last {last} step didn't end OK, so the files in {project.Dist} may be wrong or incomplete; it left {mark}. Fix: run sf-mod-build {last} until it ends OK, then the steps after it again (sf-mod-build build runs them all)";
     }

@@ -1043,7 +1043,7 @@ internal static class Pack
             try { File.Delete(job.Ba2); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                stdout.WriteLine($"RESULT: FAILED, {job.Ba2} is cut short and couldn't be deleted ({e.Message}). Fix: close any program using it, delete it, and run again.");
+                stdout.WriteLine($"RESULT: FAILED, {job.Ba2} may be cut short and couldn't be deleted ({e.Message}). Fix: close any program using it, delete it, and run again.");
                 return ExitCodes.Failed;
             }
             stdout.WriteLine($"RESULT: FAILED, {job.Ba2} wasn't made. Fix: check the error above; close the game or the Creation Kit if either has the archive open, and run again.");

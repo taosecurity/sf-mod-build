@@ -23,19 +23,21 @@ internal static class Plugin
     /// made list, and only when all of it ended OK is dist's mark deleted.</summary>
     public static int Run(ParsedArgs p, IHostEnv env, TextWriter stdout)
     {
-        SfModProject? built = null;
+        // read before the builder runs: what it writes can stop the project from loading until the commands have run
+        var project = Common.LoadProject(p, TextWriter.Null, "");
+        var built = false;
         var code = Steps.After("afterPlugin", p, env, stdout, "CANNOT BUILD THE PLUGIN", o =>
         {
             var made = Make(p, env, o);
-            if (made == ExitCodes.Ok) built = Common.LoadProject(p, TextWriter.Null, "");
+            built = made == ExitCodes.Ok && project != null;
             return made;
         }, done: () =>
         {
-            if (built == null) return null;
-            Common.RecordPlugin(built);
-            return Common.EndMark(built);
+            if (!built) return null;
+            Common.RecordPlugin(project!);
+            return Common.EndMark(project!);
         });
-        if (code != ExitCodes.Ok && built != null) Common.RecordPlugin(built);
+        if (code != ExitCodes.Ok && built) Common.RecordPlugin(project!);
         return code;
     }
 
