@@ -158,7 +158,7 @@ and press Enter. A Command Prompt window opens in that folder, ready for the com
 
 Pick one way to install the tool:
 
-- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.11.0.nupkg` from the
+- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.12.0.nupkg` from the
   [release](https://github.com/taosecurity/sf-mod-build/releases) into a folder of its own, open a Command Prompt
   in that folder, and run:
 
@@ -167,14 +167,15 @@ Pick one way to install the tool:
   ```
 
   Update later with `dotnet tool update --global sf-mod-build --add-source <that folder>`.
-- **As a program**: download `sf-mod-build-0.11.0-win-x64.zip` from the release and check it against
-  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.11.0-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
+- **As a program**: download `sf-mod-build-0.12.0-win-x64.zip` from the release and check it against
+  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.12.0-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
   `sha256sum -c SHA256SUMS` in the download folder checks every file, from 0.2.1 on). Right-click the zip,
-  choose **Extract All...**, and put that folder on PATH (or call `sf-mod-build.exe` by its full path).
+  choose **Extract All...**, and put that folder on PATH (or call `sf-mod-build.exe` by its full path). Keep the
+  folder's files together: `art` needs the `libSkiaSharp.dll` beside the program.
 - **From source**: `dotnet build src\SfModBuild -c Release`; the program is
   `src\SfModBuild\bin\Release\net10.0\sf-mod-build.exe`.
 
-Then install the starter template. Unzip `sf-mod-build-template-0.11.0.zip` from the release into a folder of its
+Then install the starter template. Unzip `sf-mod-build-template-0.12.0.zip` from the release into a folder of its
 own, for example `C:\Tools\sfmod-template`, and give that folder to `dotnet new install`:
 
 ```
@@ -255,6 +256,9 @@ when it isn't found by itself. Every command has `--help`.
 | `sf-mod-build rename [<folder>] --from <old prefix> --to <new prefix> [--namespace <OLD>=<NEW>] [--exceptions <file>] [--keep <name or prefix*>]... [--write]` | Renames the mod's own record names (an EditorID prefix) and script namespace in its source files and `ids.lock.json` keys, keeping the names `bej-exceptions.txt` lists. A dry run unless `--write`; see [Rename a mod's names](#rename-a-mods-names-rename). |
 | `sf-mod-build retarget [<folder>] --from <netN.0> --to <netN.0> [--sdk <version>] [--write]` | Moves a .NET tool's folder (such as a mod's builder) from one .NET version to the next, and lists what's left to change by hand. A dry run unless `--write`. See [Move a tool to the next .NET version](#move-a-tool-to-the-next-net-version-retarget). |
 | `sf-mod-build bump <new version> [<sfmod.json>] [--write]` | Changes the mod's version in `sfmod.json` and in every place its `bump` section names, and lists every other line that names the old one. A dry run unless `--write`; see [Change a mod's version](#change-a-mods-version-bump). |
+| `sf-mod-build kit [<sfmod.json>] --site nexus\|creations --tested <SHA-256 or checksum file> --out <new folder> [--zip <zip>] [--update <folder>]` | Puts everything one upload needs in a new folder, from the zip you tested. `kit --archive <kit folder> --to <new folder> --uploaded "<date and link>"` files it after you upload. See [Put together an upload](#put-together-an-upload-kit). |
+| `sf-mod-build public-copy [<sfmod.json>] --to <folder> [--write]` | Copies the files the mod shares to the folder you publish, and stops on a file that isn't shared or holds a private word. A dry run unless `--write`. See [A mod's public copy](#a-mods-public-copy-public-copy). |
+| `sf-mod-build art [<sfmod.json>] [--write]` | Makes the store pictures from your snapshots. A dry run unless `--write`. See [Store pictures](#store-pictures-art). |
 | `sf-mod-build --version` | The version. |
 
 Options for every command: `--verbose` (troubleshooting log on stderr), `--log <file>` (the same log with times, in
@@ -368,7 +372,8 @@ allowed.
     "features": "FEATURES-MyMod.md",           // the FEATURES Markdown (default FEATURES-{name}.md, else FEATURES.md)
     "drop": ["Credits"],                       // ## or ### headings left out, with everything under them
     "dropSentences": ["See the Nexus page."]   // sentences left out (each must be in the text exactly once)
-  }
+  },
+  // Three more sections, each shown with its command below: "kit", "publicCopy" and "art".
 }
 ```
 
@@ -1187,6 +1192,150 @@ WARNING  .github\workflows\ci.yml sets up .NET, but no global.json in the top fo
 RESULT: OK, dry run: would make 1 edit in 1 file; 4 places left by hand. Run again with --write to make the edits
 ```
 
+## Upload, publish and store pictures
+
+These three commands work on what you already made. None of them uploads or publishes anything. The examples below
+are from real runs on a made-up mod (folder names shortened).
+
+### Put together an upload: `kit`
+
+`sf-mod-build kit` puts everything one upload needs in one new folder, from the zip you tested. `sfmod.json` says
+what each site gets; every key is optional:
+
+```jsonc
+"kit": {
+  "nexus": {
+    "texts": ["store/nexus-description.bbcode.txt", "store/short-description.txt"],
+    "fields": ["store/page.md"],
+    "pictures": "store/pictures/nexus"
+  },
+  "creations": { "texts": ["store/creations-description.txt"], "pictures": "store/pictures/creations" }
+}
+```
+
+- `texts` are copied byte for byte. `fields` are your notes for the page's other fields and the upload steps;
+  `{version}`, `{name}`, `{plugin}` and `{zip}` in them are filled in. `pictures` is a folder. The paths may hold
+  `{name}`, `{plugin}` (the plugin in the zip, so each part can have its own) and `{version}`.
+- `--tested` is the SHA-256 the zip had when you tested it (`zip` prints it), or a checksum file. A zip with another
+  hash stops the kit. `--zip` picks the zip (a part's zip needs it).
+- For Nexus the zip goes in as it is. For Creations the plugin and archives come out of the zip byte for byte, and
+  with `"xbox": true` the `_xbox` and `_ps` archives come from creations-out, once its other files are proved to be
+  the zip's.
+- `--out` must be new or empty. `--update <folder of the last upload>` also shows every text that changed, old and
+  new, and writes it to `update.txt` with the pictures that changed.
+- It doesn't check picture sizes, text lengths or placeholder text in your notes: read the kit before you upload.
+
+```
+> sf-mod-build kit --site nexus --tested <SHA-256> --out upload/nexus --update uploads/2026-12-22
+tested   MyMod-0.1.0.zip (<SHA-256>)
+update   MyMod-0.1.0.zip, nexus: what changes on the page
+update
+update   nexus-description.bbcode.txt: 1 change
+update   line 2
+update     Old: It opens doors.
+update     New: It opens doors and hatches.
+update
+update   short-description.txt: no change
+update
+update   pictures: no change
+in kit   MyMod-0.1.0.zip
+in kit   nexus-description.bbcode.txt
+in kit   short-description.txt
+in kit   page.md
+in kit   update.txt
+in kit   images/banner.png
+in kit   images/door.png
+in kit   MANIFEST.txt
+RESULT: OK, the nexus kit of MyMod-0.1.0.zip is in C:\Mods\MyMod\upload\nexus (8 files). Next: upload it yourself, then file it with sf-mod-build kit --archive
+```
+
+After you upload, `sf-mod-build kit --archive upload/nexus --to uploads/2026-12-22 --uploaded "2026-12-22
+<link>"` checks every file against `MANIFEST.txt`, copies the kit to the new folder, proves the copy, deletes the kit
+folder and writes your text in the manifest. A file changed, missing or added since the kit was made stops it.
+
+### A mod's public copy: `public-copy`
+
+If you keep a private project and publish only some of its files from another folder, `public-copy` copies them and
+shows where the two differ. `sfmod.json` says what is shared (`files` is required):
+
+```jsonc
+"publicCopy": {
+  "files": ["README.md", "LICENSE", "sfmod.json", "Scripts/Source"],
+  "leaveOut": ["Scripts/Source/MYM/MyDraftScript.psc"],
+  "own": [".gitignore", "AGENTS.md"],
+  "ignored": ["release"],
+  "words": "private-words.txt"
+}
+```
+
+- `files` are the files and folders to copy. In a folder, names that start with ".", `bin`, `obj`, `node_modules`,
+  `dist`, `Thumbs.db` and `desktop.ini` are left out; name one there to share it. `leaveOut` stays private.
+- `own` is what the public folder has of its own (never written, but searched for the words). `ignored` is what is
+  there but isn't published, such as build output (never looked at).
+- `words` is a text file with one private word, name or path per line (`#` starts a comment). One in a shared file,
+  in one of the public folder's own files or in a name stops the copy. Letter case doesn't matter, a word is found
+  inside longer ones, and `/` or `\` finds both. Inside a zip, `.ba2` or picture only plain text is found.
+- Any other file in the public folder stops it, so a file you no longer share is named until you delete it there.
+- Files are taken as they are on disk, uncommitted changes too. It deletes nothing, runs no git and publishes nothing.
+  It doesn't know game files: check that you share no game code yourself.
+- If `sfmod.json` is shared, its `leaveOut` names are public with it.
+
+```
+> sf-mod-build public-copy --to ..\public
+public-copy: C:\Mods\MyMod
+  to: C:\Mods\public
+  dry run: nothing is written (add --write to copy the files)
+note     .gitignore (publicCopy.own) isn't in the public folder yet
+changed  Scripts/Source/MYM/MyQuestScript.psc
+PROBLEM  Scripts/Source/MYM/MyQuestScript.psc:2 has "SecretProject" (publicCopy.words). Fix: take it out, or don't share the file
+RESULT: NOT COPIED (1 problem; nothing written). Fix each PROBLEM line, then run again
+```
+
+### Store pictures: `art`
+
+`sf-mod-build art` makes your store pictures from your own snapshots, at each site's size. `art.pictures` in
+`sfmod.json` has one entry for each:
+
+```jsonc
+"art": {
+  "font": "store/fonts/Title.ttf",
+  "pictures": [
+    { "size": "nexus-banner", "file": "banner.png", "source": "store/shots/ship.png",
+      "title": { "lines": ["MY MOD"], "subtitle": "OPENS DOORS", "height": 72, "center": [990, 140], "bar": "right" } },
+    { "size": "nexus-gallery", "file": "door.png", "source": "store/shots/ship.png", "caption": "The new door" }
+  ]
+}
+```
+
+- `crop` is left, top and width in the snapshot; the height follows from the size, so nothing is stretched. Past the
+  snapshot's edge it is filled with a blurred mirror image. Without it, as much of the middle as fits is used.
+- `cover` paints rectangles over in the snapshot: left, top, width, height and, if you like, a `"#rrggbb"` color.
+- A `title` has lines, a subtitle, the height of a capital letter, its middle and a bar that darkens one side. A
+  `caption` is a dark bar along the bottom, with `art.tag` at its right.
+- A title or a caption needs `art.font`, your own font file (`.ttf` or `.otf`). `art.textFont` is one for the
+  subtitle and captions, `art.accent` the color of the rule and subtitle, `art.out` the folder (`store/pictures`).
+- Sizes, and the area each keeps visible (a title or caption outside it stops `art`):
+
+| Size | Pixels | Visible area (x, y) |
+|---|---|---|
+| `nexus-banner` | 1300x372 | 690 to 1290, 8 to 285 |
+| `nexus-main` | 1920x1080 | 24 to 1896, 24 to 1056 |
+| `nexus-square` | 1080x1080 | 24 to 1056, 24 to 1056 |
+| `nexus-gallery` | 1920x1080 | 24 to 1896, 24 to 1056 |
+| `creations-preview` | 900x506 | 16 to 884, 100 to 406 |
+| `creations-header` | 3640x900 | 1150 to 2650, 110 to 540 |
+| `creations-gallery` | 1920x1080 | 24 to 1896, 24 to 1056 |
+
+```
+> sf-mod-build art --write
+art: C:\Mods\MyMod\store\pictures
+new      nexus/banner.png  1300x372 from store/shots/ship.png; title x 789 to 1191, y 75 to 204
+new      nexus/door.png  1920x1080 from store/shots/ship.png
+RESULT: OK, wrote 2 pictures (2 new, 0 replaced); 0 already the same. Next: look at each picture in C:\Mods\MyMod\store\pictures before you upload it
+```
+
+`art` runs on 64-bit Windows and Linux with an Intel or AMD processor (x64). The other commands don't need it.
+
 ## Known limits
 
 - `zip.folder` shouldn't be, or be inside, a folder in creations-out named like one of the mod's plugins (`creations-out\MyMod`). When a part has scripts or loose files, that plugin's Creations set goes there, and `pack` replaces files of the set's names in it without stopping, a file of your own included.
@@ -1353,6 +1502,9 @@ sf-mod-build is made by Richard Bejtlich.
   in the starter project, **BuildKit** (https://github.com/taosecurity/BuildKit).
 - Starfield, the Creation Kit, its Papyrus compiler and Archive2 belong to Bethesda Softworks. sf-mod-build only runs
   the copies you installed.
+- `art` draws with **SkiaSharp** (https://github.com/mono/SkiaSharp, MIT license), which holds Google's **Skia**
+  (BSD 3-clause license). Their license and notices are `SkiaSharp-LICENSE.txt` and
+  `SkiaSharp-THIRD-PARTY-NOTICES.txt` beside the program.
 
 The license is GPL-3.0 (see [LICENSE](LICENSE)), the same as Mutagen and BuildKit. Changes are in [CHANGELOG.md](CHANGELOG.md).
 What the tool reads, writes and runs, and that it sends nothing anywhere, is in [PRIVACY.md](PRIVACY.md).

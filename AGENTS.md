@@ -1,6 +1,6 @@
 # AGENTS.md: sf-mod-build for AI assistants
 
-Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.11.0. The README has the
+Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.12.0. The README has the
 background; this file has what to run.
 
 ## 1. What it is for
@@ -215,6 +215,24 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   file is remade with `dotnet restore <project> --force-evaluate`, never by hand, and each package is listed with its
   version, so ask the person which version to use. Example: on a made-up tool `MyTool` the dry run ends
   `RESULT: OK, dry run: would make 1 edit in 1 file; 4 places left by hand. ...`.
+- Put together an upload: `sf-mod-build kit --site nexus|creations --tested <SHA-256 or checksum file> --out <new
+  folder> [--zip <zip>] [--update <last upload's folder>]`, with a `kit` section in `sfmod.json` (README, "Put together
+  an upload"). Ask the person for the hash of the zip they tested; never take it from the zip you are about to kit. Never
+  upload for them. After they say they uploaded: `sf-mod-build kit --archive <kit folder> --to <new folder> --uploaded
+  "<date and link>"`, which moves the kit. Example: on a made-up mod it ends `RESULT: OK, the nexus kit of
+  MyMod-0.1.0.zip is in ...\upload\nexus (7 files). ...`. Exit 0 made or filed, 1 a problem (nothing made or moved), 2
+  couldn't run.
+- Copy a mod's shared files to the folder the person publishes: `sf-mod-build public-copy --to <folder> [--write]`, with
+  a `publicCopy` section (`files`, `leaveOut`, `own`, `ignored`, `words`). Without `--write` it only lists: show the
+  person the list, and add `--write` only when they agree. It never deletes, commits or publishes; when it names a file
+  that isn't shared, ask before you delete it. Don't take a word off the person's words file to get past a PROBLEM.
+  Example: `PROBLEM  Scripts/Source/MYM/MyQuestScript.psc:2 has "SecretProject" (publicCopy.words). ...` and `RESULT:
+  NOT COPIED (1 problem; nothing written). ...` (exit 1).
+- Make store pictures: `sf-mod-build art [--write]`, with an `art` section (README, "Store pictures"; `art --help` lists
+  the sizes). Use the person's own snapshots and font files. Without `--write` it makes and checks the pictures and
+  writes nothing; `--write` replaces a picture of the same name. Look at each picture, or ask the person to, before it
+  is uploaded. Example: `new      nexus/banner.png  1300x372 from store/shots/ship.png; title x 789 to 1191, y 75 to
+  204`.
 - Help: `sf-mod-build --help`, `sf-mod-build <command> --help`, `sf-mod-build --version`.
 
 ## 6. Inputs
@@ -284,6 +302,10 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   inside the mod's folder and apart from dist, stage, creations-out and every packed folder; `wwiseProject` is the
   person's own `.wproj` (default: a copy of the Creation Kit's `Tools\wwise\Starfield` in `<out>\wwise`);
   `conversion` defaults to `"Voice Conversion"`. With `"xbox": true` it also makes the console copies (see section 5).
+- Optional `kit` (for `kit`): `{ "nexus", "creations" }`, each `{ "texts", "fields", "pictures" }`.
+- Optional `publicCopy` (for `public-copy`): `{ "files", "leaveOut", "own", "ignored", "words" }`; `files` is required.
+- Optional `art` (for `art`): `{ "font", "textFont", "out", "accent", "tag", "pictures" }`; each picture is `{ "size",
+  "file", "source", "crop", "cover", "title", "caption" }`. `out` (default `store/pictures`) must be inside the mod's folder.
 - The game folder (found by itself, or `--game`).
 - For `doctor`'s setup checks only: `StarfieldCustom.ini` in `Documents\My Games\Starfield` (or `--my-games`),
   `CreationKitCustom.ini` in the game folder, and `Data\Scripts\Source` (read, never written).
@@ -333,6 +355,10 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   validate reports a `.ba2` there as a PROBLEM. pack deletes the mod's own old
   archives from dist when the mod no longer needs them (and from creations-out when xbox is on and there is nothing
   to pack; the other files there stay as the last build left them).
+- With `kit`: a new folder (`--out`) with the zip or its files, texts, fields, `images\`, `update.txt` (with
+  `--update`) and `MANIFEST.txt`; with `--archive`, that folder moved to `--to`.
+- With `public-copy --write`: the shared files in the folder given with `--to`.
+- With `art --write`: pictures in `<art.out>\nexus` and `<art.out>\creations`.
 - A cache of the game's script sources in `%LOCALAPPDATA%\sf-mod-build\vanilla\<sha256>\`.
 - Each command ends with one `RESULT:` line on stdout.
 
@@ -367,6 +393,8 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
 - A link inside `voice.out\data` or on the voice cache is refused (never removed); `validate` quotes arguments on its `runs:` and
   `check:` lines as the build does, and the loader refuses invisible characters in `builder` and `steps` commands.
 - Never uploads anything, never changes the game's files, never edits the person's load order or mod manager.
+- `kit` doesn't check picture sizes, text lengths or placeholder text. `public-copy` doesn't know game files. `art` runs
+  on 64-bit Windows and Linux (x64) only, and needs the `libSkiaSharp` library that ships beside the program.
 - Never packs an assets folder that is in the game's folder or holds it, the mod's own folder, dist, stage,
   creations-out, the builder or a script source folder; validate refuses those.
 - doctor only reads the INI files and never writes them.

@@ -19,6 +19,11 @@ sf-mod-build runs on your own computer. It collects no data and sends nothing an
 - the folders on `PATH`, to find `dotnet`, `sf-mod-check` and the programs your `builder.command` and `steps` name;
 - for `doctor`: the game's Data folder and the INI files in your `Documents\My Games\Starfield` folder (or the folder
   you give with `--my-games`). `doctor` only reads them.
+- for `kit`: the zip you give it, the checksum file, the texts, field notes and pictures your `kit` section names, the
+  console archives in creations-out, and the folder you give with `--update`;
+- for `public-copy`: your project's shared files, your words file and every file in the public folder that isn't listed
+  in `ignored`;
+- for `art`: your snapshots and your font files.
 
 ## What it writes
 
@@ -32,6 +37,12 @@ sf-mod-build runs on your own computer. It collects no data and sends nothing an
 - With `rename --write` or `retarget --write`: the changes each one lists, in the source files of the folder you give
   it. With `bump --write`: the lines it lists, in `sfmod.json` and the files its `bump` section names. Without
   `--write` none of the three writes into your project.
+- With `kit`: a new folder you name with `--out`, holding copies of the zip or its files, your texts, fields and
+  pictures, and `MANIFEST.txt`. With `kit --archive`: it copies that folder to the one you name with `--to`, proves the
+  copy, then deletes the kit folder. `MANIFEST.txt` holds the text you give with `--uploaded`.
+- With `public-copy --write`: the shared files, into the folder you give with `--to`. It deletes nothing there.
+- With `art --write`: the pictures, into `art.out` in your mod's folder (by default `store/pictures`); a picture of the
+  same name there is replaced.
 - A log file, only when you ask for one with `--log <file>`. The log lists the paths of your mod, the game and the
   tools it ran, so it can include your Windows user name; read it before you share it. `--verbose` prints the same
   lines on the console instead.

@@ -2,9 +2,20 @@
 
 ## 0.12.0 (unreleased)
 
+### What's new
+
+- **`sf-mod-build kit`** puts everything one upload to Nexus Mods or Creations needs in a new folder: the zip you tested (for Creations, the plugin and archives out of it), your store texts, page fields and pictures, and a `MANIFEST.txt` with the SHA-256 of each file. A zip that isn't the tested one stops it. With `--update` it shows what changes on the page, old and new. After you upload, `kit --archive` files the folder away. It uploads nothing.
+- **`sf-mod-build public-copy`** copies the files your mod shares from its private project to the folder you publish, as `sfmod.json`'s new `publicCopy` section lists them. A file there that the section doesn't name, or a private word from your list in a shared file, stops it. A dry run unless `--write`. It deletes nothing and runs no git.
+- **`sf-mod-build art`** makes your store pictures from your own snapshots at each site's size, with a title or a caption, and stops on a title or caption outside the area the site keeps visible. A dry run unless `--write`. It runs on 64-bit Windows and Linux (x64).
+- The Windows zip now holds `libSkiaSharp.dll` (the drawing library `art` uses) beside `sf-mod-build.exe`: keep them together. Its license and notices are beside it.
+
+### Example
+
+On a made-up mod, `sf-mod-build art --write` prints `new      nexus/banner.png  1300x372 from store/shots/ship.png; title x 789 to 1191, y 75 to 204`. `sf-mod-build kit --site nexus --tested <SHA-256> --out upload/nexus` ends `RESULT: OK, the nexus kit of MyMod-0.1.0.zip is in ...\upload\nexus (7 files). Next: upload it yourself, then file it with sf-mod-build kit --archive`. `sf-mod-build public-copy --to ..\public` with a private word in a shared script prints `PROBLEM  Scripts/Source/MYM/MyQuestScript.psc:2 has "SecretProject" (publicCopy.words). ...` and `RESULT: NOT COPIED (1 problem; nothing written). ...`. README has each command's section.
+
 ### Fixes
 
-- **`voice` could keep a recording you had taken back out.** When a run failed after Wwise had converted a new WAV (at the lip files, for example) and you then put the old WAV back, the next run called the line unchanged and left the rejected recording in the build. The same happened to a lip file made from `voice.spoken` words you then removed, and to a WAV put back over a `voice.reuse` copy. Now a failed run's lines are always made again. 0.10.0 and 0.11.0 have this bug (0.9.0 has the same kind of code and wasn't tested). If you stay on one of them, delete `.build\voice` after a failed `voice` run. If you undid a change after a failed run and have built since, delete `.build\voice` and build again.
+- **`voice` could keep a recording you had taken back out.** When a run failed after Wwise had converted a new WAV (at the lip files, for example) and you then put the old WAV back, the next run called the line unchanged and left the rejected recording in the build. The same happened to a lip file made from `voice.spoken` words you then removed, and to a WAV put back over a `voice.reuse` copy. Now a failed run's lines are always made again. 0.10.0 and 0.11.0 have this bug (0.9.0 has the same kind of code and wasn't tested). If you stay on one of them, delete `.build\voice` after a failed `voice` run. If you undid a change after a failed run and have built since, delete `.build\voice` and build again. If your last `voice` run before upgrading failed, delete `.build\voice` once.
 - `retarget --help` said everything else that names the old version is listed. A condition that uses the short form, such as `StartsWith('net9')`, is not; the help now says so, as the README's Known limits already did.
 
 ## 0.11.0 (2026-12-22)
