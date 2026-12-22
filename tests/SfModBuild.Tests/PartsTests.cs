@@ -880,4 +880,113 @@ public class PartsTests
             Assert.Contains($"WARNING  {old} goes into \"MyMod-Patch - Main.ba2\", and \"MyMod - Main.ba2\" holds the same file (from {made})", Assert.Single(output.Split('\n'), l => l.StartsWith("WARNING")));
         }
     }
+
+    /// <summary>pack skips the folder that holds zip.folder when it looks for files of the user's, so zip.folder may not
+    /// be in the folder of a plugin's own set, which pack writes into.</summary>
+    [Theory]
+    [InlineData("creations-out/MyMod", "MyMod")]
+    [InlineData("creations-out/MyMod/zips", "MyMod")]
+    [InlineData("creations-out/MyMod-Extra/zips", "MyMod-Extra")]
+    public void AZipFolderInAPluginsCreationsSetIsRefused(string zipFolder, string set)
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra + ", " + Patch, XboxOn + $"\n  \"zip\": {{ \"folder\": \"{zipFolder}\" }},"));
+        using (t)
+        {
+            var mine = t.File(Path.Combine("mod", "creations-out", set, set + ".esm"), "the last upload");
+            foreach (var step in new[] { new[] { "pack", sfmod, "--game", game }, new[] { "validate", sfmod } })
+            {
+                Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, step));
+                Assert.Contains($"PROBLEM: {sfmod}: zip.folder: it is ", output);
+                Assert.Contains($"{Mod(t, "creations-out", set)}, where pack makes the Creations set of {set}.esm", output);
+            }
+            Assert.Equal("the last upload", File.ReadAllText(mine));
+            Assert.Single(CreationsFiles(t));
+            Assert.Equal(3, Directory.GetFiles(Mod(t, "dist")).Length);   // and nothing was packed
+        }
+    }
+
+    [Fact]
+    public void AZipFolderThatIsALinkInAPluginsPlaceIsRefused()
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra + ", " + Patch, XboxOn + "\n  \"zip\": { \"folder\": \"creations-out/MyMod\" },"));
+        using (t)
+        {
+            var outside = t.Dir("outside");
+            t.Dir(Path.Combine("mod", "creations-out"));
+            AssetsTests.Link(Mod(t, "creations-out", "MyMod"), outside);
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "pack", sfmod, "--game", game));
+            Assert.Contains($"PROBLEM: {sfmod}: zip.folder: it is ", output);
+            Assert.Empty(Directory.GetFileSystemEntries(outside));
+        }
+    }
+
+    /// <summary>Only the folder of a plugin's own set is refused, and only when there is a set per plugin.</summary>
+    [Theory]
+    [InlineData("creations-out", true)]
+    [InlineData("creations-out/zips", true)]
+    [InlineData("creations-out/MyMod", false)]
+    public void AnyOtherZipFolderInCreationsOutStays(string zipFolder, bool setPerPlugin)
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(setPerPlugin ? OwnExtra + ", " + Patch : Patch, XboxOn + $"\n  \"zip\": {{ \"folder\": \"{zipFolder}\" }},"));
+        using (t)
+        {
+            if (!setPerPlugin) File.Delete(Mod(t, "dist", "MyMod-Extra.esm"));
+            for (var i = 0; i < 2; i++)
+            {
+                Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+                Assert.True(RunApp(env, out output, "zip", sfmod) == ExitCodes.Ok, output);
+            }
+            Assert.True(File.Exists(Path.Combine(Mod(t), zipFolder, "MyMod-0.1.0.zip")));
+        }
+    }
+
+    /// <summary>The other way round: the main mod's assets hold an old copy of a script that a part's archive gets.</summary>
+    [Fact]
+    public void ALooseCopyOfAPartsScriptInTheMainAssetsIsAWarning()
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra, "\n  \"assets\": { \"source\": \"Assets\" },"));
+        using (t)
+        {
+            t.File(Path.Combine("mod", "Assets", "Meshes", "X", "Door.nif"), "mesh");
+            var old = t.File(Path.Combine("mod", "Assets", "scripts", "mymx", "gamma.pex"), "an old build");
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.Contains($"WARNING  {old} goes into \"MyMod - Main.ba2\", and \"MyMod-Extra - Main.ba2\" holds the same file (from {Mod(t, ".build", "stage", "parts", "MyMod-Extra", "Scripts", "MYMX", "Gamma.pex")}), so the game uses only one of them. Fix: remove it from {Mod(t, "Assets")}",
+                Assert.Single(output.Split('\n'), l => l.StartsWith("WARNING")));
+        }
+    }
+
+    /// <summary>Two files with one name in a zip: the fix names the list the extra one is in.</summary>
+    [Theory]
+    [InlineData("", "Notes.txt", "give the parts[0].files entry in ")]
+    [InlineData(", \"files\": { \"Docs/Patch.md\": \"notes.txt\" }", "README-{plugin}.md", "give the zip.files entry in ")]
+    public void AClashWithAFileOfDistNamesItsList(string zipFiles, string partName, string fix)
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra.Replace("README-{plugin}.md", partName), $"\n  \"zip\": {{ \"split\": false{zipFiles} }},"));
+        using (t)
+        {
+            File.Delete(Mod(t, "dist", "MyMod-Patch.esm"));
+            t.File(Path.Combine("mod", "dist", "Notes.txt"), "the builder's");
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out output, "zip", sfmod));
+            Assert.Contains("two files would both be \"Notes.txt\" in the zip", output);
+            Assert.Contains($"Fix: {fix}{sfmod} another name, or remove the extra file from dist", output);
+        }
+    }
+
+    /// <summary>validate can't see what the builder writes into dist, so zip warns when a part's file has the name of one.</summary>
+    [Fact]
+    public void AFileOfDistWithTheNameOfAPartsFileIsAWarning()
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra.Replace("README-{plugin}.md", "notes.txt") + ", " + Patch));
+        using (t)
+        {
+            var mine = t.File(Path.Combine("mod", "dist", "Notes.txt"), "the builder's");
+            Assert.True(RunApp(env, out var output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.True(RunApp(env, out output, "zip", sfmod) == ExitCodes.Ok, output);
+            Assert.Contains($"WARNING  MyMod-0.1.0.zip and MyMod-Extra-0.1.0.zip both hold \"Notes.txt\" ({mine} and {Mod(t, "Docs", "Extra.md")}), so with both installed, one replaces the other. Fix: give the parts[0].files entry in {sfmod} another name",
+                Assert.Single(output.Split('\n'), l => l.StartsWith("WARNING")));
+            Assert.Contains("Notes.txt", Names(Mod(t, "MyMod-0.1.0.zip")));
+            Assert.Contains("notes.txt", Names(Mod(t, "MyMod-Extra-0.1.0.zip")));
+        }
+    }
 }

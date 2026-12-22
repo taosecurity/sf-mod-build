@@ -264,4 +264,28 @@ public class DescriptionCheckTests
         output = sw.ToString();
         return code;
     }
+
+    /// <summary>The allowed names are taken out before the forbidden texts are looked for, so a forbidden text that holds
+    /// one would never be found.</summary>
+    [Theory]
+    [InlineData("[TOAST] internal", "[toast]")]
+    [InlineData("SecretProject", "Secret")]
+    [InlineData("SecretProject", "secretproject")]
+    public void A_forbidden_text_that_holds_an_allowed_name_is_refused(string forbidden, string allowed)
+    {
+        var code = RunCheck(out var output, $"It says {forbidden} here.", $"{{ \"forbidden\": [\"--\", \"{forbidden}\"], \"allowed\": [\"Kitchen\", \"{allowed}\"] }}");
+        Assert.True(code == 2, output);
+        Assert.Contains("RESULT: CANNOT CHECK", output);
+        Assert.Contains("format.json", output);
+        Assert.Contains($"the forbidden text \"{forbidden}\" holds the allowed name \"{allowed}\"", output);
+    }
+
+    [Fact]
+    public void An_allowed_name_may_hold_a_forbidden_text()
+    {
+        const string format = "{ \"forbidden\": [\"Toast\"], \"allowed\": [\"[TOAST]\"] }";
+        Assert.Equal(0, RunCheck(out _, "Its lines start with [toast].", format));
+        Assert.Equal(1, RunCheck(out var output, "Its lines start with [toast]. Toast!", format));
+        Assert.Contains("line 1: \"Toast\" is forbidden", output);
+    }
 }

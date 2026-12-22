@@ -483,4 +483,35 @@ public class BumpTests
         Assert.NotNull(new FileInfo(link).LinkTarget);
         Assert.Equal("Version: 1.2\n", Read(t.Path, "shared.md"));
     }
+
+    /// <summary>The search for the old version skips folders such as .github and unknown file types, but a file bump
+    /// edits is looked through wherever it is.</summary>
+    [Fact]
+    public void AnOldVersionLeftInAnEditedFileIsListedWhateverItsFolderAndType()
+    {
+        using var t = new TempDir();
+        t.File("sfmod.json", Project("\"places\": { \".github/workflows/release.yml\": [\"VERSION: {version}\"], \"tools/setup.cfg\": [\"version = {version}\"], \"README.md\": [\"Version: {version}\"] }"));
+        t.File(".github/workflows/release.yml", "VERSION: 0.8.7\nZIP: MyMod-0.8.7.zip\n");
+        t.File(".github/workflows/other.yml", "ZIP: MyMod-0.8.7.zip\n");   // not edited, so not searched
+        t.File("tools/setup.cfg", "version = 0.8.7\nzip = MyMod-0.8.7.zip\n");
+        t.File("README.md", "Version: 0.8.7\nGet MyMod-0.8.7.zip.\n");
+        Assert.Equal(0, Bump(out var o, t.Path, "0.8.8"));
+        Assert.Equal(new[] { $"left     {P(".github", "workflows", "release.yml")}:2: ZIP: MyMod-0.8.7.zip", "left     README.md:2: Get MyMod-0.8.7.zip.", $"left     {P("tools", "setup.cfg")}:2: zip = MyMod-0.8.7.zip" },
+            o.Split('\n').Select(l => l.TrimEnd()).Where(l => l.StartsWith("left")).Order(StringComparer.Ordinal));
+        Assert.Contains("would change 4 lines in 4 files; 3 lines left", o);
+    }
+
+    [Fact]
+    public void AChangedLongLineIsShownWhereItChanged()
+    {
+        using var t = new TempDir();
+        t.File("sfmod.json", Project("\"places\": { \"README.md\": [\"Version: {version}\", \"since {version}\"] }"));
+        var words = string.Concat(Enumerable.Repeat("word ", 60));
+        t.File("README.md", $"# My Mod\r\n{words}Version: 0.8.7 {words}\r\nIt works since 0.8.7\r\n");
+        Assert.Equal(0, Bump(out var o, t.Path, "0.8.8"));
+        var line = Assert.Single(o.Split('\n'), l => l.StartsWith("changed  README.md:2:"));
+        Assert.Contains("Version: 0.8.8 word", line);
+        Assert.StartsWith("changed  README.md:2: ...", line);
+        Assert.Contains("changed  README.md:3: It works since 0.8.8", o);
+    }
 }

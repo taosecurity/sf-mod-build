@@ -168,6 +168,7 @@ internal static class Zip
             name = project.ArchiveNames.Concat(project.ZipArchives).FirstOrDefault(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase)) ?? name;
             list.Add((f, name));
         }
+        var given = new List<(string Field, string NameInZip)>();
         foreach (var (field, files, mine) in new[] { ("zip.files", project.ZipFiles, true) }.Concat(project.Parts.Select((x, i) => ($"parts[{i}].files", x.ZipFiles, !Splits(project)))))
             foreach (var (source, inZip) in files)
             {
@@ -177,13 +178,16 @@ internal static class Zip
                     return null;
                 }
                 // with one zip per plugin, Plan puts a part's files in the part's zip
-                if (mine) list.Add((source, inZip));
+                if (!mine) continue;
+                list.Add((source, inZip));
+                given.Add((field, inZip));
             }
         // Windows and most unzip tools treat names that differ only in case as the same file
         var dup = list.GroupBy(x => x.Item2, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
         if (dup != null)
         {
-            error = $"two files would both be \"{dup.Key}\" in the zip: {string.Join(" and ", dup.Select(x => x.Item1))}. Fix: give the zip.files entry in {project.File} another name, or remove the extra file from dist";
+            var fields = given.Where(x => string.Equals(x.NameInZip, dup.Key, StringComparison.OrdinalIgnoreCase)).Select(x => x.Field).Distinct().ToList();
+            error = $"two files would both be \"{dup.Key}\" in the zip: {string.Join(" and ", dup.Select(x => x.Item1))}. Fix: {(fields.Count == 0 ? "" : $"give the {string.Join(" or ", fields)} entry in {project.File} another name, or ")}remove the extra file from dist";
             return null;
         }
         list.Sort((a, b) => string.CompareOrdinal(a.Item2, b.Item2));
@@ -384,6 +388,12 @@ internal static class Zip
             return ExitCodes.BadInput;
         }
         Log.Write($"zip: every entry gets {stamp:yyyy-MM-dd HH:mm:ss} UTC ({timeWhy})");
+        // two names that sfmod.json gives are validate's WARNING; what the builder writes into dist is known only here
+        if (jobs.Count > 1)
+            for (var k = 0; k < project.Parts.Count; k++)
+                foreach (var (source, inZip) in project.Parts[k].ZipFiles)
+                    foreach (var other in jobs[0].Entries.Where(x => string.Equals(x.NameInZip, inZip, StringComparison.OrdinalIgnoreCase) && IsDistFile(project, x.Source)))
+                        stdout.WriteLine($"WARNING  {Path.GetFileName(jobs[0].ZipPath)} and {Path.GetFileName(jobs[k + 1].ZipPath)} both hold \"{other.NameInZip}\" ({other.Source} and {source}), so with both installed, one replaces the other. Fix: give the parts[{k}].files entry in {project.File} another name");
         if (timeWhy.StartsWith("the newest file", StringComparison.Ordinal))
             stdout.WriteLine("note     no git commit found for the mod folder, so the zip's entry times come from its newest file and change when dist is rebuilt. Give --source-date or SOURCE_DATE_EPOCH for the same bytes every time");
         // every zip goes to its temp file first and all are moved in after, so a zip that can't be written replaces

@@ -297,8 +297,8 @@ about to copy there from dist. Anything else, such as a Creations description dr
     RESULT: CANNOT PACK (the creations-out folder C:\Mods\MyMod\creations-out holds "CreationDescription-draft.txt", "my drafts" (a folder), which sf-mod-build didn't make, and pack deletes only the mod's own plugins and archives (the names sfmod.json gives) and what earlier builds made there, so nothing was deleted. Fix: move them out of creations-out and run again (sf-mod-build 0.4.0 and earlier left no list of what they made there, so their other files are named here once), or set "creationsOut" in C:\Mods\MyMod\sfmod.json to a folder of its own).
 
 Zips stay: when `zip.folder` is creations-out, `pack` leaves the zips there alone, and when `zip.folder` is inside
-it, `pack` leaves that folder alone (don't put it in a folder named like one of the mod's plugins: see
-[Known limits](#known-limits)). Any other zip in creations-out stops `pack` like any other file of yours. A
+it, `pack` leaves that folder alone. It can't be in the folder of a plugin's own set (below): `validate` and every
+build refuse that with exit 2. Any other zip in creations-out stops `pack` like any other file of yours. A
 creations-out folder that is a link or junction is refused too. When you upload, take the plugin and the
 archives; the `.sf-mod-build-made` list stays behind.
 
@@ -570,7 +570,8 @@ When your builder writes more than one plugin (a main plugin and an add-on, for 
 - `files`, extra files for the part's zip, written like `zip.files` (file here, name inside the zip). `{plugin}` in a
   name is the part's own plugin name, so `"README-{plugin}.md"` never has the main mod's README name. A file of yours
   with the name of the part's license copy takes its place. The same name in two zips is a WARNING (with both
-  installed, one file replaces the other);
+  installed, one file replaces the other): from `validate` when sfmod.json gives both names, from `zip` when one is a
+  file in dist;
 - `zipPart`, the word in the part's zip name (below).
 
 ```jsonc
@@ -614,7 +615,8 @@ When your builder writes more than one plugin (a main plugin and an add-on, for 
   plugin), and the two zip problems above that sfmod.json alone shows: two zips with one name, and a `zip.archives`
   name that starts with no plugin's name. It lists each zip and what it holds.
 - `pack` prints a WARNING when a part's `assets` hold a loose copy of a script or voice file that the build makes for
-  another plugin's archive, since the game uses only one of the two.
+  another plugin's archive, or the main mod's `assets` hold one of a part's script, since the game uses only one of
+  the two.
 - With `"xbox": true`, once any part has scripts or loose files, every plugin is a Creation of its own: its plugin, PC
   archives and `_xbox` and `_ps` archives go in `creations-out\<plugin name without extension>`, and the main
   plugin's folder also takes the rest of dist. Without such a part, creations-out is the one set, part plugins
@@ -988,7 +990,7 @@ The format file is JSON (comments allowed) with any of these keys, and at least 
 | `lines` | Lines that must be there, word for word. |
 | `strayBrackets` | `true`: no `[` or `]` but BBCode tags. |
 | `forbidden` | Text that may not appear, `[code]` blocks included. |
-| `allowed` | Names that may appear although they hold a bracket or a forbidden mark, such as a log tag. |
+| `allowed` | Names that may appear although they hold a bracket or a forbidden mark, such as a log tag. A `forbidden` text that holds an allowed name would never be found, so such a format file is refused. |
 
 A `[list]` inside a list is always a PROBLEM, because Nexus shows the outer list's later items twice. So are a
 `[list]` that is never closed and a `[/list]` that closes nothing.
@@ -1112,7 +1114,7 @@ is forgotten.
   searched, so check those by hand.
 - It doesn't search folders starting with ".", `bin`, `obj`, `node_modules`, dist, the build's output folders, a folder
   `kit` made, or a subfolder with its own `sfmod.json` (another mod). A saved report of its own (`> plan.txt`) or
-  `--log` file is skipped too.
+  `--log` file is skipped too. A file named in `places` is always searched, whatever its folder and type.
 - The plugin's own version text (its description or a version global) has no key of its own: name the builder's source
   file as a place.
 
@@ -1275,7 +1277,8 @@ shows where the two differ. `sfmod.json` says what is shared (`files` is require
 ```
 
 - `files` are the files and folders to copy. In a folder, names that start with ".", `bin`, `obj`, `node_modules`,
-  `dist`, `Thumbs.db` and `desktop.ini` are left out; name one there to share it. `leaveOut` stays private.
+  `dist`, `Thumbs.db` and `desktop.ini` are left out; name one there to share it. git's own folder (`.git`) is refused,
+  since it holds the private project's history. `leaveOut` stays private.
   A name in `files` or `leaveOut` that isn't there stops the copy.
 - `own` is what the public folder has of its own (never written, but searched for the words). `ignored` is what is
   there but isn't published, such as build output (never looked at).
@@ -1350,7 +1353,6 @@ Alpine. The other commands don't need it.
 
 ## Known limits
 
-- `zip.folder` shouldn't be, or be inside, a folder in creations-out named like one of the mod's plugins (`creations-out\MyMod`). When a part has scripts or loose files, that plugin's Creations set goes there, and `pack` replaces files of the set's names in it without stopping, a file of your own included.
 - `retarget` lists a package's version only in the project file that has it, not in docs or comments, and it doesn't
   look at action versions in workflows.
 - `retarget` searches only these kinds of text file: `.csproj`, `.fsproj`, `.vbproj`, `.props`, `.targets`, `.pubxml`,

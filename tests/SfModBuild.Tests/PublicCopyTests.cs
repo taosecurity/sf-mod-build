@@ -417,4 +417,33 @@ public class PublicCopyTests
         else Assert.Equal(2, code);
         Assert.Contains(says, o);
     }
+
+    /// <summary>git's own folder holds the whole private history, so it is never shared, not even by name.</summary>
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("", "/config")]
+    [InlineData("Scripts/", "/config")]
+    public void GitsOwnFolderIsNeverShared(string before, string after)
+    {
+        using var t = new TempDir();
+        var git = before + "." + "git";
+        MakeMod(t, $"\"files\": [\"README.md\", \"{git}{after}\"]");
+        t.File($"mod/{git}/config", "made-up settings");
+        Assert.Equal(2, Copy(out var o, t, "--write"));
+        Assert.Contains("publicCopy.files: ", o);
+        Assert.Contains($"\"{git}{after}\" is git's own folder or in it", o);
+        Assert.Empty(Files(t));
+    }
+
+    [Fact]
+    public void FilesWithNamesLikeGitsAreShared()
+    {
+        using var t = new TempDir();
+        var git = "." + "git";
+        MakeMod(t, $"\"files\": [\"{git}ignore\", \"{git}hub\"]");
+        t.File($"mod/{git}ignore", "bin/\n");
+        t.File($"mod/{git}hub/workflows/ci.yml", "on: push\n");
+        Assert.True(Copy(out var o, t, "--write") == 0, o);
+        Assert.Equal(new[] { $"{git}hub/workflows/ci.yml", $"{git}ignore" }, Files(t));
+    }
 }

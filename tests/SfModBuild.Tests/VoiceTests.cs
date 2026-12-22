@@ -1622,4 +1622,28 @@ public partial class VoiceTests
         Assert.Null(SfModProject.Load(r.Sfmod, problems));
         Assert.Contains(problems, x => !x.IsWarning && x.Field == field && x.Problem.Contains(expected));
     }
+
+    /// <summary>0.12.1: both warnings about a replaced master's line name the master, as voice.spoken needs it, and its own list.</summary>
+    [Fact]
+    public void WarningsAboutAReplacedLineNameItsMasterAndItsList()
+    {
+        using var r = new Rig(SpokenJson("""{ "helpercrew.esm/npcfmyvoice/000000EE": "No such line.", "npcfmyvoice/000000FF": "Nor this." }""", "\"replace\": [\"HelperCrew.esm\"], "));
+        r.Masters("Starfield.esm", "HelperCrew.esm");
+        var masters = r.T.Dir("masters");
+        r.T.File(Path.Combine("masters", "HelperCrew.esm"), "made-up master");
+        r.PluginTsv["HelperCrew.esm"] = Header + Row("npcfmyvoice", "0001A2B3", "");
+        r.T.File(Path.Combine("mod", "Voice", "Sound", "Voice", "HelperCrew.esm", "npcfmyvoice", "0001A2B3.wav"), "a sigh of hers");
+        Assert.True(r.Run(out var o, "--masters-dir", masters) == 0, o);
+        var noText = Assert.Single(o.Split('\n'), l => l.Contains("have no text"));
+        Assert.Contains(": HelperCrew.esm\\npcfmyvoice\\0001A2B3. Fix", noText);
+        var unused = Assert.Single(o.Split('\n'), l => l.Contains("voice.spoken entries match no line"));
+        Assert.Contains($"(the voice-lines lists are {r.Mod(".build", "voice", "lines-HelperCrew.esm.tsv")} and {r.Mod(".build", "voice", "lines.tsv")})", unused);
+
+        // the key the first warning shows works in voice.spoken, and then only my own line's entry is left unused
+        File.WriteAllText(r.Sfmod, SpokenJson("""{ "HelperCrew.esm\\npcfmyvoice\\0001A2B3": "Ahh.", "npcfmyvoice/000000FF": "Nor this." }""", "\"replace\": [\"HelperCrew.esm\"], "));
+        Assert.True(r.Run(out o, "--masters-dir", masters) == 0, o);
+        Assert.DoesNotContain("have no text", o);
+        Assert.Contains(r.LipArgs, a => a.Contains("Ahh."));
+        Assert.Contains($"(the voice-lines list is {r.Mod(".build", "voice", "lines.tsv")})", Assert.Single(o.Split('\n'), l => l.Contains("voice.spoken entry matches no line")));
+    }
 }

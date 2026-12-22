@@ -358,8 +358,11 @@ internal static class Voice
                 g.Items[i] = g.Items[i] with { Line = line with { Text = words } };
                 fromSpoken.Add(g.Items[i].Line);
             }
+        // a master's lines have a list of their own, which isn't made when the master has no WAVs
+        var lists = unusedSpoken.Select(k => voice.Replace.FirstOrDefault(r => k.StartsWith(SpokenKey(r, ""), StringComparison.OrdinalIgnoreCase)) is { } master ? $"lines-{master}.tsv" : "lines.tsv")
+            .Distinct().Order(StringComparer.Ordinal).Select(f => Path.Combine(voice.Out, f)).Where(File.Exists).ToList();
         if (unusedSpoken.Count > 0)
-            stdout.WriteLine($"WARNING  {unusedSpoken.Count} voice.spoken entr{(unusedSpoken.Count == 1 ? "y matches" : "ies match")} no line with a WAV and {(unusedSpoken.Count == 1 ? "isn't" : "aren't")} used: {Few(unusedSpoken.Order(StringComparer.OrdinalIgnoreCase).Select(k => k.Replace('\\', '/')).ToList())}. Fix: check the voice type and the FILENAME (the voice-lines list is {Path.Combine(voice.Out, "lines.tsv")}), or remove the entry from voice.spoken.");
+            stdout.WriteLine($"WARNING  {unusedSpoken.Count} voice.spoken entr{(unusedSpoken.Count == 1 ? "y matches" : "ies match")} no line with a WAV and {(unusedSpoken.Count == 1 ? "isn't" : "aren't")} used: {Few(unusedSpoken.Order(StringComparer.OrdinalIgnoreCase).Select(k => k.Replace('\\', '/')).ToList())}. Fix: check the voice type and the FILENAME{(lists.Count == 0 ? "" : $" (the voice-lines {(lists.Count == 1 ? "list is" : "lists are")} {string.Join(" and ", lists)})")}, or remove the entry from voice.spoken.");
 
         // 5. the face set of each voice type that has a line with text (LipGenerator needs the line's words, so a
         // line with no text, such as a sigh or a laugh, gets its .wem but no lip file)
@@ -378,7 +381,7 @@ internal static class Voice
             faces[vt] = face;
         }
         string FaceOf(Line l) => l.Text.Length == 0 ? "none" : faces[l.VoiceType];
-        var noText = work.Where(w => w.Line.Text.Length == 0 && !(voice.Faces.TryGetValue(w.Line.VoiceType, out var f) && f == "none")).Select(w => w.Line.Key).ToList();
+        var noText = work.Where(w => w.Line.Text.Length == 0 && !(voice.Faces.TryGetValue(w.Line.VoiceType, out var f) && f == "none")).Select(w => w.Owner == project.Plugin ? w.Line.Key : SpokenKey(w.Owner, w.Line.Key)).ToList();
         if (noText.Count > 0)
             stdout.WriteLine($"WARNING  {noText.Count} line(s) have no text, so they get a .wem but no lip file: {Few(noText)}. Fix: give the line its words in the plugin, or in voice.spoken, if the face should move.");
         var replacedNoLip = work.Where(w => w.Owner != project.Plugin && FaceOf(w.Line) == "none").Select(w => w.Owner + "\\" + w.Line.Key).ToList();

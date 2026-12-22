@@ -134,6 +134,13 @@ internal static class DescriptionCheck
         catch (JsonException e) { error = $"it isn't valid JSON (line {e.LineNumber + 1})"; return null; }
         if (lines.Count == 0 && !stray && forbidden.Count == 0)
         { error = "it asks for no check. Fix: set lines, strayBrackets or forbidden"; return null; }
+        // Check takes the allowed names out first, so it would never find a forbidden text that holds one
+        foreach (var text in forbidden)
+            if (allowed.FirstOrDefault(name => text.Contains(name, StringComparison.OrdinalIgnoreCase)) is { } held)
+            {
+                error = $"the forbidden text \"{text}\" holds the allowed name \"{held}\", so it would never be found. Fix: take \"{held}\" out of allowed, or shorten the forbidden text to the part without it";
+                return null;
+            }
         return new Format(lines, stray, forbidden, allowed);
     }
 

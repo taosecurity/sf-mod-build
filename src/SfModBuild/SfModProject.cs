@@ -650,6 +650,12 @@ internal sealed class SfModProject
                 CreationsFeatures = featuresFile, CreationsDrop = creationsDrop, CreationsDropSentences = creationsDropSentences,
                 BumpNumber = bumpNumber, BumpPlaces = bumpPlaces, KitSites = kitSites, PublicCopy = share, Art = art,
             };
+            // pack leaves the folder that holds zip.folder out when it looks for the user's files in creations-out, and it
+            // writes each plugin's own Creations set into a folder there
+            if (p.CreationsSplit)
+                foreach (var set in parts.Select(x => (x.Plugin, x.PluginBase)).Prepend((p.Plugin, p.PluginBase)))
+                    if (p.CreationsFolder(set.PluginBase) is var own && (SamePath(zipFolder, own) || IsUnder(zipFolder, own)))
+                        Error("zip.folder", $"it is {(SamePath(zipFolder, own) ? "" : "inside ")}{own}, where pack makes the Creations set of {set.Plugin}.", "use a folder outside creationsOut, for example the mod's own folder (the default); creationsOut itself is allowed too.");
             foreach (var a in zipArchives)
                 if (extra.Any(x => string.Equals(x.Name, a, StringComparison.OrdinalIgnoreCase)))
                     Error("zip.archives", $"\"{a}\" is also in the archives list, which pack makes.", "list it in one place only: in archives when pack makes or copies it, in zip.archives when your builder writes it.");
@@ -2023,7 +2029,10 @@ internal sealed class SfModProject
                 foreach (var path in StringList(c, name, field, "[\"README.md\"]"))
                 {
                     if (PathOf(path, field) is not { } full) continue;
-                    if (IsUnder(full, folder)) paths.Add(Path.GetRelativePath(folder, full));
+                    // git's own folder holds every old version, the private ones too
+                    if (name == "files" && IsUnder(full, folder) && Path.GetRelativePath(folder, full).Split(Path.DirectorySeparatorChar).Contains(".git", StringComparer.OrdinalIgnoreCase))
+                        Error(field, $"\"{path}\" is git's own folder or in it, which holds the private project's history.", "take it out.");
+                    else if (IsUnder(full, folder)) paths.Add(Path.GetRelativePath(folder, full));
                     else Error(field, $"\"{path}\" isn't a file or folder inside the mod's folder.", "name each file or folder by its path from sfmod.json, for example \"Scripts/Source\".");
                 }
                 return paths;

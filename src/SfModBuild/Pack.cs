@@ -720,6 +720,14 @@ internal static class Pack
         if (project.Scripts != null) AddScripts(project.Stage, project.Ba2Name);
         foreach (var x in project.Parts.Where(x => x.Scripts != null)) AddScripts(x.StageIn(project.Stage), x.Ba2Name);
         foreach (var f in project.Voice?.Files ?? Array.Empty<SfModProject.AssetFile>()) made.TryAdd(f.Relative, (f.Full, project.Ba2Name));
+        void WarnTwice(SfModProject.AssetsSection from, string archive, string unless)
+        {
+            foreach (var f in from.General)
+                if (made.TryGetValue(f.Relative, out var other))
+                    stdout.WriteLine($"WARNING  {f.Full} goes into \"{archive}\", and \"{other.Archive}\" holds the same file (from {other.Full}), so the game uses only one of them. Fix: remove it from {from.Source}{unless}");
+        }
+        // what the main archive itself gets twice was refused before, so this finds only the parts' scripts
+        if (project.Assets != null) WarnTwice(project.Assets, project.Ba2Name, "");
         for (var i = 0; i < project.Parts.Count; i++)
         {
             var part = project.Parts[i];
@@ -737,9 +745,7 @@ internal static class Pack
                 return $"the loose files of the part {part.Plugin} couldn't be copied into {into}: {e.Message}. Fix: check that every file in {own.Source} is there and readable, and run again";
             }
             stdout.WriteLine($"staged   {own.General.Count} general and {own.Textures.Count} texture file(s) from {own.Source} for {part.Plugin}");
-            foreach (var f in own.General)
-                if (made.TryGetValue(f.Relative, out var other))
-                    stdout.WriteLine($"WARNING  {f.Full} goes into \"{part.Ba2Name}\", and \"{other.Archive}\" holds the same file (from {other.Full}), so the game uses only one of them. Fix: remove it from {own.Source}, unless {part.Plugin} is meant to replace it");
+            WarnTwice(own, part.Ba2Name, $", unless {part.Plugin} is meant to replace it");
         }
         return null;
     }

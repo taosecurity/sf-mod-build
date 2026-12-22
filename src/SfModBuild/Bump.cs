@@ -35,7 +35,8 @@ internal static class Bump
         "    .bat .bbcode .cmd .cs .csproj .css .csv .csx .dockerfile .fs .fsproj .htm .html .ini .iss .js .json .jsonc\n" +
         "    .md .nuspec .ppj .props .ps1 .psc .pubxml .py .sh .targets .toml .tsv .txt .vb .vbproj .wxs .xml .yaml .yml\n" +
         "  not searched: folders starting with \".\", bin, obj, node_modules, dist, the build's output folders, a\n" +
-        "  folder kit made, and a subfolder with its own sfmod.json (another mod)\n" +
+        "  folder kit made, and a subfolder with its own sfmod.json (another mod); a file named in\n" +
+        "  places is always searched\n" +
         "  without --write nothing is written: it lists what would change\n" +
         "  example: sf-mod-build bump 0.1.1 --write\n" +
         "  exit codes: 0 changed (or would change), 1 a problem stopped it (nothing written), 2 it couldn't run (a wrong\n" +
@@ -103,7 +104,12 @@ internal static class Bump
         {
             var after = f.Edited().Split('\n');   // an edit never adds or removes a line
             foreach (var (_, line) in changed.Where(c => c.File == f))
-                stdout.WriteLine($"changed  {Common.OneLine(f.Relative)}:{line}: {Common.OneLine(Retarget.Shown(after[line - 1], 0))}");
+            {
+                // a long line is cut around its first change, which stands where it did in the old line
+                var at = f.Edits.Where(e => f.Line(e.Start) == line).Min(e => e.Start);
+                var column = at == 0 ? 0 : at - (f.Text.LastIndexOf('\n', at - 1) + 1);
+                stdout.WriteLine($"changed  {Common.OneLine(f.Relative)}:{line}: {Common.OneLine(Retarget.Shown(after[line - 1], column))}");
+            }
         }
         var left = ListLeft(project, from, to, files, stdout, warnings);
         if (left > 0 && project.BumpPlaces.Count == 0)
@@ -277,8 +283,11 @@ internal static class Bump
         folders.RemoveAll(d => skip.Any(s => Common.Same(Common.Full(d), Common.Full(s)) || Common.Under(Common.Full(d), Common.Full(s))));
 
         var left = 0;
-        foreach (var path in Rename.Files(project.Folder, folders)
-                     .Where(f => Retarget.IsSearched(f) || SearchedExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)))
+        var search = Rename.Files(project.Folder, folders)
+            .Where(f => Retarget.IsSearched(f) || SearchedExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)).ToList();
+        // a file bump edits is searched whatever its folder and type
+        search.AddRange(files.Select(f => f.Path).Where(f => !search.Any(s => Common.Same(s, f))).ToList());
+        foreach (var path in search)
         {
             if (Log.FilePath is { } log && Common.Same(Path.GetFullPath(path), log)) continue;
             var rel = Path.GetRelativePath(project.Folder, path);
