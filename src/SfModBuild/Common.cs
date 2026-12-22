@@ -279,6 +279,45 @@ internal static class Common
     /// zip; in creations-out it stays behind when the user uploads the plugin and archives.</summary>
     public const string MadeList = ".sf-mod-build-made";
 
+    /// <summary>The mark in dist while plugin changes it: written before the first change, gone when the step ends OK
+    /// (steps.afterPlugin included). A failed or killed run leaves it, and pack, zip and kit then refuse.</summary>
+    public const string UnfinishedFile = ".sf-mod-build-unfinished";
+
+    static string UnfinishedMark(string dist) => Path.Combine(dist, UnfinishedFile);
+
+    /// <summary>Why pack, zip and kit can't take what is in dist (the mark is there), with the fix; else null.</summary>
+    public static string? Unfinished(SfModProject project) =>
+        !File.Exists(UnfinishedMark(project.Dist)) ? null
+        : $"the last plugin step didn't end OK, so the files in {project.Dist} may be wrong or incomplete; it left {UnfinishedMark(project.Dist)}. Fix: run sf-mod-build plugin until it ends OK, then the steps after it again (sf-mod-build build runs them all)";
+
+    /// <summary>Writes the mark, unless it is there. A link in its place is removed first, never followed.</summary>
+    static void MarkUnfinished(string dist)
+    {
+        var mark = new FileInfo(UnfinishedMark(dist));
+        if (mark.LinkTarget != null) mark.Delete();
+        else if (mark.Exists) return;
+        File.WriteAllText(mark.FullName, "sf-mod-build plugin was changing the files here and hasn't ended OK since, so pack, zip and kit refuse them. Run sf-mod-build plugin again: it deletes this file when it ends OK.\n");
+    }
+
+    /// <summary>After the plugin step has changed dist: everything there but the zips and the zip folder is the build's
+    /// (CleanDist left nothing else), so it goes in the made list, and the mark is deleted when the step ended OK. Null
+    /// when done, else why the mark couldn't be deleted. A killed run never gets here, so it leaves no made list.</summary>
+    public static string? Settle(SfModProject project, bool ok)
+    {
+        RecordMade(project.Dist, (DistEntries(project.Dist) ?? new HashSet<string>()).Where(n => !HoldsZipFolder(project, Path.Combine(project.Dist, n))), add: false);
+        try
+        {
+            if (ok) File.Delete(UnfinishedMark(project.Dist));
+            else MarkUnfinished(project.Dist);   // the builder may have emptied dist
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"{UnfinishedMark(project.Dist)}: {e.Message}");
+            return ok ? $"{UnfinishedMark(project.Dist)} can't be deleted: {e.Message} Fix: close any program using it and run again" : null;
+        }
+    }
+
     /// <summary>The plugin and archive names sfmod.json gives the mod (matched without case): the plugin and each
     /// part, every archive pack makes or made for them (Main and Textures, PC and Xbox, each part's, the archives
     /// list) and the names zip.archives lists. Only these and the made list's names (and, in dist only, half-written zips) are deleted
@@ -324,14 +363,14 @@ internal static class Common
         return File.ReadAllLines(file).Where(PlainName).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>Writes the names (never zips or the list itself) into dist's made list; with add, the names already
+    /// <summary>Writes the names (never zips, the list itself or the mark) into dist's made list; with add, the names already
     /// listed stay. Does nothing when dist isn't there or is a link. A failure is only logged: it means the next
     /// build names those files and stops, never that it deletes something.</summary>
     public static void RecordMade(string dist, IEnumerable<string> names, bool add)
     {
         try
         {
-            var mine = names.Where(n => PlainName(n) && !Same(n, MadeList) && !n.EndsWith(".zip", PathCase)).ToList();
+            var mine = names.Where(n => PlainName(n) && !Same(n, MadeList) && !Same(n, UnfinishedFile) && !n.EndsWith(".zip", PathCase)).ToList();
             if ((add && mine.Count == 0) || DistEntries(dist) == null) return;
             var list = add ? ReadMadeList(dist) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             list.UnionWith(mine);
@@ -363,8 +402,8 @@ internal static class Common
 
     /// <summary>Gets dist ready for a new plugin, deleting only what earlier builds made there: the names in the made
     /// list, the mod's own plugins and archives (<see cref="OwnNames"/>), and half-written zips. Zips stay. When dist holds anything else (a folder or
-    /// file the user keeps there), nothing is deleted and the reason names each one. Null when done, else why it
-    /// can't (with the fix).</summary>
+    /// file the user keeps there), nothing is deleted and the reason names each one. The mark (<see cref="UnfinishedFile"/>)
+    /// is written before the first delete. Null when done, else why it can't (with the fix).</summary>
     public static string? CleanDist(SfModProject project)
     {
         var folder = project.Dist;
@@ -376,6 +415,7 @@ internal static class Common
             if (!d.Exists)
             {
                 Directory.CreateDirectory(folder);
+                MarkUnfinished(folder);
                 return null;
             }
             // deleting files through a link would delete them wherever it points (a game's Data folder included)
@@ -383,6 +423,8 @@ internal static class Common
                 return $"the dist folder {folder} is a link or junction to {to}, so deleting the earlier build's files there would delete them wherever it points. Fix: in {project.File}, set \"dist\" to a real folder of its own, for example \"dist\"";
             var made = ReadMadeList(folder);
             var own = OwnNames(project);
+            // the mark without a made list: a killed run had emptied dist, and its builder or steps made what is there now
+            var killed = File.Exists(UnfinishedMark(folder)) && !File.Exists(Path.Combine(folder, MadeList));
             var delete = new List<FileSystemInfo>();
             var foreign = new List<string>();
             foreach (var e in d.EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0 }).OrderBy(e => e.Name, StringComparer.Ordinal))
@@ -392,9 +434,10 @@ internal static class Common
                 if (file && (n.EndsWith(".zip", PathCase) || n.EndsWith(".zip" + Zip.SumsSuffix, PathCase))) continue;
                 // zip.folder inside dist ("dist/release"): the zips stay, so the folder holding them stays too
                 if (!file && HoldsZipFolder(project, e.FullName)) continue;
+                if (file && Same(n, UnfinishedFile)) continue;
                 // a plugin or archive counts as the build's only by a name sfmod.json gives it (0.4.0 deleted every
                 // one, a backup plugin kept in dist included)
-                if (Same(n, MadeList) || made.Contains(n)
+                if (killed || Same(n, MadeList) || made.Contains(n)
                     || (file && (own.Contains(n) || n.EndsWith(Zip.PartialSuffix, PathCase))))
                     delete.Add(e);
                 else foreign.Add(file ? $"\"{n}\"" : $"\"{n}\" (a folder)");
@@ -402,6 +445,7 @@ internal static class Common
             if (foreign.Count > 0)
                 return $"the dist folder {folder} holds {string.Join(", ", foreign)}, which no earlier build listed as its own, and sf-mod-build deletes only the mod's own plugins and archives (the names sfmod.json gives) and what earlier builds made there, so nothing was deleted. "
                        + $"Fix: move {(foreign.Count == 1 ? "it" : "them")} out of dist and run again (a build by sf-mod-build 0.3.0 or earlier left no list of what it made, so its builder's other files are named here once), or set \"dist\" in {project.File} to a folder of its own";
+            MarkUnfinished(folder);
             // the made list goes last, so a delete that fails (a plugin open in the CK or xEdit) leaves it for the next run
             foreach (var e in delete.OrderBy(e => Same(e.Name, MadeList)))
             {

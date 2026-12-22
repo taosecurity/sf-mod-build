@@ -26,12 +26,13 @@ internal static class Steps
 
     /// <summary>Runs a step (run, which writes its own lines and RESULT line), then the list's commands. With no
     /// commands it is just run. The programs and {data} are looked up before the step runs, so a missing program
-    /// stops it before any work.</summary>
-    public static int After(string list, ParsedArgs p, IHostEnv env, TextWriter stdout, string cannot, Func<TextWriter, int> run)
+    /// stops it before any work. done runs when all of it ended OK, before the RESULT line is written; when it returns
+    /// a reason, the step ends with that instead.</summary>
+    public static int After(string list, ParsedArgs p, IHostEnv env, TextWriter stdout, string cannot, Func<TextWriter, int> run, Func<string?>? done = null)
     {
         var project = Common.LoadProject(p, TextWriter.Null, "");
         var commands = project == null ? null : list == "afterPlugin" ? project.AfterPlugin : project.AfterPack;
-        if (project == null || commands!.Count == 0) return run(stdout);
+        if (project == null || (commands!.Count == 0 && done == null)) return run(stdout);
 
         string? gameFolder = null;
         if (commands.Any(c => c.Skip(1).Any(a => a.Contains("{data}"))))
@@ -81,6 +82,11 @@ internal static class Steps
                 return ExitCodes.Failed;
             }
             stdout.WriteLine(Common.OneLine($"ok       {field}"));
+        }
+        if (done?.Invoke() is { } why)
+        {
+            stdout.WriteLine($"RESULT: {cannot} ({why}).");
+            return ExitCodes.BadInput;
         }
         held.Release();
         return ExitCodes.Ok;

@@ -19,22 +19,18 @@ internal static class Plugin
     /// <summary>The first run restores packages and builds the builder, which can take a while.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromMinutes(20);
 
-    /// <summary>Makes the plugin, then runs steps.afterPlugin. What the steps add to dist joins the made list.</summary>
+    /// <summary>Makes the plugin, then runs steps.afterPlugin. What the builder and the steps left in dist goes in the
+    /// made list, and only when all of it ended OK is dist's mark deleted.</summary>
     public static int Run(ParsedArgs p, IHostEnv env, TextWriter stdout)
     {
-        string? dist = null;
-        SfModProject? loaded = null;
-        HashSet<string>? before = null;
+        SfModProject? built = null;
         var code = Steps.After("afterPlugin", p, env, stdout, "CANNOT BUILD THE PLUGIN", o =>
         {
             var made = Make(p, env, o);
-            loaded = Common.LoadProject(p, TextWriter.Null, "");
-            dist = loaded?.Dist;
-            if (dist != null) before = Common.DistEntries(dist);
+            if (made == ExitCodes.Ok) built = Common.LoadProject(p, TextWriter.Null, "");
             return made;
-        });
-        if (dist != null && before != null && Common.DistEntries(dist) is { } after)
-            Common.RecordMade(dist, after.Where(n => !before.Contains(n) && !(loaded != null && Common.HoldsZipFolder(loaded, Path.Combine(dist, n)))), add: true);
+        }, () => built == null ? null : Common.Settle(built, ok: true));
+        if (code != ExitCodes.Ok && built != null) Common.Settle(built, ok: false);
         return code;
     }
 
@@ -210,13 +206,10 @@ internal static class Plugin
             return ExitCodes.BadInput;
         }
         // dist now holds only zips (and the zip folder), so everything else there when the builder ends (even when it
-        // fails) is the build's; the zip folder never joins the list, so its zips can't be deleted later
-        try { return MakeIn(project, exe, args, env, stdout, gapChecker); }
-        finally
-        {
-            Common.RecordMade(project.Dist, (Common.DistEntries(project.Dist) ?? new HashSet<string>())
-                .Where(n => !Common.HoldsZipFolder(project, Path.Combine(project.Dist, n))), add: false);
-        }
+        // fails) is the build's; when it ends OK, Run settles dist after the steps
+        var code = ExitCodes.Failed;
+        try { return code = MakeIn(project, exe, args, env, stdout, gapChecker); }
+        finally { if (code != ExitCodes.Ok) Common.Settle(project, ok: false); }
     }
 
     /// <summary>BuildKit's gap check prints its lines through the builder; show its RESULT line, any ERROR lines and a "NOT RUN" line in the
@@ -304,7 +297,8 @@ internal static class Plugin
             var fix = r.ExitCode == 0 && r.Why == null
                 ? $"check that builder.args in {project.File} pass the output folder where the builder expects it ({{dist}}), and that the builder writes {project.Plugin}."
                 : "fix the error shown above (the full output is in the log: --log <file>) and run again.";
-            stdout.WriteLine($"RESULT: FAILED, the plugin wasn't built. Fix: {fix}");
+            var left = File.Exists(plugin) ? $"the builder left a {project.Plugin} but didn't end OK, so pack and zip refuse it" : "the plugin wasn't built";
+            stdout.WriteLine($"RESULT: FAILED, {left}. Fix: {fix}");
             return ExitCodes.Failed;
         }
         stdout.WriteLine($"built    {plugin} ({new FileInfo(plugin).Length} bytes)");

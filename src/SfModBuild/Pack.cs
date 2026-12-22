@@ -54,6 +54,11 @@ internal static class Pack
     {
         var project = Common.LoadProject(p, stdout, "CANNOT PACK");
         if (project == null) return ExitCodes.BadInput;
+        if (Common.Unfinished(project) is { } unfinished)
+        {
+            stdout.WriteLine($"RESULT: CANNOT PACK ({unfinished}).");
+            return ExitCodes.BadInput;
+        }
         // a voice run that failed or was killed left files in voice.out that may be a rejected recording
         if (project.Voice is { } voice && Voice.UnfinishedMark(voice) is var mark && File.Exists(mark))
         {
