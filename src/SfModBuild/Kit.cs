@@ -173,7 +173,7 @@ internal static class Kit
         var problems = new List<string>();
         var names = Zip.ZipPaths(project).Select(x => Path.GetFileName(x)!).ToList();
         if (!names.Contains(zipName, StringComparer.OrdinalIgnoreCase))
-            problems.Add($"{zipName} isn't a zip this project makes at version {project.Version} ({string.Join(", ", names)}), so the kit's version and names could be wrong. Fix: use the sfmod.json the zip was built with");
+            problems.Add($"{zipName} isn't a zip this project makes at version {project.Version} ({string.Join(", ", names)}), so the kit's version and names could be wrong. Fix: use the sfmod.json the zip was built with. If repack wrote it under a new name, rename it to the zip it came from");
         else if (!zipName.Contains(project.Version, StringComparison.Ordinal))
             stdout.WriteLine($"WARNING  {Common.OneLine(zipName)} doesn't have {project.Version}, the version in sfmod.json, in its name, so kit can't tell whether it was built at that version, which goes in the page fields. Check that it was");
 

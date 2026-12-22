@@ -217,11 +217,12 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   `RESULT: OK, dry run: would make 1 edit in 1 file; 4 places left by hand. ...`.
 - Put together an upload: `sf-mod-build kit --site nexus|creations --tested <SHA-256 or checksum file> --out <new
   folder> [--zip <zip>] [--update <last upload's folder>]`, with a `kit` section in `sfmod.json` (README, "Put together
-  an upload"). Ask the person for the hash of the zip they tested; never take it from the zip you are about to kit. Never
-  upload for them. After they say they uploaded: `sf-mod-build kit --archive <kit folder> --to <new folder> --uploaded
-  "<date and link>"`, which moves the kit. Example: on a made-up mod it ends `RESULT: OK, the nexus kit of
-  MyMod-0.1.0.zip is in ...\upload\nexus (7 files). ...`. Exit 0 made or filed, 1 a problem (nothing made or moved; or
-  `RESULT: FILED`, when only the old kit folder is left to delete), 2 couldn't run.
+  an upload"). Ask the person for the hash of the zip they tested; never take it from the zip you are about to kit. A
+  zip from `repack` needs the name of the zip it came from, and the SHA-256 `repack` printed. Never upload for them.
+  After they say they uploaded: `sf-mod-build kit --archive <kit folder> --to <new folder> --uploaded "<date and
+  link>"`, which moves the kit. Example: on a made-up mod it ends `RESULT: OK, the nexus kit of MyMod-0.1.0.zip is in
+  ...\upload\nexus (7 files). ...`. Exit 0 made or filed, 1 a problem (nothing made or moved; or `RESULT: FILED`, when
+  only the old kit folder is left to delete), 2 couldn't run.
 - Copy a mod's shared files to the folder the person publishes: `sf-mod-build public-copy --to <folder> [--write]`, with
   a `publicCopy` section (`files`, `leaveOut`, `own`, `ignored`, `words`). Without `--write` it only lists: show the
   person the list, and add `--write` only when they agree. It never deletes, commits or publishes; when it names a file

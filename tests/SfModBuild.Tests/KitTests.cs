@@ -152,6 +152,24 @@ public class KitTests
         Assert.Contains("holds Other.esm, and this project's is MyMod.esm", o);
     }
 
+    [Fact]
+    public void AZipRepackNamedAnewIsToldWhichNameToTake()
+    {
+        using var t = new TempDir();
+        MakeMod(t);
+        var fixedZip = P(t.Path, "MyMod-1.1.0-r2.zip");
+        Assert.Equal(0, RunApp(out _, "repack", P(t.Path, "MyMod-1.1.0.zip"), "--set", "README-MyMod.md=" + t.File("README.md", "read me, please"), "--out", fixedZip));
+        var sha = Zip.Sha256(fixedZip);
+        Assert.Equal(1, Kit(out var o, t, "nexus", sha, "--zip", fixedZip));
+        Assert.Contains("If repack wrote it under a new name, rename it to the zip it came from", o);
+        // and that fix works
+        var renamed = P(t.Path, "fixed", "MyMod-1.1.0.zip");
+        Directory.CreateDirectory(P(t.Path, "fixed"));
+        File.Move(fixedZip, renamed);
+        Assert.Equal(0, Kit(out o, t, "nexus", sha, "--zip", renamed));
+        Assert.Equal(sha, Zip.Sha256(P(t.Path, "kit", "MyMod-1.1.0.zip")));
+    }
+
     [Theory]
     [InlineData("{name}.zip", true)]
     [InlineData("{name}-{version}.zip", false)]

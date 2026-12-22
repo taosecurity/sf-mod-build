@@ -1219,7 +1219,9 @@ what each site gets; every key is optional:
   name, because `--update` finds the last upload's text by its name).
 - `--tested` is the SHA-256 the zip had when you tested it (`zip` prints it), or a checksum file. A zip with another
   hash stops the kit. `--zip` picks the zip (a part's zip needs it). A zip without `sfmod.json`'s version in
-  its name (`zip.name`) gets a WARNING, because `kit` can't tell whether it was built at that version.
+  its name (`zip.name`) gets a WARNING, because `kit` can't tell whether it was built at that version. A zip that
+  `repack` wrote needs the name of the zip it came from (rename it, or give `repack --out` that name in another
+  folder) and its own SHA-256, which `repack` prints.
 - For Nexus the zip goes in as it is. For Creations the plugin and archives come out of the zip byte for byte, and
   with `"xbox": true` the `_xbox` and `_ps` archives come from creations-out, once its other files are proved to be
   the zip's. An Xbox archive made from other `assets.xboxTextures` files isn't noticed, because the zip has no copy.
