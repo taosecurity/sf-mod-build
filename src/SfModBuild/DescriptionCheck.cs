@@ -24,14 +24,14 @@ internal static class DescriptionCheck
 
     static readonly Regex Tag = new(
         @"\[/?(?:b|i|u|s|url|color|size|font|list|center|left|right|quote|img|youtube|spoiler|heading|line|code)(?:=[^\[\]\n]*)?\]|\[/?\*\]",
-        RegexOptions.IgnoreCase);
-    static readonly Regex CodeBlock = new(@"(?<=\[code(?:=[^\[\]\n]*)?\]).*?(?=\[/code\])", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-    static readonly Regex ListTag = new(@"\[list(?:=[^\[\]\n]*)?\]|\[/list\]", RegexOptions.IgnoreCase);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex CodeBlock = new(@"(?<=\[code(?:=[^\[\]\n]*)?\]).*?(?=\[/code\])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline);
+    static readonly Regex ListTag = new(@"\[list(?:=[^\[\]\n]*)?\]|\[/list\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     // a picture or video: what its tags hold, on one line or more, is an address or ID, not text on the page
-    static readonly Regex Media = new(@"\[(img|youtube)(?:=[^\[\]\n]*)?\][^\[\]]*\[/\1\]", RegexOptions.IgnoreCase);
+    static readonly Regex Media = new(@"\[(img|youtube)(?:=[^\[\]\n]*)?\][^\[\]]*\[/\1\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     // the tags that stay within a line; the page starts a new line at every other one
-    static readonly Regex InlineTag = new(@"^\[/?(?:b|i|u|s|url|color|size|font|img)\b", RegexOptions.IgnoreCase);
+    static readonly Regex InlineTag = new(@"^\[/?(?:b|i|u|s|url|color|size|font|img)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     static int Cannot(TextWriter stdout, string why)
     {
@@ -178,7 +178,7 @@ internal static class DescriptionCheck
         return found.OrderBy(x => x.Line == 0 ? int.MaxValue : x.Line).ToList();
     }
 
-    static readonly Regex Break = new(@"<br\s*/?>", RegexOptions.IgnoreCase);
+    static readonly Regex Break = new(@"<br\s*/?>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     static readonly Regex Word = new(@"\S+");
 
     /// <summary>The text's sentences without BBCode tags and line breaks, each with the line it starts on. A sentence

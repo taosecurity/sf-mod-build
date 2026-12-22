@@ -654,6 +654,7 @@ public class PartsTests
         using (t)
         {
             env.Vars["LOCALAPPDATA"] = t.Dir("appdata");
+            env.Vars["XDG_DATA_HOME"] = Path.Combine(t.Path, "appdata");
             var vanilla = Path.Combine(game, "Tools", "ContentResources.zip");
             File.Delete(vanilla);
             using (var z = ZipFile.Open(vanilla, ZipArchiveMode.Create))
@@ -691,6 +692,26 @@ public class PartsTests
             t.Dir(Path.Combine("mod", "creations-out", "Notes"));
             Assert.Equal(ExitCodes.BadInput, RunApp(env, out output, "pack", sfmod, "--game", game));
             Assert.Contains("holds \"Notes\" (a folder), which sf-mod-build didn't make", output);
+        }
+    }
+
+    /// <summary>A file of dist's that is no plugin or archive goes into the main plugin's set, so a file of that name
+    /// beside the sets is the user's, and one in the main set is about to be replaced.</summary>
+    [Fact]
+    public void WithASetPerPluginDistsOtherFilesAreExpectedOnlyInTheMainSet()
+    {
+        var (t, sfmod, game, env) = SetupOwn(Json(OwnExtra + ", " + Patch, XboxOn));
+        using (t)
+        {
+            t.File(Path.Combine("mod", "dist", "notes.txt"), "the builder's");
+            var mine = t.File(Path.Combine("mod", "creations-out", "notes.txt"), "the user's");
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "pack", sfmod, "--game", game));
+            Assert.Contains("holds \"notes.txt\", which sf-mod-build didn't make", output);
+            Assert.Equal("the user's", File.ReadAllText(mine));
+            File.Delete(mine);
+            t.File(Path.Combine("mod", "creations-out", "MyMod", "notes.txt"), "an old copy");
+            Assert.True(RunApp(env, out output, "pack", sfmod, "--game", game) == ExitCodes.Ok, output);
+            Assert.Equal("the builder's", File.ReadAllText(Mod(t, "creations-out", "MyMod", "notes.txt")));
         }
     }
 

@@ -144,14 +144,16 @@ internal static class Pack
                 return $"the creations-out folder {folder} is a link or junction to {to}, so pack would delete files wherever it points. Fix: in {project.File}, set \"creationsOut\" to a real folder of its own, for example \"creations-out\"";
             var foreign = new List<string>();
             var sets = SetFolders(project);
+            var fromDist = Directory.Exists(project.Dist) ? Directory.GetFiles(project.Dist).Where(Common.Shippable).Select(f => Path.GetFileName(f)) : Array.Empty<string>();
+            // with a set per plugin, dist's other files go into the main plugin's folder, so one of those names at the top is the user's
+            IEnumerable<string> FromDist(bool copiedHere) => copiedHere ? fromDist : Array.Empty<string>();
             foreach (var set in sets)
             {
-                SortCreations(project, set, set.Name + Path.DirectorySeparatorChar, Array.Empty<string>(), Array.Empty<string>(), delete, foreign);
+                SortCreations(project, set, set.Name + Path.DirectorySeparatorChar, FromDist(project.CreationsSplit && Common.Same(set.Name, project.PluginBase)), Array.Empty<string>(), delete, foreign);
                 // a plugin that has no folder any more: it goes after its files
                 if (!project.CreationsSplit || !project.CreationsSets.Contains(set.Name, StringComparer.OrdinalIgnoreCase)) delete.Add(set);
             }
-            var fromDist = Directory.Exists(project.Dist) ? Directory.GetFiles(project.Dist).Where(Common.Shippable).Select(f => Path.GetFileName(f)) : Array.Empty<string>();
-            SortCreations(project, d, "", fromDist, sets.Select(s => s.Name), delete, foreign);
+            SortCreations(project, d, "", FromDist(!project.CreationsSplit), sets.Select(s => s.Name), delete, foreign);
             if (foreign.Count == 0) return null;
             delete.Clear();
             return $"the creations-out folder {folder} holds {string.Join(", ", foreign)}, which sf-mod-build didn't make, and pack deletes only the mod's own plugins and archives (the names sfmod.json gives) and what earlier builds made there, so nothing was deleted. "

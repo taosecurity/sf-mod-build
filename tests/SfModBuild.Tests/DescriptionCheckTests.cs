@@ -1,4 +1,6 @@
+using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace SfModBuild.Tests;
@@ -209,6 +211,17 @@ public class DescriptionCheckTests
     {
         var code = RunCheck(out var output, text, "{ \"strayBrackets\": true }", live);
         Assert.True(code == 0, output);
+    }
+
+    /// <summary>On a PC set to Turkish, "i" doesn't match "I" without CultureInvariant, so [LIST] was no tag. A pattern
+    /// keeps the culture it was made in, so the test looks at the options.</summary>
+    [Fact]
+    public void Tags_in_capitals_are_read_the_same_in_every_language()
+    {
+        var patterns = typeof(DescriptionCheck).GetFields(BindingFlags.Static | BindingFlags.NonPublic)
+            .Where(f => f.FieldType == typeof(Regex)).Select(f => (f.Name, ((Regex)f.GetValue(null)!).Options)).ToList();
+        Assert.Contains(patterns, p => p.Name == "Tag");
+        Assert.All(patterns, p => Assert.True(!p.Options.HasFlag(RegexOptions.IgnoreCase) || p.Options.HasFlag(RegexOptions.CultureInvariant), p.Name));
     }
 
     /// <summary>A file in an older editor's Windows-1252 can't be read right, so it is refused, not checked without its marks.</summary>
