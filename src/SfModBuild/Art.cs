@@ -116,7 +116,8 @@ internal static class Art
         var problems = new List<string>();
         SKTypeface? title = null, text = null;
         if (art.Pictures.Any(p => p.Title != null)) title = Face(art.Font, "art.font", 700, problems);
-        if (art.Pictures.Any(p => p.Title?.Subtitle != null || p.Caption != null)) text = Face(art.TextFont, art.TextFont == art.Font ? "art.font" : "art.textFont", 700, problems);
+        // the same font isn't read again when it had a problem, so that is said once
+        if ((problems.Count == 0 || art.TextFont != art.Font) && art.Pictures.Any(p => p.Title?.Subtitle != null || p.Caption != null)) text = Face(art.TextFont, art.TextFont == art.Font ? "art.font" : "art.textFont", 700, problems);
         var (changes, same) = (new List<PublicCopy.Change>(), 0);
         if (problems.Count == 0)
             foreach (var p in art.Pictures)

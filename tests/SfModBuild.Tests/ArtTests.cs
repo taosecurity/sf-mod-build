@@ -347,6 +347,14 @@ public class ArtTests
         t.File("mod/sfmod.json", start + ", \"art\": { \"pictures\": [" + Picture("nexus-main", "a.png", Title) + "] } }");
         Assert.Equal(1, Art(out o, t));
         Assert.Contains("a title or a caption but no art.font", o);
+        // titles and captions that use one font: its problem is one problem
+        t.File("mod/sfmod.json", start + ", \"art\": { \"pictures\": [" + Picture("nexus-main", "a.png", Title) + ", " + Picture("nexus-main", "b.png", "\"caption\": \"The new door\"") + "] } }");
+        Assert.Equal(1, Art(out o, t));
+        Assert.Contains("NO PICTURES (1 problem;", o);
+        t.File("mod/sfmod.json", start + ", \"art\": { \"font\": \"gone.ttf\", \"pictures\": [" + Picture("nexus-main", "a.png", Title) + ", " + Picture("nexus-main", "b.png", "\"caption\": \"The new door\"") + "] } }");
+        Assert.Equal(1, Art(out o, t));
+        Assert.Contains("gone.ttf (art.font)", o);
+        Assert.Contains("NO PICTURES (1 problem;", o);
     }
 
     [Fact]
