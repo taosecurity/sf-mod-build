@@ -221,6 +221,17 @@ internal static class Compile
     /// leaves it, and pack refuses: a compiler stopped while it writes leaves a .pex that is cut short.</summary>
     public static string UnfinishedMark(SfModProject project) => Path.Combine(project.Stage, "compile-unfinished.txt");
 
+    /// <summary>Writes that mark. Null when done, else why not.</summary>
+    static string? MarkUnfinished(SfModProject project)
+    {
+        try
+        {
+            File.WriteAllText(UnfinishedMark(project), "sf-mod-build compile was writing the files here and hasn't ended OK since, so pack refuses them. Run sf-mod-build compile again: it deletes this file when it ends OK.\n");
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return $"{UnfinishedMark(project)} can't be written: {e.Message}"; }
+    }
+
     /// <summary>Empties the stage folder, then compiles each script in turn, stopping at the first failure. With
     /// <paramref name="checkOut"/> (compile --check-only), compiles into that folder instead and leaves the stage alone.</summary>
     public static int CompileAll(SfModProject project, IReadOnlyList<ScriptToCompile> scripts, string compiler, string vanillaSource, IHostEnv env, TextWriter stdout, string? gameFolder = null, string? checkOut = null)
@@ -246,7 +257,10 @@ internal static class Compile
         // Common.Empty also refuses when the --log file is inside stage
         else if (Common.Empty(project.Stage) is { } emptyError)
         {
-            stdout.WriteLine($"RESULT: CANNOT COMPILE ({emptyError}).");
+            // what couldn't be deleted (an old or cut .pex another program has open) may be all pack asks for, and the mark
+            // of an earlier run is gone with the rest; a --log file in the stage stopped it before it changed anything
+            var unmarked = Directory.Exists(project.Stage) && Common.LogIn(project.Stage) == null ? MarkUnfinished(project) : null;
+            stdout.WriteLine($"RESULT: CANNOT COMPILE ({emptyError}{(unmarked != null ? $"; {unmarked}, so don't run pack before compile ends OK" : "")}).");
             return ExitCodes.BadInput;
         }
         var root = checkOut ?? project.Stage;
@@ -269,13 +283,11 @@ internal static class Compile
                 return ExitCodes.BadInput;
             }
 
-        if (checkOut == null)
-            try { File.WriteAllText(UnfinishedMark(project), "sf-mod-build compile was writing the files here and hasn't ended OK since, so pack refuses them. Run sf-mod-build compile again: it deletes this file when it ends OK.\n"); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                stdout.WriteLine($"RESULT: CANNOT COMPILE ({UnfinishedMark(project)} can't be written: {e.Message}). Fix: check that this account can write to {root}.");
-                return ExitCodes.BadInput;
-            }
+        if (checkOut == null && MarkUnfinished(project) is { } markError)
+        {
+            stdout.WriteLine($"RESULT: CANNOT COMPILE ({markError}). Fix: check that this account can write to {root}.");
+            return ExitCodes.BadInput;
+        }
 
         var total = jobs.Sum(j => j.Scripts.Count);
         var n = 0;

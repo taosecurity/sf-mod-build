@@ -120,8 +120,8 @@ public partial class PluginPackTests
         }
     }
 
-    // a killed run writes nothing more, so dist stays as it was then: no made list, and files only the builder or the
-    // step can name
+    // a killed run writes nothing more, so dist stays as it was then, with no made list: the names of what earlier builds
+    // made are in the mark, where a builder that empties dist can't delete them
     [Theory]
     [InlineData("builder", "good")]
     [InlineData("step", "good")]
@@ -134,16 +134,6 @@ public partial class PluginPackTests
         {
             var tested = GoodBuild(t, sfmod, game, env);
             Kill(t, env, how, at, "plugin", sfmod, "--game", game);
-            // a builder that emptied dist deleted the list of what earlier builds made too, so the author moves its files out
-            if (how != "good")
-            {
-                Assert.True(File.Exists(Mark(t)));
-                foreach (var command in new[] { "pack", "zip" }) Assert.Equal(ExitCodes.BadInput, RunApp(env, out _, command, sfmod));
-                Assert.Equal(ExitCodes.BadInput, RunApp(env, out var named, "plugin", sfmod, "--game", game));
-                Assert.Contains("holds \"MyMod.ini\"", named);
-                Assert.Contains("in a run that was stopped", named);
-                foreach (var f in Directory.GetFiles(Mod(t, "dist"), "MyMod*.*").Where(f => !f.EndsWith(".esm"))) File.Delete(f);
-            }
             AssertRefusedUntilPluginEndsOk(t, sfmod, game, env, tested);
         }
     }
@@ -181,9 +171,10 @@ public partial class PluginPackTests
             Kill(t, env, "good", at, step, sfmod, "--game", game);
             var mine = t.File(Path.Combine("mod", "dist", "my-notes.txt"), "the user's");
             var folder = t.File(Path.Combine("mod", "dist", "backup", "old.esm"), "the user's too");
-            if (step == "pack") RunOk(env, "pack", sfmod, "--game", game);   // it doesn't take them for the build's either
+            if (at == "archive2") RunOk(env, "pack", sfmod, "--game", game);   // it doesn't take them for the build's either
             Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "plugin", sfmod, "--game", game));
-            Assert.Contains("holds \"backup\" (a folder), \"my-notes.txt\", which", output);   // and none of the build's own files
+            // nothing can tell the file a killed afterPack command made from the user's, so it is named too
+            Assert.Contains($"holds {(at == "afterPack" ? "\"MyMod_table.txt\", " : "")}\"backup\" (a folder), \"my-notes.txt\", which", output);
             Assert.Contains("so nothing was deleted", output);
             Assert.Equal("the user's", File.ReadAllText(mine));
             Assert.Equal("the user's too", File.ReadAllText(folder));
@@ -192,16 +183,65 @@ public partial class PluginPackTests
 
             File.Delete(mine);
             Directory.Delete(Mod(t, "dist", "backup"), recursive: true);
+            if (at == "afterPack") File.Delete(Mod(t, "dist", "MyMod_table.txt"));
             Assert.Equal(tested, GoodBuild(t, sfmod, game, env));
         }
     }
 
-    // pack ended OK without the command, and zip then shipped the file it had left half written
+    // a builder that stopped writing a file: the name is the user's from then on. The next build deleted their file
+    [Fact]
+    public void AFileOfTheUsersWithTheNameOfOneAnEarlierBuildMadeIsKept()
+    {
+        var (t, sfmod, game, env) = SetupUnfinished();
+        using (t)
+        {
+            GoodBuild(t, sfmod, game, env);
+            var steered = env.ExecResult!;
+            env.ExecResult = (exe, args, dir) =>
+            {
+                var r = steered(exe, args, dir);
+                if (Path.GetFileNameWithoutExtension(exe) == "dotnet") File.Delete(Mod(t, "dist", "MyMod.ini"));
+                return r;
+            };
+            RunOk(env, "plugin", sfmod, "--game", game);
+            var mine = t.File(Path.Combine("mod", "dist", "MyMod.ini"), "the user's");
+            RunOk(env, "pack", sfmod, "--game", game);
+            RunOk(env, "zip", sfmod);
+            Assert.Equal(ExitCodes.BadInput, RunApp(env, out var output, "plugin", sfmod, "--game", game));
+            Assert.Contains("holds \"MyMod.ini\", which", output);
+            Assert.Equal("the user's", File.ReadAllText(mine));
+        }
+    }
+
+    // a builder may need an empty output folder, or list or pack everything in it
+    [Fact]
+    public void TheBuilderFindsNothingOfAnEarlierBuildInDist()
+    {
+        var (t, sfmod, game, env) = SetupUnfinished();
+        using (t)
+        {
+            GoodBuild(t, sfmod, game, env);
+            var steered = env.ExecResult!;
+            string[]? found = null;
+            env.ExecResult = (exe, args, dir) =>
+            {
+                if (Path.GetFileNameWithoutExtension(exe) == "dotnet") found = Directory.GetFileSystemEntries(Mod(t, "dist"));
+                return steered(exe, args, dir);
+            };
+            RunOk(env, "plugin", sfmod, "--game", game);
+            Assert.Empty(found!);
+        }
+    }
+
+    // pack ended OK, and zip then shipped the file the command had left half written: once a command has started, only a
+    // new dist is sure to be clean, also when just the command's own script was corrected ("the same")
     [Theory]
+    [InlineData("the same", false)]
+    [InlineData("the same", true)]
     [InlineData("taken out", false)]
     [InlineData("taken out", true)]
     [InlineData("changed", false)]
-    public void AFailedAfterPackCommandThatIsGoneFromTheProjectNeedsABuild(string what, bool killed)
+    public void AFailedAfterPackCommandNeedsABuild(string what, bool killed)
     {
         var (t, sfmod, game, env) = SetupUnfinished();
         using (t)
@@ -213,25 +253,31 @@ public partial class PluginPackTests
             {
                 env.ExecResult = Steered(t, "afterPack");
                 Assert.Equal(ExitCodes.Failed, RunApp(env, out var failed, "pack", sfmod, "--game", game));
-                Assert.Contains("after a change to the command, run sf-mod-build build", failed);
-                // and a second pack that fails before its commands doesn't make zip or pack forget the first
-                env.ExecResult = Steered(t, "archive2");
-                Assert.Equal(ExitCodes.Failed, RunApp(env, out _, "pack", sfmod, "--game", game));
+                Assert.Contains("and run sf-mod-build build.", failed);
                 env.ExecResult = Steered(t, "good");
             }
             const string command = "[\"python\", \"table.py\", \"{dist}\"]";
             var json = File.ReadAllText(sfmod);
             Assert.Contains(command, json);
-            File.WriteAllText(sfmod, json.Replace(command, what == "changed" ? "[\"python\", \"other.py\", \"{dist}\"]" : ""));
+            if (what != "the same") File.WriteAllText(sfmod, json.Replace(command, what == "changed" ? "[\"python\", \"other.py\", \"{dist}\"]" : ""));
+            // the mark holds no command: with a relative program that would be the full path of the mod's folder
+            Assert.DoesNotContain("table.py", File.ReadAllText(Mark(t)));
             foreach (var step in new[] { new[] { "pack", sfmod, "--game", game }, new[] { "zip", sfmod }, new[] { "kit", sfmod, "--site", "nexus", "--tested", tested, "--out", Mod(t, "up") } })
             {
                 Assert.Equal(ExitCodes.BadInput, RunApp(env, out var refused, step));
-                Assert.Contains("no longer has the steps.afterPack command it ran (python table.py {dist})", refused);
-                Assert.Contains("Fix: run sf-mod-build build", refused);
+                Assert.Contains("(the last pack step didn't end OK in its steps.afterPack commands", refused);
+                Assert.Contains("run sf-mod-build build", refused);
             }
             Assert.Equal(tested, Zip.Sha256(Mod(t, "MyMod-0.1.0.zip")));
 
-            // what build runs: plugin makes dist again
+            // what build runs: plugin makes dist again. A killed command's file is on no list, so it is named first
+            if (killed)
+            {
+                Assert.Equal(ExitCodes.BadInput, RunApp(env, out var named, "plugin", sfmod, "--game", game));
+                Assert.Contains("holds \"MyMod_table.txt\", which", named);
+                Assert.Contains("in a run that was stopped", named);
+                File.Delete(Mod(t, "dist", "MyMod_table.txt"));
+            }
             RunOk(env, "plugin", sfmod, "--game", game);
             Assert.False(File.Exists(Mark(t)));
             Assert.False(File.Exists(Mod(t, "dist", "MyMod_table.txt")));
@@ -266,7 +312,8 @@ public partial class PluginPackTests
     [InlineData("afterPack", true)]
     public void ZipAndKitRefuseWhatAFailedOrKilledPackLeft(string at, bool killed)
     {
-        foreach (var next in new[] { "pack", "plugin" })
+        // once a command has started, pack can't run again by itself (AFailedAfterPackCommandNeedsABuild)
+        foreach (var next in at == "afterPack" ? new[] { "plugin" } : new[] { "pack", "plugin" })
         {
             var (t, sfmod, game, env) = SetupUnfinished();
             using (t)
@@ -285,11 +332,12 @@ public partial class PluginPackTests
                 {
                     Assert.Equal(ExitCodes.BadInput, RunApp(env, out var refused, command));
                     Assert.Contains("(the last pack step didn't end OK", refused);
-                    Assert.Contains("run sf-mod-build pack until it ends OK", refused);
+                    Assert.Contains(at == "afterPack" ? "run sf-mod-build build" : "run sf-mod-build pack until it ends OK", refused);
                 }
                 Assert.Equal(tested, Zip.Sha256(Mod(t, "MyMod-0.1.0.zip")));
 
-                // nothing is deleted by hand: pack may run again, and so may plugin, whose dist holds the command's file
+                // pack may run again, and so may plugin, whose dist holds the command's file (on no list after a kill)
+                if (killed && at == "afterPack") File.Delete(Mod(t, "dist", "MyMod_table.txt"));
                 RunOk(env, next, sfmod, "--game", game);
                 if (next == "plugin") Assert.False(File.Exists(Mod(t, "dist", "MyMod_table.txt")));
                 RunOk(env, "pack", sfmod, "--game", game);
@@ -605,6 +653,28 @@ public partial class VoiceTests
         Assert.Equal(tested, Zip.Sha256(r.Mod("MyMod-0.1.0.zip")));
     }
 
+    // compile deleted its mark with the rest of the stage, and left the .pex it couldn't delete: pack then took it
+    [Fact]
+    public void PackRefusesAPexThatCompileCouldNotDelete()
+    {
+        using var r = FamilyRig();
+        BuildFamily(r, r.Env.ExecResult!);
+        var pex = r.Mod(".build", "stage", "Scripts", "MYM", "Alpha.pex");
+        var folder = Path.GetDirectoryName(pex)!;
+        // an open file can't be deleted on Windows; elsewhere, one in a read-only folder
+        using (var open = OperatingSystem.IsWindows() ? new FileStream(pex, FileMode.Open, FileAccess.Read, FileShare.Read) : null)
+        {
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            Assert.True(Command(r, "compile", "", out var output) == ExitCodes.BadInput, output);
+            Assert.Contains("can't be emptied", output);
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        Assert.True(File.Exists(pex));
+        Assert.Equal(ExitCodes.BadInput, Command(r, "pack", "", out var refused));
+        Assert.Contains("(the last compile didn't end OK", refused);
+        BuildFamily(r, r.Env.ExecResult!);
+    }
+
     [Theory]
     [InlineData("compile", "voice ok, pack refuses, zip ok, kit ok")]
     [InlineData("plugin", "voice refuses, pack refuses, zip refuses, kit refuses")]
@@ -612,7 +682,7 @@ public partial class VoiceTests
     [InlineData("voice", "pack refuses, zip ok, kit ok")]
     [InlineData("voice: Wwise makes nothing", "pack refuses, zip ok, kit ok")]
     [InlineData("pack", "voice ok, pack ok, zip refuses, kit refuses")]
-    [InlineData("steps.afterPack", "voice ok, pack ok, zip refuses, kit refuses")]
+    [InlineData("steps.afterPack", "voice ok, pack refuses, zip refuses, kit refuses")]
     public void NoStepByItselfEndsOkWithWhatAStoppedStepLeft(string stopped, string table)
     {
         foreach (var killed in new[] { false, true })

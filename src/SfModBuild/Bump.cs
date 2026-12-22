@@ -290,6 +290,7 @@ internal static class Bump
         foreach (var path in search)
         {
             if (Log.FilePath is { } log && Common.Same(Path.GetFullPath(path), log)) continue;
+            if (Common.Same(Common.Full(path), Common.UnfinishedMark(project))) continue;   // a failed step's mark, never edited by hand
             var rel = Path.GetRelativePath(project.Folder, path);
             var shown = Common.OneLine(rel);
             var text = files.FirstOrDefault(f => Common.Same(f.Path, path))?.Edited();

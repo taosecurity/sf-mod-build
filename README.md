@@ -283,7 +283,8 @@ plugin like `MyMod-backup.esm`, `plugin` deletes nothing and stops with exit 2, 
 
 Move them out of dist. The first build after you update from 0.3.0 or earlier may name your builder's own extra
 files this way once, because those versions left no list; delete them and run again. The same goes for a file that your
-builder or a step made for the first time in a run that was stopped. The list never goes in the zip or the Creations set.
+builder or a step made in a run that was stopped, when the last build didn't list it. The list never goes in the zip or
+the Creations set.
 
 ### What creations-out may hold
 
@@ -317,21 +318,23 @@ leaves a small mark file:
 |---|---|---|
 | `compile-unfinished.txt` in the stage folder | `compile` (not `--check-only`) | `pack` |
 | `dist-unfinished.txt` beside the dist folder | `plugin`, with its `steps.afterPlugin` commands | `voice`, `pack`, `zip`, `kit` |
-| `voice-unfinished.txt` in `voice.out` | `voice`, once it has a line to make, also when Wwise then makes none | `pack` |
-| `dist-unfinished.txt` beside the dist folder | `pack`, with its `steps.afterPack` commands | `zip`, `kit` |
+| `voice-unfinished.txt` in `voice.out` | `voice`, once it has a line to make and has found Wwise, also when Wwise then makes none | `pack` |
+| `dist-unfinished.txt` beside the dist folder | `pack`, with its `steps.afterPack` commands | `zip`, `kit`, and `pack` itself once one of the commands had started |
 
 To clear a mark, run the step it names until it ends OK and then the steps after it, or run `build`. You don't delete
 a mark by hand. A step that is refused before it starts (a missing program, a mistake in `sfmod.json`, a file of yours in
-dist) leaves none. No mark goes in a zip or a Creations set.
+dist) leaves none, so the steps after it still run: when `voice` can't find Wwise, `pack` and `zip` by themselves go on
+without the new lines. No mark goes in a zip or a Creations set. Projects made before 0.12.1 should add
+`dist-unfinished.txt` (your dist folder's name, then `-unfinished.txt`) to `.gitignore`.
 
 - After a failed `compile` or `voice`, `zip` and `kit` run by themselves still take the archives of the last `pack` that
   ended OK. That is on purpose: those are whole, and hold nothing of the failed run. They are older than your sources, so
   both print a WARNING that names the failed step and says so. The `RESULT` line and the exit code (0) stay the same. To
   get your newest files, run that step until it ends OK, then `pack` and `zip`. When there is no such archive in dist,
   `zip` refuses (exit 2).
-- When a `steps.afterPack` command failed or was stopped and you then change it in `sfmod.json` or take it out, `pack`,
-  `zip` and `kit` refuse until you run `build` (or `plugin`, then the steps after it). Only that clears what the old
-  command left in dist.
+- When a `steps.afterPack` command failed or was stopped, `pack`, `zip` and `kit` refuse until you run `build` (or
+  `plugin`, then the steps after it). Only that clears what the command left in dist. When it was stopped, `plugin` may
+  name a file it had made there, because nothing tells it from one of yours: delete it and run again.
 - A file you put in dist after a step failed or was stopped is still yours: `plugin` names it and deletes nothing.
 
 ## The project file, sfmod.json
@@ -447,9 +450,9 @@ in dist, checking the archives) still builds with one `sf-mod-build build`.
 - A command that exits with anything but 0 stops `plugin` or `pack` (exit 1, and `build` stops there too), and the
   RESULT line names the command, for example
   `RESULT: FAILED at steps.afterPack[1] (python.exe exited with code 3)`. The commands after it don't run, and a
-  failed builder or Archive2 run skips the steps. If you change or take out a `steps.afterPack` command that failed, run
-  `build` next.
-- A command can't run `sf-mod-build zip` or `kit` itself: its own step hasn't ended yet, so they refuse.
+  failed builder or Archive2 run skips the steps. After a `steps.afterPack` command failed, correct it and run `build`.
+- A command can't run `sf-mod-build zip` or `kit` itself: its own step hasn't ended yet, so they refuse. For the same
+  reason a `steps.afterPlugin` command can't run `voice` or `pack`, and a `steps.afterPack` command can't run `pack`.
 - A file that a step (or the builder) makes and that should ship goes in dist, because zip takes dist's files as
   they are (with `"xbox": true`, see [Limits](#limits) for afterPack); a step can rename it there. `zip.files` takes only files that are there before the build, since
   `validate` checks that each one exists.
@@ -1401,7 +1404,6 @@ Alpine. The other commands don't need it.
 - `retarget` leaves out a UTF-16 project file that has no byte-order mark, and only the log says so (`--verbose`): save it as UTF-8.
 - `retarget` skips folders that start with "." apart from the top folder's `.github\workflows` (so `.config` and
   `.devcontainer` are not looked at), and folders `kit` made.
-- When a builder that itself empties dist is stopped, `plugin` no longer knows what earlier builds made there. It names those files, other than the mod's own plugins and archives: delete them and run again.
 - The voice cache hash leaves out the Wwise project and face-set files, and the Creation Kit project copy is remade only when `Starfield.wproj` changes. Delete `.build\voice` after changing either.
 - A `WWISEROOT` that points at another Wwise version wins over an installed 2021.1; a WARNING names it.
 - `doctor`'s lip item doesn't check the `.facefx` files, and a line with no letters, such as "...", still goes to LipGenerator.

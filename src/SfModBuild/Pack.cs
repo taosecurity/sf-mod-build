@@ -51,7 +51,7 @@ internal static class Pack
         var project = Common.LoadProject(p, TextWriter.Null, "");
         return Common.TrackDist(project?.Dist,
             () => Steps.After("afterPack", p, env, stdout, "CANNOT PACK", o => PackProject(p, env, o),
-                starting: c => Common.BeginCommand(project!, c), done: () => project == null ? null : Common.EndMark(project)),
+                starting: () => Common.BeginCommand(project!), done: () => project == null ? null : Common.EndMark(project)),
             project);
     }
 
@@ -112,7 +112,7 @@ internal static class Pack
         // every .pex is there, but the last one may be cut short
         if ((project.Scripts != null || project.Parts.Any(x => x.Scripts != null)) && File.Exists(Compile.UnfinishedMark(project)))
         {
-            stdout.WriteLine($"RESULT: CANNOT PACK (the last compile didn't end OK, so a compiled script in {project.Stage} may be cut short; it left {Compile.UnfinishedMark(project)}). Fix: run sf-mod-build compile until it ends OK, then pack again (sf-mod-build build does both).");
+            stdout.WriteLine($"RESULT: CANNOT PACK (the last compile didn't end OK, so a compiled script in {project.Stage} may be old or cut short; it left {Compile.UnfinishedMark(project)}). Fix: run sf-mod-build compile until it ends OK, then pack again (sf-mod-build build does both).");
             return ExitCodes.BadInput;
         }
         // only ready archives to copy (archives entries with "file"): Archive2 never runs, so it isn't needed, and a game that
@@ -501,13 +501,13 @@ internal static class Pack
             if (project.CreationsSplit)
             {
                 Directory.CreateDirectory(project.CreationsOut);
-                Common.RecordMade(project.CreationsOut, project.CreationsSets, Common.Earlier.Go);
+                Common.RecordMade(project.CreationsOut, project.CreationsSets, add: false);
             }
             foreach (var set in sets)
             {
                 Directory.CreateDirectory(set.Folder);
                 // listed before anything is written, so a copy or Archive2 run that fails still leaves its file listed
-                Common.RecordMade(set.Folder, set.Copies.Concat(set.Jobs.Select(j => j.Ba2)).Select(f => Path.GetFileName(f)).Concat(set.PsCopies.Select(c => c.To)), Common.Earlier.Go);
+                Common.RecordMade(set.Folder, set.Copies.Concat(set.Jobs.Select(j => j.Ba2)).Select(f => Path.GetFileName(f)).Concat(set.PsCopies.Select(c => c.To)), add: false);
                 foreach (var f in set.Copies)
                 {
                     Common.CopyFile(f, Path.Combine(set.Folder, Path.GetFileName(f)), overwrite: true);

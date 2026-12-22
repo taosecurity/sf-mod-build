@@ -495,6 +495,7 @@ public class BumpTests
         t.File(".github/workflows/other.yml", "ZIP: MyMod-0.8.7.zip\n");   // not edited, so not searched
         t.File("tools/setup.cfg", "version = 0.8.7\nzip = MyMod-0.8.7.zip\n");
         t.File("README.md", "Version: 0.8.7\nGet MyMod-0.8.7.zip.\n");
+        t.File("dist-unfinished.txt", "MyMod notes 0.8.7.txt\n");   // a failed step's mark, never edited by hand
         Assert.Equal(0, Bump(out var o, t.Path, "0.8.8"));
         Assert.Equal(new[] { $"left     {P(".github", "workflows", "release.yml")}:2: ZIP: MyMod-0.8.7.zip", "left     README.md:2: Get MyMod-0.8.7.zip.", $"left     {P("tools", "setup.cfg")}:2: zip = MyMod-0.8.7.zip" },
             o.Split('\n').Select(l => l.TrimEnd()).Where(l => l.StartsWith("left")).Order(StringComparer.Ordinal));

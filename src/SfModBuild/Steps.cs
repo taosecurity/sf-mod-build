@@ -29,7 +29,7 @@ internal static class Steps
     /// stops it before any work. starting runs before each command, and done when all of it ended OK, before the RESULT
     /// line is written; when one
     /// returns a reason, the step ends with that instead.</summary>
-    public static int After(string list, ParsedArgs p, IHostEnv env, TextWriter stdout, string cannot, Func<TextWriter, int> run, Func<IReadOnlyList<string>, string?>? starting = null, Func<string?>? done = null)
+    public static int After(string list, ParsedArgs p, IHostEnv env, TextWriter stdout, string cannot, Func<TextWriter, int> run, Func<string?>? starting = null, Func<string?>? done = null)
     {
         var project = Common.LoadProject(p, TextWriter.Null, "");
         var commands = project == null ? null : list == "afterPlugin" ? project.AfterPlugin : project.AfterPack;
@@ -47,7 +47,7 @@ internal static class Steps
             gameFolder = game.Folder;
         }
         var values = Values(project, gameFolder);
-        var ready = new List<(IReadOnlyList<string> Command, string Field, string Exe, string Line)>();
+        var ready = new List<(string Field, string Exe, string Line)>();
         for (var i = 0; i < commands.Count; i++)
         {
             var program = commands[i][0];
@@ -57,7 +57,7 @@ internal static class Steps
                 stdout.WriteLine($"RESULT: {cannot} (steps.{list}[{i}]'s program \"{program}\" wasn't found on PATH. Fix: install it or add its folder to PATH, or give its path relative to {project.File}).");
                 return ExitCodes.BadInput;
             }
-            ready.Add((commands[i], $"steps.{list}[{i}]", exe, Plugin.Join(commands[i].Skip(1).Select(a => SfModProject.Expand(a, values)), exe)));
+            ready.Add(($"steps.{list}[{i}]", exe, Plugin.Join(commands[i].Skip(1).Select(a => SfModProject.Expand(a, values)), exe)));
         }
 
         var held = new HoldResult(stdout);
@@ -67,9 +67,9 @@ internal static class Steps
             held.Release();
             return code;
         }
-        foreach (var (command, field, exe, line) in ready)
+        foreach (var (field, exe, line) in ready)
         {
-            if (starting?.Invoke(command) is { } not)
+            if (starting?.Invoke() is { } not)
             {
                 stdout.WriteLine($"RESULT: {cannot} ({not}).");
                 return ExitCodes.BadInput;
@@ -84,7 +84,7 @@ internal static class Steps
                 var what = r.Why != null ? $"couldn't be run: {r.Why}" : $"exited with code {r.ExitCode}";
                 stdout.WriteLine(Common.OneLine($"FAILED   {field} ({name}) {what}"));
                 Common.ShowLastLines(stdout, r.Output, 20);
-                stdout.WriteLine(Common.OneLine($"RESULT: FAILED at {field} ({name} {what}). Fix: fix the error shown above (the full output is in the log: --log <file>), or the command in {project.File}, and run again{(list == "afterPack" ? " (after a change to the command, run sf-mod-build build)" : "")}."));
+                stdout.WriteLine(Common.OneLine($"RESULT: FAILED at {field} ({name} {what}). Fix: fix the error shown above (the full output is in the log: --log <file>), or the command in {project.File}, and run {(list == "afterPack" ? "sf-mod-build build" : "again")}."));
                 return ExitCodes.Failed;
             }
             stdout.WriteLine(Common.OneLine($"ok       {field}"));
