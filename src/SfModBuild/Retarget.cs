@@ -1,13 +1,9 @@
-// sf-mod-build retarget [folder] --from net9.0 --to net10.0 [--sdk <version>] [--package <id>=<version>]... [--write]:
-// moves a .NET tool's folder from one .NET version to the next. It edits only the three kinds of place where the value
-// can mean one thing: TargetFramework, the version of each package named with --package, and the SDK version in
-// .github/workflows and global.json. Every other place that names the old version (docs, output paths, lock files,
-// conditions, lists of targets or SDKs) is listed with its line, since only a restore can make a lock file and only the
-// author knows which text is history. It uses no network, starts no program and never looks up a newest version.
-// Without --write nothing is written.
-// sf-mod-build retarget [folder] --to net10.0 --runtimeconfig <file>: reads the <program>.runtimeconfig.json that ships
-// with the program, says which .NET it needs, and checks README.md and AGENTS.md against it (".NET 10 or later" is
-// true only when the program rolls forward to a newer major version). It writes nothing.
+// sf-mod-build retarget [folder] --from net9.0 --to net10.0 [--sdk <version>] [--write]: moves a .NET tool's folder from
+// one .NET version to the next. It edits only the two kinds of place where the value can mean one thing: TargetFramework,
+// and the SDK version in .github/workflows and global.json. Every other place that names the old version (docs, output
+// paths, lock files, conditions, lists of targets or SDKs) and every package version is listed with its line, since only
+// a restore can make a lock file and only the author knows which text is history. It uses no network, starts no program
+// and never looks up a newest version. Without --write nothing is written.
 // Exit 0 when it edited (or would edit) or found nothing to edit, places left by hand or not; 1 when a problem stopped
 // it; 2 when it can't run (a wrong option or folder).
 using System.Text;
@@ -19,32 +15,24 @@ namespace SfModBuild;
 internal static class Retarget
 {
     public const string Usage =
-        "usage: sf-mod-build retarget [folder] --from <netN.0> --to <netN.0> [--sdk <version>] [--package <id>=<version>]...\n" +
-        "                             [--write] [--verbose] [--log <file>]\n" +
-        "       sf-mod-build retarget [folder] --to <netN.0> --runtimeconfig <file> [--verbose] [--log <file>]\n" +
+        "usage: sf-mod-build retarget [folder] --from <netN.0> --to <netN.0> [--sdk <version>] [--write] [--verbose]\n" +
+        "                             [--log <file>]\n" +
         "  moves a .NET tool's folder (such as a mod's builder) from one .NET version to the next. It edits only:\n" +
         "  - TargetFramework in .csproj, .fsproj, .vbproj, .props and .targets files (net9.0-windows keeps -windows)\n" +
-        "  - the version of each package named with --package (a pin's brackets stay: [0.3.1] becomes [0.8.0])\n" +
-        "  - the SDK version in .github/workflows (dotnet-version: 9.0.x) and global.json: --sdk is the new one. Without\n" +
-        "    --sdk, 9.0.x becomes 10.0.x and an exact version is listed\n" +
+        "  - the SDK version in .github/workflows (dotnet-version, dotnet-sdk-version, DOTNET_VERSION or DOTNET_SDK_VERSION)\n" +
+        "    and global.json: --sdk is the new one. Without --sdk, 9.0.x becomes 10.0.x and an exact version is listed\n" +
         "  Everything else that names the old version is listed with its line for you to change: lock files (only a restore\n" +
-        "  can make them), docs, scripts, output paths, conditions, TargetFrameworks, lists of SDKs, RollForward and the\n" +
-        "  packages you didn't name. CHANGELOG, HISTORY and NOTES files (.md) are history and get one line with a count.\n" +
+        "  can make them), docs, scripts, output paths, conditions, TargetFrameworks, lists of SDKs, RollForward and\n" +
+        "  package versions. CHANGELOG, HISTORY and NOTES files (.md) are history and get one line with a count.\n" +
         "  A workflow that sets up .NET but makes no global.json gets a WARNING with the steps to paste.\n" +
         "  without --write nothing is written: it lists what would change. It uses no network and runs no other program\n" +
         "  skipped folders: ones starting with \".\" (other than .github/workflows), bin, obj, node_modules and dist\n" +
-        "  --runtimeconfig checks the <program>.runtimeconfig.json that ships with the program and writes nothing: it says\n" +
-        "  which .NET the program needs, and a README.md or AGENTS.md in the folder that says \".NET 10 or later\" when the\n" +
-        "  program won't start on a later one is a PROBLEM. Other lines that name a .NET version are listed. A single-file\n" +
-        "  exe has no such file beside it: give the one in bin\\Release\\<version>\\<rid>\\\n" +
-        "  example: sf-mod-build retarget . --from net9.0 --to net10.0 --sdk 10.0.405 --package xunit=2.9.3 --write\n" +
-        "  example: sf-mod-build retarget . --to net10.0 --runtimeconfig bin\\Release\\net10.0\\MyTool.runtimeconfig.json\n" +
-        "  exit codes: 0 edited (or would edit), or nothing to edit, 1 a problem stopped it (nothing written) or the runtime\n" +
-        "  check found one, 2 it couldn't run (a wrong option or folder)";
+        "  example: sf-mod-build retarget . --from net9.0 --to net10.0 --sdk 10.0.405 --write\n" +
+        "  exit codes: 0 edited (or would edit), or nothing to edit, 1 a problem stopped it (nothing written),\n" +
+        "  2 it couldn't run (a wrong option or folder)";
 
     public static readonly ArgSpec Spec = new(
-        new[] { "--from", "--to", "--sdk", "--package", "--runtimeconfig" }, new[] { "--write" },
-        MaxPositionals: 1, Repeatable: new[] { "--package" },
+        new[] { "--from", "--to", "--sdk" }, new[] { "--write" }, MaxPositionals: 1,
         Texts: new Dictionary<string, (string What, string Example)>
         {
             ["--from"] = ("the .NET version the tool is on now", "net9.0"),
@@ -58,9 +46,6 @@ internal static class Retarget
 
     static readonly Regex Target = new(@"^net([0-9]{1,3})\.0$", RegexOptions.CultureInvariant);
     static readonly Regex FullSdk = new(@"^([0-9]{1,3})\.0\.[0-9]{3}(-[0-9A-Za-z.\-]+)?$", RegexOptions.CultureInvariant);
-    const string OneVersion = @"[0-9]+(?:\.[0-9]+){0,3}(?:-[0-9A-Za-z.\-]+)?(?:\+[0-9A-Za-z.\-]+)?";
-    static readonly Regex NewVersion = new("^" + OneVersion + "$", RegexOptions.CultureInvariant);
-    static readonly Regex EditableVersion = new(@"^(\s*\[?\s*)(" + OneVersion + @")(\s*\]?\s*)$", RegexOptions.CultureInvariant);
 
     static readonly Regex XmlComment = new("<!--.*?-->", RegexOptions.CultureInvariant | RegexOptions.Singleline);
     const string Attributes = "(?<attrs>(?:\"[^\"]*\"|'[^']*'|[^>\"'])*)";
@@ -74,8 +59,11 @@ internal static class Retarget
     static readonly Regex ProgramOutput = new(@"<OutputType\b[^>]*>\s*(?:Win)?Exe\s*</OutputType>", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     static readonly Regex HistoryFile = new(@"^(?:CHANGELOG|HISTORY|NOTES).*\.md$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     static readonly Regex LockFile = new(@"^packages.*\.lock\.json$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-    static readonly Regex WorkflowValue = new(@"^[ \t]*(?:-[ \t]+)?[A-Za-z0-9_-]*dotnet[A-Za-z0-9_-]*[ \t]*:[ \t]*(?<q>[""']?)(?<v>[0-9][0-9A-Za-z.\-]*)\k<q>[ \t]*(?:[ \t]#[^\r\n]*)?\r?$",
+    /// <summary>"dotnet-version: 9.0.x" in a workflow: any one-line key that names dotnet, with its value.</summary>
+    static readonly Regex WorkflowValue = new(@"^[ \t]*(?:-[ \t]+)?(?<key>[A-Za-z0-9_-]*dotnet[A-Za-z0-9_-]*)[ \t]*:[ \t]*(?<q>[""']?)(?<v>[0-9][0-9A-Za-z.\-]*)\k<q>[ \t]*(?:[ \t]#[^\r\n]*)?\r?$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Multiline);
+    /// <summary>The keys whose value is an SDK version; another one may name a runtime's or a dotnet tool's.</summary>
+    static readonly Regex SdkKey = new(@"^dotnet[-_](?:sdk[-_])?version$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     static readonly Regex SaysDotnet = new(@"dotnet|\.NET", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     // docs wrap, so a space may be a line break
@@ -109,8 +97,6 @@ internal static class Retarget
             return i >= 0 ? i + 1 : ~i;
         }
 
-        public string At(int index) => $"{Common.OneLine(relative)}:{Line(index)}";
-
         /// <summary>The file with its edits made.</summary>
         public string Edited()
         {
@@ -119,8 +105,6 @@ internal static class Retarget
             return sb.ToString();
         }
     }
-
-    sealed record NamedPackage(string Id, string Version);
 
     /// <summary>The whole report: what would change, what is left by hand, and what stops it.</summary>
     sealed class Plan
@@ -145,43 +129,20 @@ internal static class Retarget
         var from = p.Get("--from");
         var to = p.Get("--to");
         var sdk = p.Get("--sdk");
-        var runtimeConfig = p.Get("--runtimeconfig");
         if (to == null) return Cannot(stdout, "say which .NET version to move to with --to, for example: --to net10.0");
         if (Major(to) is not { } toMajor) return Cannot(stdout, NotATarget("--to", to, "net10.0"));
-        if (runtimeConfig != null)
-        {
-            var extra = new[] { "--from", "--sdk" }.Where(o => p.Get(o) != null).Concat(p.GetAll("--package").Count > 0 ? new[] { "--package" } : Array.Empty<string>())
-                .Concat(p.Has("--write") ? new[] { "--write" } : Array.Empty<string>()).ToList();
-            if (extra.Count > 0) return Cannot(stdout, $"--runtimeconfig only checks and takes --to alone; leave out {string.Join(", ", extra)}");
-        }
-        else
-        {
-            if (from == null) return Cannot(stdout, "say which .NET version the tool is on now with --from, for example: --from net9.0");
-        }
+        if (from == null) return Cannot(stdout, "say which .NET version the tool is on now with --from, for example: --from net9.0");
 
         var target = Path.GetFullPath(p.Positionals.Count > 0 ? p.Positionals[0] : ".");
         var root = File.Exists(target) ? Path.GetDirectoryName(target)! : target;
         if (!Directory.Exists(root)) return Cannot(stdout, $"{Common.OneLine(root)} isn't a folder. Give the tool's folder (the one with its project, README and .github)");
-        if (runtimeConfig != null) return CheckRuntime(stdout, root, to, toMajor, Path.GetFullPath(runtimeConfig));
-
-        if (Major(from!) is not { } fromMajor) return Cannot(stdout, NotATarget("--from", from!, "net9.0"));
+        if (Major(from) is not { } fromMajor) return Cannot(stdout, NotATarget("--from", from, "net9.0"));
         if (toMajor <= fromMajor) return Cannot(stdout, $"--to {to} must be higher than --from {from}");
         if (sdk != null && (FullSdk.Match(sdk) is not { Success: true } s || int.Parse(s.Groups[1].Value) != toMajor))
             return Cannot(stdout, $"--sdk {sdk} isn't a full SDK version of {to}, for example: --sdk {toMajor}.0.405 (dotnet --list-sdks shows yours)");
-        var packages = new List<NamedPackage>();
-        foreach (var raw in p.GetAll("--package"))
-        {
-            var eq = raw.IndexOf('=');
-            if (eq <= 0 || !NewVersion.IsMatch(raw[(eq + 1)..].Trim()))
-                return Cannot(stdout, $"--package {raw} isn't <id>=<version> with one version (a pin's brackets stay as they are in the project), for example: --package xunit=2.9.3");
-            var named = new NamedPackage(raw[..eq].Trim(), raw[(eq + 1)..].Trim());
-            if (packages.Any(x => x.Id.Equals(named.Id, StringComparison.OrdinalIgnoreCase)))
-                return Cannot(stdout, $"--package names {named.Id} twice; give each package once");
-            packages.Add(named);
-        }
 
         var plan = new Plan();
-        ReadFiles(root, plan, new Mentions(fromMajor), packages);
+        ReadFiles(root, plan, new Mentions(fromMajor));
         if (!plan.Files.Any(f => f.IsProject) && plan.Problems.Count == 0)
             return Cannot(stdout, $"{Common.OneLine(root)} holds no .NET project file (.csproj, .fsproj, .vbproj, .props or .targets). Give the tool's folder");
 
@@ -189,7 +150,7 @@ internal static class Retarget
         stdout.WriteLine($"retarget: {Common.OneLine(root)}");
         stdout.WriteLine($"  target: {from} to {to}, {(sdk != null ? "SDK " + sdk : "no --sdk given")}");
         if (!write) stdout.WriteLine("  dry run: nothing is written (add --write to change the files)");
-        MakePlan(plan, from!, fromMajor, to, toMajor, sdk, packages, File.Exists(Path.Combine(root, "global.json")));
+        MakePlan(plan, from, fromMajor, to, toMajor, sdk);
 
         var changed = plan.Files.Where(f => f.Edits.Count > 0).ToList();
         foreach (var f in changed) stdout.WriteLine($"changed  {Common.OneLine(f.Relative)}: {Labels(f)}");
@@ -260,13 +221,13 @@ internal static class Retarget
         readonly Regex sure = new(
             $@"(?<![A-Za-z0-9])net{major}\.0(?!\.?[0-9]|[A-Za-z])" +
             $@"|{DotNet}{major}(?:\.0(?:\.[0-9]+)?)?{NumberEnds}" +
-            $@"|dotnet/(?:[a-z\-]+[:/])?{major}(?:\.0(?:\.[0-9]+)?)?{NumberEnds}" +
+            // dotnet 9, dotnet@9, dotnet/9.0, dotnet-sdk-9.0, dotnet/nightly/sdk:9.0, aspnetcore-runtime-9.0
+            $@"|(?<![A-Za-z0-9])(?:dotnet|aspnetcore)(?:[/\-][a-z]+)*[ \t:@/\-]{major}(?:\.0(?:\.[0-9]+)?)?{NumberEnds}" +
             $@"|(?<![A-Za-z0-9_])NET{major}_0(?!\w)" +   // #if NET9_0 (NET9_0_OR_GREATER stays true on a newer target)
-            $@"|(?<![A-Za-z0-9])(?:dotnet|aspnetcore)(?:-[a-z]+)*[-@]{major}(?:\.0(?:\.[0-9]+)?)?{NumberEnds}" +
-            $@"|Microsoft\.DotNet\.[a-z.]+\.{major}{NumberEnds}|-channel[ \t]+{major}\.0{NumberEnds}" +
+            $@"|Microsoft\.DotNet\.[a-z.]+\.{major}{NumberEnds}" +
             $@"|(?<![0-9A-Za-z_.])v?{major}\.0\.(?:x|[0-9]xx|[0-9]{{3}}){NumberEnds}", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-        // 9.x may be another program's version, so the line must say dotnet or .NET
-        readonly Regex wide = new($@"(?<![0-9A-Za-z_.])v?{major}\.x(?!\w)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        // 9.0 and 9.x may be another program's version, so the line must say dotnet or .NET
+        readonly Regex wide = new($@"(?<![0-9A-Za-z_.])v?{major}\.(?:0|x){NumberEnds}", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
         // 9, 9.0 or 9.x in a workflow's list under a key that names dotnet: [8.0, 9.0], or lines that each hold one version
         readonly Regex entry = new($@"(?<![0-9A-Za-z_.])(?={major})(?<=dotnet[\w-]*[ \t]*:[ \t]*(?:\[[^\]]*|[|>]?[+-]?[ \t]*(?:#[^\n]*)?\r?\n(?:{Entry}[0-9][\w.\-]*[""']?[ \t]*(?:#[^\n]*)?\r?\n)*{Entry})){major}(?:\.0|\.x)?{NumberEnds}",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
@@ -296,8 +257,9 @@ internal static class Retarget
     }
 
     /// <summary>Reads the folder's text files as rename does, with .github/workflows too. A project file, workflow or
-    /// global.json that needs a change but isn't UTF-8 is a PROBLEM; other text that isn't is only listed.</summary>
-    static void ReadFiles(string root, Plan plan, Mentions old, IReadOnlyList<NamedPackage> packages)
+    /// global.json that can't be read, or needs a change but isn't UTF-8, is a PROBLEM: moving the others without it would
+    /// leave the folder half moved. Other text like that is a WARNING or only listed.</summary>
+    static void ReadFiles(string root, Plan plan, Mentions old)
     {
         var workflows = Path.Combine(root, ".github", "workflows");
         var files = Rename.Files(root, Rename.Folders(root)).Select(f => (Path: f, Workflow: false));
@@ -314,15 +276,22 @@ internal static class Retarget
             if (new FileInfo(file).Length > Rename.MaxTextBytes) { Log.Write($"retarget: {rel} skipped (over 16 MB)"); continue; }
             var data = Rename.ReadBytes(file);
             if (data == null && Rename.IsReportBeingWritten(file)) { Log.Write($"retarget: {rel} skipped (a report being written)"); continue; }
-            if (data == null) { plan.Warnings.Add($"{Common.OneLine(rel)} couldn't be read; not changed or searched"); continue; }
+            var project = ProjectExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase);
+            var edits = project || workflow || Path.GetFileName(file).Equals("global.json", StringComparison.OrdinalIgnoreCase);
+            if (data == null)
+            {
+                if (edits) plan.Problems.Add($"{Common.OneLine(rel)} couldn't be read; close the program that holds it, or check its permissions, and run again");
+                else plan.Warnings.Add($"{Common.OneLine(rel)} couldn't be read; not searched");
+                continue;
+            }
             var text = Decode(data, out var utf8);
             if (text == null) { Log.Write($"retarget: {rel} skipped (binary)"); continue; }
             if (Rename.OwnOutput.IsMatch(text)) { Log.Write($"retarget: {rel} skipped (sf-mod-build's own report or log)"); continue; }
-            var source = new Source(file, rel, text, utf8, ProjectExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase), workflow);
-            if (!utf8 && (source.IsProject || source.IsWorkflow || source.IsGlobalJson))
+            var source = new Source(file, rel, text, utf8, project, workflow);
+            if (!utf8 && edits)
             {
-                if (old.In(text, workflow).Any() || packages.Any(k => text.Contains(k.Id, StringComparison.OrdinalIgnoreCase)))
-                    plan.Problems.Add($"{Common.OneLine(rel)} isn't UTF-8 text and names the old version or a package, which can't be changed; save it as UTF-8 and run again");
+                if (old.In(text, workflow).Any())
+                    plan.Problems.Add($"{Common.OneLine(rel)} isn't UTF-8 text and names the old version, which can't be changed; save it as UTF-8 and run again");
                 continue;
             }
             plan.Files.Add(source);
@@ -348,35 +317,28 @@ internal static class Retarget
         catch (DecoderFallbackException) { return Encoding.Latin1.GetString(data); }
     }
 
-    static void MakePlan(Plan plan, string from, int fromMajor, string to, int toMajor, string? sdk, IReadOnlyList<NamedPackage> packages, bool ownGlobalJson)
+    static void MakePlan(Plan plan, string from, int fromMajor, string to, int toMajor, string? sdk)
     {
         var projects = plan.Files.Where(f => f.IsProject).ToList();
-        var changed = new HashSet<(string Id, string OldVersion)>();
-        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var versioned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in projects)
         {
             PlanTargets(plan, f, from, to);
-            PlanPackages(plan, f, to, packages, changed, found, versioned);
+            ListPackages(plan, f, to);
         }
         PlanRollForward(plan, projects, from, to);
-        foreach (var k in packages)
-        {
-            if (!found.Contains(k.Id)) plan.Problems.Add($"no project file has the package {k.Id}; check its spelling, or leave that --package out");
-            else if (!versioned.Contains(k.Id)) plan.Problems.Add($"the package {k.Id} has no version in any project file here, so there is nothing to change; leave that --package out");
-        }
 
+        var ownPin = false;   // the top folder's global.json picks the SDK in a workflow too
+        foreach (var f in plan.Files.Where(f => f.IsGlobalJson)) ownPin |= PlanGlobalJson(plan, f, fromMajor, sdk) && f.Relative == f.Name;
         foreach (var f in plan.Files.Where(f => f.IsWorkflow))
         {
             PlanWorkflow(plan, f, fromMajor, toMajor, sdk);
-            if (!ownGlobalJson && f.Text.Contains("actions/setup-dotnet", StringComparison.OrdinalIgnoreCase) && !f.Text.Contains("global.json", StringComparison.OrdinalIgnoreCase))
+            if (!ownPin && f.Text.Contains("actions/setup-dotnet", StringComparison.OrdinalIgnoreCase) && !f.Text.Contains("global.json", StringComparison.OrdinalIgnoreCase))
             {
                 plan.Warnings.Add($"{Common.OneLine(f.Relative)} sets up .NET but makes no global.json, so when the runner also has a newer SDK, dotnet uses that one. Paste the two steps below, the first before setup-dotnet and the second after it{(sdk == null ? $", with your SDK version in place of {toMajor}.0.xxx" : "")}");
                 plan.StepsToPaste = true;
             }
         }
-        foreach (var f in plan.Files.Where(f => f.IsGlobalJson)) PlanGlobalJson(plan, f, fromMajor, sdk);
-        PlanMentions(plan, projects, from, fromMajor, changed, sdk);
+        PlanMentions(plan, projects, from, fromMajor, sdk);
     }
 
     static void PlanTargets(Plan plan, Source f, string from, string to)
@@ -403,50 +365,26 @@ internal static class Retarget
         return i => spans.Any(s => i >= s.Index && i < s.End);
     }
 
-    static void PlanPackages(Plan plan, Source f, string to, IReadOnlyList<NamedPackage> packages, HashSet<(string Id, string OldVersion)> changed, HashSet<string> found, HashSet<string> versioned)
+    /// <summary>Lists each package with its version, since a package may need a newer one on the new target.</summary>
+    static void ListPackages(Plan plan, Source f, string to)
     {
         var comments = Comments(f.Text);
         foreach (Match m in PackageElement.Matches(f.Text))
         {
             if (comments(m.Index)) continue;
             var attrs = m.Groups["attrs"];
-            if (PackageId.Match(attrs.Value) is not { Success: true } idMatch) continue;
-            var id = idMatch.Groups["v"].Value.Trim();
-            var named = packages.FirstOrDefault(k => k.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
-            if (named != null) found.Add(id);
-            var attribute = VersionAttribute.Match(attrs.Value);
-            var at = attrs.Index + attribute.Groups["v"].Index;
-            var version = attribute.Groups["v"].Value;
-            var other = VersionOverride.Match(attrs.Value).Groups["v"];
-            if (!attribute.Success && other.Success) (at, version) = (attrs.Index + other.Index, other.Value);
-            else if (!attribute.Success)
+            if (PackageId.Match(attrs.Value) is not { Success: true } id) continue;
+            var version = VersionAttribute.Match(attrs.Value) is { Success: true } own ? own.Groups["v"] : VersionOverride.Match(attrs.Value).Groups["v"];
+            var at = attrs.Index + version.Index;
+            if (!version.Success)
             {
                 // a version of its own line: <PackageReference Include="..."><Version>1.0.0</Version></PackageReference>
                 var end = attrs.Value.TrimEnd().EndsWith('/') ? -1 : f.Text.IndexOf("</" + m.Groups["kind"].Value, m.Index, StringComparison.Ordinal);
-                var child = end < 0 ? Match.Empty : VersionChild.Match(f.Text, m.Index, end - m.Index);
-                if (!child.Success) continue;   // its version is in another file (Directory.Packages.props)
-                (at, version) = (child.Groups["v"].Index, child.Groups["v"].Value);
+                version = (end < 0 ? Match.Empty : VersionChild.Match(f.Text, m.Index, end - m.Index)).Groups["v"];
+                if (!version.Success) continue;   // its version is in another file (Directory.Packages.props)
+                at = version.Index;
             }
-            f.Listed.Add(f.Line(at));
-            var one = attribute.Success ? EditableVersion.Match(version) : Match.Empty;
-            if (one.Success && one.Groups[1].Value.Contains('[') != one.Groups[3].Value.Contains(']')) one = Match.Empty;
-            if (named == null)
-            {
-                plan.Hand(f, at, $"package {id} {version.Trim()} (not named with --package; check that it works on {to})");
-                continue;
-            }
-            versioned.Add(id);
-            if (!one.Success)
-            {
-                plan.Problems.Add($"{f.At(at)}: the version of {Common.OneLine(id)} is {Common.OneLine(version.Trim())}{(attribute.Success ? ", which isn't one version" : ", not in a Version=\"...\" attribute")}, so it can't be changed for you; change it by hand and leave that --package out");
-                continue;
-            }
-            var old = one.Groups[2].Value;
-            if (old.Equals(named.Version, StringComparison.OrdinalIgnoreCase)) continue;
-            changed.Add((named.Id, old));
-            var pin = one.Groups[1].Value.Contains('[');
-            string Shape(string v) => pin ? $"[{v}]" : v;
-            f.Edits.Add(new Edit(at + one.Groups[2].Index, old.Length, named.Version, $"{id} {Shape(old)} -> {Shape(named.Version)}"));
+            plan.Hand(f, at, $"package {id.Groups["v"].Value.Trim()} {version.Value.Trim()}: check that it works on {to}");
         }
     }
 
@@ -455,8 +393,9 @@ internal static class Retarget
     static void PlanRollForward(Plan plan, List<Source> projects, string from, string to)
     {
         static bool Shared(Source f) => Path.GetExtension(f.Path).ToLowerInvariant() is ".props" or ".targets";
-        // one set in Directory.Build.props counts for every project, and so does a target set there
-        var (sharedSet, sharedTarget) = (false, false);
+        // what Directory.Build.props sets counts for the projects in its folder and below
+        static bool Below(Source f, List<Source> shared) => shared.Any(s => f.Path.StartsWith(Path.GetDirectoryName(s.Path)!.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+        var (sharedSet, sharedTarget) = (new List<Source>(), new List<Source>());
         bool Moves(Source f) => NamesTarget(f.Text, from) || NamesTarget(f.Text, to);
         foreach (var f in projects.OrderBy(f => !Shared(f)))
         {
@@ -464,15 +403,19 @@ internal static class Retarget
             var set = RollForward.Matches(f.Text).Where(m => !comments(m.Index)).ToList();
             foreach (var m in set)
                 plan.Hand(f, m.Index, $"RollForward is {m.Groups["v"].Value}: {NewerWord(m.Groups["v"].Value)}; check that the docs say the same");
-            if (Shared(f)) { sharedSet |= set.Count > 0; sharedTarget |= Moves(f); continue; }
-            if (set.Count > 0 || sharedSet || !ProgramOutput.IsMatch(f.Text) || !(Moves(f) || (sharedTarget && !f.Text.Contains("<TargetFramework", StringComparison.Ordinal)))) continue;
+            if (Shared(f))
+            {
+                if (set.Count > 0) sharedSet.Add(f);
+                if (Moves(f)) sharedTarget.Add(f);
+                continue;
+            }
+            if (set.Count > 0 || Below(f, sharedSet) || !ProgramOutput.IsMatch(f.Text)) continue;
+            if (!Moves(f) && (f.Text.Contains("<TargetFramework", StringComparison.Ordinal) || !Below(f, sharedTarget))) continue;
             plan.ByHand.Add((f.Relative, 0, "no RollForward: unless .NET is built in, the program starts only on its own major .NET version, not a newer one. <RollForward>Major</RollForward> allows a newer one; check that the docs say the same"));
         }
     }
 
-    static bool AllowsNewer(string? rollForward) => rollForward != null && (rollForward.Equals("Major", StringComparison.OrdinalIgnoreCase) || rollForward.Equals("LatestMajor", StringComparison.OrdinalIgnoreCase));
-
-    static string NewerWord(string rollForward) => AllowsNewer(rollForward)
+    static string NewerWord(string rollForward) => rollForward.ToLowerInvariant() is "major" or "latestmajor"
         ? "the program also starts on a newer major .NET version"
         : "the program starts only on its own major .NET version, not a newer one";
 
@@ -481,10 +424,12 @@ internal static class Retarget
         foreach (Match m in WorkflowValue.Matches(f.Text))
         {
             var v = m.Groups["v"];
-            if (v.Value == $"{fromMajor}" || v.Value == $"{fromMajor}.0") plan.Hand(f, v.Index, Shown(f.Text, v.Index));
-            else if (v.Value.Equals($"{fromMajor}.0.x", StringComparison.OrdinalIgnoreCase)) f.Edits.Add(new Edit(v.Index, v.Length, sdk ?? $"{toMajor}.0.x", SdkLabel));
-            else if (v.Value.Equals($"{fromMajor}.x", StringComparison.OrdinalIgnoreCase)) f.Edits.Add(new Edit(v.Index, v.Length, sdk ?? $"{toMajor}.x", SdkLabel));
-            else if (FullSdk.IsMatch(v.Value)) PlanExactSdk(plan, f, v.Index, v.Value, fromMajor, sdk);
+            if (v.Value.Split('.')[0] != $"{fromMajor}") continue;
+            var isSdk = SdkKey.IsMatch(m.Groups["key"].Value);
+            if (isSdk && v.Value.Equals($"{fromMajor}.0.x", StringComparison.OrdinalIgnoreCase)) f.Edits.Add(new Edit(v.Index, v.Length, sdk ?? $"{toMajor}.0.x", SdkLabel));
+            else if (isSdk && v.Value.Equals($"{fromMajor}.x", StringComparison.OrdinalIgnoreCase)) f.Edits.Add(new Edit(v.Index, v.Length, sdk ?? $"{toMajor}.x", SdkLabel));
+            else if (isSdk && FullSdk.IsMatch(v.Value)) PlanExactSdk(plan, f, v.Index, v.Value, fromMajor, sdk);
+            else plan.Hand(f, v.Index, Shown(f.Text, v.Index));
         }
     }
 
@@ -497,8 +442,8 @@ internal static class Retarget
     }
 
     /// <summary>global.json's sdk.version, found by its place in the JSON, so another "version" in the file stays.
-    /// Every value there is an SDK version, 9.0.0 (with a rollForward: any .NET 9 SDK) too.</summary>
-    static void PlanGlobalJson(Plan plan, Source f, int fromMajor, string? sdk)
+    /// Every value there is an SDK version, 9.0.0 (with a rollForward: any .NET 9 SDK) too. True when it has one.</summary>
+    static bool PlanGlobalJson(Plan plan, Source f, int fromMajor, string? sdk)
     {
         var mark = f.Text.StartsWith('\uFEFF') ? 1 : 0;
         var bytes = Encoding.UTF8.GetBytes(f.Text[mark..]);
@@ -511,49 +456,44 @@ internal static class Retarget
                 if (reader.TokenType != JsonTokenType.PropertyName) continue;
                 if (reader.CurrentDepth == 1) top = reader.GetString();
                 if (reader.CurrentDepth != 2 || top != "sdk" || reader.GetString() != "version") continue;
-                if (!reader.Read() || reader.TokenType != JsonTokenType.String) return;
+                if (!reader.Read() || reader.TokenType != JsonTokenType.String) return false;
                 var start = mark + Encoding.UTF8.GetCharCount(bytes, 0, (int)reader.TokenStartIndex) + 1;
                 var value = reader.GetString()!;
                 if (string.CompareOrdinal(f.Text, start, value, 0, value.Length) == 0) PlanExactSdk(plan, f, start, value, fromMajor, sdk);
-                return;
+                return true;
             }
         }
         catch (JsonException e) { plan.ByHand.Add((f.Relative, 0, $"isn't JSON that can be read ({e.Message}), so its SDK version wasn't looked for")); }
+        return false;
     }
 
-    /// <summary>Every place that still names the old .NET version, or a named package's old one, once the edits are made.</summary>
-    static void PlanMentions(Plan plan, List<Source> projects, string from, int fromMajor, HashSet<(string Id, string OldVersion)> changed, string? sdk)
+    /// <summary>Every place that still names the old .NET version once the edits are made.</summary>
+    static void PlanMentions(Plan plan, List<Source> projects, string from, int fromMajor, string? sdk)
     {
         var old = new Mentions(fromMajor);
-        var packageVersion = changed.Count == 0 ? null : new Regex(@"(?<![0-9A-Za-z_.])v?(?:" + string.Join("|", changed.Select(c => Regex.Escape(c.OldVersion)).Distinct()) + @")(?!\w|\.[0-9])", RegexOptions.CultureInvariant);
         var lockTarget = new Regex("\"" + Regex.Escape(from) + "(?:-[^\"/]*)?(?:/[^\"]*)?\"\\s*:", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
         foreach (var f in plan.Files)
         {
             if (LockFile.IsMatch(f.Name))
             {
-                // a changed package makes it out of date whatever its project's target is
-                var package = changed.Select(c => c.Id).FirstOrDefault(id => Regex.IsMatch(f.Text, "\"" + Regex.Escape(id) + "\"\\s*:\\s*\\{", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase));
-                var why = lockTarget.IsMatch(f.Text) ? $"made for {from}" : package != null ? $"has the old {package}" : null;
-                if (why == null) continue;
+                if (!lockTarget.IsMatch(f.Text)) continue;
                 var with = $"--force-evaluate with {(sdk != null ? "SDK " + sdk : "the SDK your CI uses")}";
                 var beside = projects.Where(x => Path.GetDirectoryName(x.Path) == Path.GetDirectoryName(f.Path) && Path.GetExtension(x.Path).EndsWith("proj", StringComparison.OrdinalIgnoreCase)).ToList();
                 var project = beside.Count == 1 ? beside[0].Relative : "<its project>";
                 plan.ByHand.Add((f.Relative, 0, f.Name.Equals("packages.lock.json", StringComparison.OrdinalIgnoreCase)
-                    ? $"{why}; run dotnet restore {project} {with}"
-                    : $"{why}; only the command that names this file (NuGetLockFilePath) makes it, so run that command as a dotnet restore {with}"));
+                    ? $"made for {from}; run dotnet restore {project} {with}"
+                    : $"made for {from}; only the command that names this file (NuGetLockFilePath) makes it, so run that command as a dotnet restore {with}"));
                 continue;
             }
             // edits never add or remove a line, so line numbers are the same in the text before them
             var text = f.Edited();
             var edited = new Source(f.Path, f.Relative, text, f.Utf8, f.IsProject, f.IsWorkflow);
-            var changedLines = f.Edits.Select(e => f.Line(e.Start)).ToHashSet();
             var hits = old.In(text, f.IsWorkflow).Select(i => (Line: edited.Line(i), Index: i))
-                .Concat(packageVersion == null ? Array.Empty<(int, int)>() : packageVersion.Matches(text).Select(m => (Line: edited.Line(m.Index), m.Index)).Where(h => !changedLines.Contains(h.Line)))
                 .Where(h => !f.Listed.Contains(h.Line))
                 .GroupBy(h => h.Line).Select(g => g.MinBy(h => h.Index)).OrderBy(h => h.Line).ToList();
             if (hits.Count == 0) continue;
             if (HistoryFile.IsMatch(f.Name))
-                plan.History.Add($"{Common.OneLine(f.Relative)}: {hits.Count} {(hits.Count == 1 ? "line names" : "lines name")} the old .NET or package versions; not listed");
+                plan.History.Add($"{Common.OneLine(f.Relative)}: {hits.Count} {(hits.Count == 1 ? "line names" : "lines name")} the old .NET version; not listed");
             else
                 foreach (var (line, index) in hits) plan.ByHand.Add((f.Relative, line, Shown(text, index)));
         }
@@ -567,111 +507,4 @@ internal static class Retarget
         "      - name: The pinned SDK is the one in use",
         "        shell: bash",
         "        run: v=$(dotnet --version); [ \"$v\" = \"" + sdk + "\" ] || { echo \"dotnet uses SDK $v, not " + sdk + "\"; exit 1; }");
-
-    // ---- the runtime check (--runtimeconfig)
-
-    static readonly Regex AnyVersion = new($@"{DotNet}(?<n>[0-9]+)(?:\.[0-9]+)*(?!\w)|(?<![A-Za-z0-9])net(?<n>[0-9]+)\.0(?!\.?[0-9]|[A-Za-z])", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-    /// <summary>".NET 10 or later", ".NET 10 runtime (or a newer .NET)", ".NET 10+". Only words may stand between, so
-    /// ".NET 10 on Windows 10 or later" isn't one.</summary>
-    static readonly Regex OrNewer = new($@"{DotNet}(?<n>[0-9]+)(?:\.[0-9]+)*(?:\+|[)*_`]*,?(?:{Gap}[A-Za-z()*_`\-]+,?){{0,5}}?{Gap}\(?(?:or{Gap}(?:(?:a|any){Gap})?(?:later|newer|higher|above|greater|up)|and{Gap}(?:later|newer|higher|above|up(?!{Gap}to\b)))\b)",
-        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-    static readonly Regex SentenceEnd = new(@"[.!?][)*""'`]*\s|\n[ \t]*\r?\n|\n[ \t]*(?:[-*#>|]|[0-9]+\.)[ \t]", RegexOptions.CultureInvariant);
-    static readonly Regex AboutBuilding = new(@"\b(?:SDK|build|builds|building|compile|compiling|from\s+source)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-    static readonly Regex Negation = new(@"\b(?:not|never|cannot)\b|n['\u2019]t\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-    static readonly Regex HeadingLine = new(@"^#{1,6}[ \t][^\n]*", RegexOptions.CultureInvariant | RegexOptions.Multiline);
-    static readonly string[] RollForwardValues = { "LatestPatch", "Minor", "LatestMinor", "Major", "LatestMajor", "Disable" };
-
-    static int CheckRuntime(TextWriter stdout, string root, string to, int toMajor, string file)
-    {
-        if (!File.Exists(file))
-            return Cannot(stdout, $"{Common.OneLine(file)} isn't a file. Build the program, then give its <program>.runtimeconfig.json (in bin\\Release\\{to}\\; for a single-file exe, in the <rid> folder there)");
-        if (ReadRuntimeConfig(file) is not { } config)
-            return Cannot(stdout, $"{Common.OneLine(file)} isn't a runtimeconfig.json that names a .NET version. Give the <program>.runtimeconfig.json that dotnet build or publish made");
-        var name = Common.OneLine(Path.GetFileName(file));
-        stdout.WriteLine($"retarget: {Common.OneLine(root)}");
-        stdout.WriteLine($"  runtime check of {Common.OneLine(file)} for {to}; nothing is written");
-
-        var newer = config.Included || AllowsNewer(config.RollForward);
-        var needs = config.Included ? $"The program has .NET {config.Major} inside it; no .NET has to be installed."
-            : AllowsNewer(config.RollForward) ? $"The program needs the .NET {config.Major} runtime or a newer one."
-            : "Disable".Equals(config.RollForward, StringComparison.OrdinalIgnoreCase) ? $"The program needs exactly the .NET {config.Version} runtime."
-            : $"The program needs the .NET {config.Major} runtime; a newer major version alone won't run it.";
-        stdout.WriteLine($"runtime  {needs}");
-
-        var problems = new List<string>();
-        var checks = new List<string>();
-        if (config.Major != toMajor) problems.Add($"{name} is for .NET {config.Major}, not {to}. Give the file from the {to} build, or build the program again");
-        foreach (var doc in new[] { "README.md", "AGENTS.md" })
-        {
-            var path = Path.Combine(root, doc);
-            if (!File.Exists(path)) continue;
-            if (Rename.ReadBytes(path) is not { } data || Decode(data, out _) is not { } text)
-            {
-                problems.Add($"{doc} couldn't be read, so it wasn't checked");
-                continue;
-            }
-            var source = new Source(path, doc, text, true, false, false);
-            foreach (Match m in OrNewer.Matches(text))
-            {
-                // about building it, or what doesn't work, or a program with .NET inside (it runs anywhere), or true: only listed, below
-                var holds = config.Included || (newer && int.TryParse(m.Groups["n"].Value, out var n) && n >= config.Major);
-                if (holds || AboutBuilding.IsMatch(Sentence(text, m)) || Negation.IsMatch(Sentence(text, m, before: true)) || AboutBuilding.IsMatch(Heading(text, m)) || !source.Listed.Add(source.Line(m.Index))) continue;
-                var says = Regex.Replace(m.Value, @"\s+", " ");
-                problems.Add($"{source.At(m.Index)}: says \"{Common.OneLine(says)}\", which {name} doesn't allow. Say \"{needs}\"{(newer ? "" : " Or put <RollForward>Major</RollForward> in the project and build again")}");
-            }
-            foreach (var line in AnyVersion.Matches(text).GroupBy(m => source.Line(m.Index)).Where(g => !source.Listed.Contains(g.Key)))
-                checks.Add($"{doc}:{line.Key}: {Common.OneLine(Shown(text, line.First().Index))}");
-        }
-        foreach (var c in checks) stdout.WriteLine($"check    {c}");
-        foreach (var pr in problems) stdout.WriteLine($"PROBLEM  {pr}");
-        var left = checks.Count == 0 ? "" : $"; {Count(checks.Count, "line")} to check by hand";
-        stdout.WriteLine(problems.Count > 0
-            ? $"RESULT: NOT OK ({Count(problems.Count, "problem")}){left}"
-            : $"RESULT: OK, the program is for {to} and no doc promises a .NET version it won't start on{left}");
-        return problems.Count > 0 ? ExitCodes.Failed : ExitCodes.Ok;
-    }
-
-    /// <summary>The sentence a match stands in: from the end of the one before it (or a blank line, list entry or
-    /// heading) to its own end, or with <paramref name="before"/> only to the match.</summary>
-    static string Sentence(string text, Match m, bool before = false)
-    {
-        var start = 0;
-        foreach (Match e in SentenceEnd.Matches(text))
-        {
-            if (e.Index + e.Length <= m.Index) { start = e.Index + e.Length; continue; }
-            if (before) break;
-            if (e.Index >= m.Index + m.Length) return text[start..e.Index];
-        }
-        return before ? text[start..m.Index] : text[start..];
-    }
-
-    /// <summary>The Markdown heading a match stands under; empty when there is none.</summary>
-    static string Heading(string text, Match m) => HeadingLine.Matches(text).LastOrDefault(h => h.Index < m.Index)?.Value ?? "";
-
-    sealed record RuntimeConfig(int Major, string Version, string? RollForward, bool Included);
-
-    /// <summary>What a runtimeconfig.json says the program needs; null when it isn't one.</summary>
-    static RuntimeConfig? ReadRuntimeConfig(string file)
-    {
-        if (Rename.ReadBytes(file) is not { } data) return null;
-        try
-        {
-            using var json = JsonDocument.Parse(data is [0xEF, 0xBB, 0xBF, ..] ? data.AsMemory(3) : data, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-            if (Get(json.RootElement, "runtimeOptions", JsonValueKind.Object) is not { } options) return null;
-            var rollForward = Get(options, "rollForward", JsonValueKind.String)?.GetString();
-            if (rollForward != null && !RollForwardValues.Contains(rollForward, StringComparer.OrdinalIgnoreCase)) return null;
-            var included = Get(options, "includedFrameworks", JsonValueKind.Array);
-            var frameworks = (included ?? Get(options, "frameworks", JsonValueKind.Array))?.EnumerateArray().ToList() ?? new();
-            if (Get(options, "framework", JsonValueKind.Object) is { } single) frameworks.Add(single);
-            // every framework of a program (NETCore, WindowsDesktop, AspNetCore) has the same major version
-            foreach (var framework in frameworks)
-                if (Get(framework, "version", JsonValueKind.String)?.GetString() is { } version && int.TryParse(version.Split('.')[0], out var major))
-                    return new RuntimeConfig(major, version, rollForward, included != null);
-            return null;
-        }
-        catch (JsonException) { return null; }
-    }
-
-    static JsonElement? Get(JsonElement parent, string name, JsonValueKind kind) =>
-        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var v) && v.ValueKind == kind ? v : null;
 }

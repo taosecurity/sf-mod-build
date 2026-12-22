@@ -130,8 +130,6 @@ internal static class Args
         "--exceptions" => "the names to keep (a bej-exceptions.txt)",
         "--keep" => "a name to keep (or a prefix ending in *)",
         "--sdk" => "the new .NET SDK version",
-        "--package" => "a package and its new version",
-        "--runtimeconfig" => "the program's runtimeconfig.json",
         _ => "a value",
     };
 
@@ -149,8 +147,6 @@ internal static class Args
         "--exceptions" => "bej-exceptions.txt",
         "--keep" => "MyMod_WORK",
         "--sdk" => "10.0.405",
-        "--package" => "xunit=2.9.3",
-        "--runtimeconfig" => "bin\\Release\\net10.0\\MyTool.runtimeconfig.json",
         _ => "<value>",
     };
 }

@@ -12,8 +12,7 @@
 //   sf-mod-build check [sfmod.json] [--game <folder>] [--checker <exe>] [--require-check] [--verbose] [--log <file>]
 //   sf-mod-build build [sfmod.json] [--game <folder>] [--checker <exe>] [--require-check] [--verbose] [--log <file>]
 //   sf-mod-build rename [folder] --from <old prefix> --to <new prefix> [--namespace <OLD>=<NEW>] [--exceptions <file>] [--keep <name>]... [--write]
-//   sf-mod-build retarget [folder] --from <netN.0> --to <netN.0> [--sdk <version>] [--package <id>=<version>]... [--write]
-//   sf-mod-build retarget [folder] --to <netN.0> --runtimeconfig <file>
+//   sf-mod-build retarget [folder] --from <netN.0> --to <netN.0> [--sdk <version>] [--write]
 //   sf-mod-build --help | --version
 // Exit codes: 0 OK, 1 the build or the check failed, 2 bad input or setup (a wrong option, a missing tool).
 using SfModBuild;
@@ -67,8 +66,8 @@ namespace SfModBuild
             "              files and ids.lock.json keys, keeping the names bej-exceptions.txt lists; a dry run\n" +
             "              unless --write\n" +
             "  retarget    move a .NET tool's folder (such as the mod's builder) from one .NET version to the next:\n" +
-            "              edit its target, SDK and named package versions and list every other place that names the\n" +
-            "              old version; a dry run unless --write\n" +
+            "              edit its target and SDK versions and list every other place that names the old version; a dry\n" +
+            "              run unless --write\n" +
             "options for every command:\n" +
             "  --verbose       troubleshooting log on stderr (lines start \"log: \")\n" +
             "  --log <file>    the same log, with times, written to a file\n" +

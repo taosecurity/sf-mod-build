@@ -250,7 +250,7 @@ when it isn't found by itself. Every command has `--help`.
 | `sf-mod-build repack <zip> --set <name in zip>=<file>... --out <new zip>` | Writes a copy of a zip that passed its tests with only its text entries (`.md` and `.txt`) replaced, and proves the rest unchanged (see [Change a zip's text without a rebuild](#change-a-zips-text-without-a-rebuild-repack)). |
 | `sf-mod-build description [<sfmod.json>] [--features <file>] [--out <file>]` | Turns the mod's FEATURES Markdown into the plain text of the Creation Kit's Description box and counts it against the box's 10,000 characters (see [The Creations description](#the-creations-description-description)). |
 | `sf-mod-build rename [<folder>] --from <old prefix> --to <new prefix> [--namespace <OLD>=<NEW>] [--exceptions <file>] [--keep <name or prefix*>]... [--write]` | Renames the mod's own record names (an EditorID prefix) and script namespace in its source files and `ids.lock.json` keys, keeping the names `bej-exceptions.txt` lists. A dry run unless `--write`; see [Rename a mod's names](#rename-a-mods-names-rename). |
-| `sf-mod-build retarget [<folder>] --from <netN.0> --to <netN.0> [--sdk <version>] [--package <id>=<version>]... [--write]` | Moves a .NET tool's folder (such as a mod's builder) from one .NET version to the next, and lists what's left to change by hand. A dry run unless `--write`. With `--to <netN.0> --runtimeconfig <file>` it only checks which .NET the built program starts on. See [Move a tool to the next .NET version](#move-a-tool-to-the-next-net-version-retarget). |
+| `sf-mod-build retarget [<folder>] --from <netN.0> --to <netN.0> [--sdk <version>] [--write]` | Moves a .NET tool's folder (such as a mod's builder) from one .NET version to the next, and lists what's left to change by hand. A dry run unless `--write`. See [Move a tool to the next .NET version](#move-a-tool-to-the-next-net-version-retarget). |
 | `sf-mod-build --version` | The version. |
 
 Options for every command: `--verbose` (troubleshooting log on stderr), `--log <file>` (the same log with times, in
@@ -993,33 +993,33 @@ RESULT: OK, BejMovedDemo-spike-0.1.1.zip passed the release check
 ### Move a tool to the next .NET version: `retarget`
 
 `sf-mod-build retarget` moves a .NET tool's folder, such as a mod's builder, from one .NET version to the next. It
-edits only three kinds of place:
+edits only two kinds of place:
 
 - `TargetFramework` in `.csproj`, `.fsproj`, `.vbproj`, `.props` and `.targets` files, when its whole value is
   `--from` (`net9.0-windows` keeps `-windows`);
-- the version of each package you name with `--package <id>=<version>`, when it is one version or an exact pin (a
-  pin's brackets stay);
-- the SDK version in `.github/workflows` (a one-line key with `dotnet` in it, such as `dotnet-version: 9.0.x`) and
-  `sdk.version` in `global.json`. `--sdk` is the new one. Without it, `9.0.x` becomes `10.0.x` and an exact version
-  is listed.
+- the SDK version in `.github/workflows` (a one-line `dotnet-version`, `dotnet-sdk-version`, `DOTNET_VERSION` or
+  `DOTNET_SDK_VERSION`, such as `dotnet-version: 9.0.x`) and `sdk.version` in `global.json`. `--sdk` is the new one.
+  Without it, `9.0.x` becomes `10.0.x` and an exact version is listed.
 
 Every other place it finds that names the old version is listed with its file and line, for you to change: lock files
 (only a restore can make them), docs, scripts, code, output paths, conditions, `TargetFrameworks`, lists of SDKs and
-the packages you didn't name. A workflow that sets up .NET but makes no `global.json` gets a WARNING with the steps to
-paste. It is a dry run unless `--write`, uses no network, runs no other program and never looks up a version: you
-name each one. Exit codes: 0 edited (or would edit, or nothing to edit), 1 a problem stopped it (nothing written),
-2 it couldn't run. Example, a made-up tool `MyTool` (folder name shortened):
+other workflow keys that name dotnet. So is each package with its version, since it may need a newer one. A workflow
+that sets up .NET but makes no `global.json` gets a WARNING with the steps to paste. It is a dry run unless `--write`,
+uses no network, runs no other program and never looks up a version. Exit codes: 0 edited (or would edit, or nothing
+to edit), 1 a problem stopped it (nothing written), 2 it couldn't run. Example, a made-up tool `MyTool` (folder name
+shortened):
 
 ```
-> sf-mod-build retarget . --from net9.0 --to net10.0 --sdk 10.0.405 --package Made.Up.Kit=0.8.0
+> sf-mod-build retarget . --from net9.0 --to net10.0 --sdk 10.0.405
 retarget: C:\Work\MyTool
   target: net9.0 to net10.0, SDK 10.0.405
   dry run: nothing is written (add --write to change the files)
-changed  MyTool.csproj: TargetFramework, Made.Up.Kit [0.3.1] -> [0.8.0]
+changed  MyTool.csproj: TargetFramework
 changed  .github\workflows\ci.yml: 1 SDK version
 by hand  MyTool.csproj: no RollForward: unless .NET is built in, the program starts only on its own major .NET version, not a newer one. <RollForward>Major</RollForward> allows a newer one; check that the docs say the same
+by hand  MyTool.csproj:7: package Made.Up.Kit [0.3.1]: check that it works on net10.0
 by hand  README.md:3: Needs the .NET 9 runtime or later.
-history  CHANGELOG.md: 1 line names the old .NET or package versions; not listed
+history  CHANGELOG.md: 1 line names the old .NET version; not listed
 WARNING  .github\workflows\ci.yml sets up .NET but makes no global.json, so when the runner also has a newer SDK, dotnet uses that one. Paste the two steps below, the first before setup-dotnet and the second after it
       - name: Pin the .NET SDK (global.json)
         shell: bash
@@ -1027,35 +1027,15 @@ WARNING  .github\workflows\ci.yml sets up .NET but makes no global.json, so when
       - name: The pinned SDK is the one in use
         shell: bash
         run: v=$(dotnet --version); [ "$v" = "10.0.405" ] || { echo "dotnet uses SDK $v, not 10.0.405"; exit 1; }
-RESULT: OK, dry run: would make 3 edits in 2 files; 2 places left by hand. Run again with --write to make the edits
-```
-
-`--runtimeconfig` checks what the built program needs. Give it the `<program>.runtimeconfig.json` that ships with the
-program (for a single-file exe, the one in `bin\Release\<version>\<rid>\`). It writes nothing, and it is a PROBLEM
-(exit 1) when the file names another major version than `--to`, or when the folder's `README.md` or `AGENTS.md`
-promises a newer .NET than the program starts on:
-
-```
-> sf-mod-build retarget . --to net10.0 --runtimeconfig MyTool.runtimeconfig.json
-retarget: C:\Work\MyTool
-  runtime check of C:\Work\MyTool\MyTool.runtimeconfig.json for net10.0; nothing is written
-runtime  The program needs the .NET 10 runtime; a newer major version alone won't run it.
-PROBLEM  README.md:3: says ".NET 9 runtime or later", which MyTool.runtimeconfig.json doesn't allow. Say "The program needs the .NET 10 runtime; a newer major version alone won't run it." Or put <RollForward>Major</RollForward> in the project and build again
-RESULT: NOT OK (1 problem)
+RESULT: OK, dry run: would make 2 edits in 2 files; 3 places left by hand. Run again with --write to make the edits
 ```
 
 ## Known limits
 
-- `retarget` doesn't find the version of a package that comes in through another one (Mutagen through BuildKit) in
-  docs and comments, since no `--package` names it, and it doesn't look at action versions in workflows.
-- `retarget` lists the lines that name a package's old version only in the run that changes it; after `--write` the
-  old version isn't known any more, so keep the dry run's report.
+- `retarget` lists a package's version only in the project file that has it, not in docs or comments, and it doesn't
+  look at action versions in workflows.
 - `retarget` skips folders that start with "." apart from the top folder's `.github\workflows` (so `.config` and
   `.devcontainer` are not looked at).
-- `retarget --runtimeconfig` reads only the `README.md` and `AGENTS.md` in the folder itself. A sentence that also
-  talks about building or the SDK, stands under a heading about building, or says what does not work ("not", "won't")
-  is listed to check, never a PROBLEM.
-- A short package version (`1.0.0`) can match `retarget` lines about something else; they are only listed.
 - The voice cache hash leaves out the Wwise project and face-set files, and the Creation Kit project copy is remade only when `Starfield.wproj` changes. Delete `.build\voice` after changing either.
 - A `WWISEROOT` that points at another Wwise version wins over an installed 2021.1; a WARNING names it.
 - `doctor`'s lip item doesn't check the `.facefx` files, and a line with no letters, such as "...", still goes to LipGenerator.

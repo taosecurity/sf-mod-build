@@ -186,14 +186,12 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   `moved references: comparing ... (a spike: a move is a WARNING)` and `WARNING  1 persistent reference moved since
   BejMovedDemo-0.1.0.zip`. Default `false`: nothing changes.
 - Move a .NET tool's folder (such as a mod's builder) to the next .NET version: `sf-mod-build retarget [folder]
-  --from net9.0 --to net10.0 [--sdk 10.0.405] [--package <id>=<version>]... [--write]`. Ask the person for the SDK and
-  package versions; the command never looks them up. Without `--write` it only lists what would change: show the person
-  the list, and add `--write` only when they agree. It edits TargetFramework, the named packages and the SDK version in
-  workflows and global.json; every `by hand` line is left for you (a lock file is remade with `dotnet restore <project>
-  --force-evaluate`, never by hand). After building, check what the program needs with `sf-mod-build retarget [folder]
-  --to net10.0 --runtimeconfig <program>.runtimeconfig.json` (exit 1: the file or the README or AGENTS.md disagrees).
-  Example: on a made-up tool `MyTool` the dry run ends `RESULT: OK, dry run: would make 3 edits in 2 files; 2 places
-  left by hand. ...`.
+  --from net9.0 --to net10.0 [--sdk 10.0.405] [--write]`. Ask the person for the SDK version; the command never looks
+  it up. Without `--write` it only lists what would change: show the person the list, and add `--write` only when they
+  agree. It edits TargetFramework and the SDK version in workflows and global.json. Every `by hand` line is left for
+  you: a lock file is remade with `dotnet restore <project> --force-evaluate`, never by hand, and each package is listed
+  with its version, so ask the person which version to use. Example: on a made-up tool `MyTool` the dry run ends
+  `RESULT: OK, dry run: would make 2 edits in 2 files; 3 places left by hand. ...`.
 - Help: `sf-mod-build --help`, `sf-mod-build <command> --help`, `sf-mod-build --version`.
 
 ## 6. Inputs
@@ -346,7 +344,7 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   `.dds` and sounds `.wem`; the Creation Kit's own tools make those. The one exception is new voice lines: the
   voice step converts the WAVs in `voice.source` with the person's own Wwise (never shipped or installed by
   sf-mod-build). A PC `.wem` is silent on Xbox and PlayStation 5, so with `"xbox": true` the voice step makes console copies (section 5).
-- `retarget` edits only what section 5 says and doesn't find a package version that comes in through another package.
+- `retarget` edits only what section 5 says. It lists package versions but never changes one.
   It never restores, builds or runs anything.
 - Ships no game files; uses the Creation Kit's own tools from the person's game folder.
 - `compile` and `pack` need Windows (the Creation Kit's tools are Windows programs). A `pack` with only ready

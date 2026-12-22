@@ -4,12 +4,12 @@
 
 ### What's new
 
-- **`sf-mod-build retarget`** moves a .NET tool's folder from one .NET version to the next (`--from net9.0 --to net10.0`). It edits TargetFramework, the SDK version in workflows and global.json (`--sdk`), and the packages you name (`--package`), and lists every other place it finds that names the old version with its line. A dry run unless `--write`. `--runtimeconfig` checks that the program's runtimeconfig is for the target version and that README.md and AGENTS.md don't promise a newer .NET than it starts on.
+- **`sf-mod-build retarget`** moves a .NET tool's folder from one .NET version to the next (`--from net9.0 --to net10.0`). It edits TargetFramework and the SDK version in workflows and global.json (`--sdk`), and lists every other place it finds that names the old version, and each package, with its line. A dry run unless `--write`.
 - **`voice.spoken`** in `sfmod.json` gives the words a recording says for a line whose subtitle differs (a subtitle with "18,000 credits", a voice that says "eighteen thousand credits"), keyed `<voice type>/<FILENAME>`. Only LipGenerator gets them; the subtitle and the plugin don't change. An entry that matches no line with a WAV gets a WARNING, and lines with no entry are not remade after the update.
 
 ### Example
 
-`sf-mod-build retarget . --from net9.0 --to net10.0 --sdk 10.0.405 --package Made.Up.Kit=0.8.0` on a made-up tool prints `changed  MyTool.csproj: TargetFramework, Made.Up.Kit [0.3.1] -> [0.8.0]` and `changed  .github\workflows\ci.yml: 1 SDK version`, lists what is left by hand, and ends `RESULT: OK, dry run: would make 3 edits in 2 files; 2 places left by hand. Run again with --write to make the edits`. In `sfmod.json`, `"voice": { "source": "Voice", "spoken": { "npcfmyvoice/0001A2B3": "Eighteen thousand credits." } }` makes that line's lip file from those words.
+`sf-mod-build retarget . --from net9.0 --to net10.0 --sdk 10.0.405` on a made-up tool prints `changed  MyTool.csproj: TargetFramework` and `changed  .github\workflows\ci.yml: 1 SDK version`, lists what is left by hand, and ends `RESULT: OK, dry run: would make 2 edits in 2 files; 3 places left by hand. Run again with --write to make the edits`. In `sfmod.json`, `"voice": { "source": "Voice", "spoken": { "npcfmyvoice/0001A2B3": "Eighteen thousand credits." } }` makes that line's lip file from those words.
 
 ### Fixes
 

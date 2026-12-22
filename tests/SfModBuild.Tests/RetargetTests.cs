@@ -4,8 +4,8 @@ using Xunit;
 namespace SfModBuild.Tests;
 
 /// <summary>0.10.0: sf-mod-build retarget moves a made-up tool's folder (MyTool) from one .NET version to the next: it
-/// edits TargetFramework, the packages named with --package and the SDK versions in workflows and global.json, only with
-/// --write, and lists every other place that names the old version. --runtimeconfig checks what the docs promise.</summary>
+/// edits TargetFramework and the SDK versions in workflows and global.json, only with --write, and lists every other
+/// place that names the old version, and each package.</summary>
 public class RetargetTests
 {
     static int RunApp(out string output, params string[] args)
@@ -59,7 +59,7 @@ public class RetargetTests
         return t.Path;
     }
 
-    static readonly string[] AllNamed = { "--sdk", "10.0.405", "--package", "Made.Up.Kit=0.8.0", "--package", "xunit=2.9.3" };
+    static readonly string[] Sdk = { "--sdk", "10.0.405" };
 
     [Fact]
     public void DryRunListsEveryEditAndWritesNothing()
@@ -67,16 +67,17 @@ public class RetargetTests
         using var t = new TempDir();
         var root = MakeTool(t);
         var before = Snapshot(root);
-        Assert.Equal(0, Move(out var o, root, AllNamed));
+        Assert.Equal(0, Move(out var o, root, Sdk));
         Assert.StartsWith("retarget: " + root, o);
         Assert.Contains("  target: net9.0 to net10.0, SDK 10.0.405", o);
         Assert.Contains("dry run: nothing is written (add --write to change the files)", o);
-        Assert.Contains("changed  " + P("src", "MyTool.csproj") + ": TargetFramework, Made.Up.Kit [0.3.1] -> [0.8.0]", o);
-        Assert.Contains("changed  " + P("tests", "MyTool.Tests.csproj") + ": TargetFramework, xunit 2.9.2 -> 2.9.3", o);
+        Assert.Contains("changed  " + P("src", "MyTool.csproj") + ": TargetFramework" + Environment.NewLine, o);
+        Assert.Contains("changed  " + P("tests", "MyTool.Tests.csproj") + ": TargetFramework" + Environment.NewLine, o);
         Assert.Contains("changed  " + Ci + ": 1 SDK version", o);
-        // 2 lock files, 2 README lines, the comment in Program.cs, no RollForward
-        Assert.Contains("RESULT: OK, dry run: would make 5 edits in 3 files; 6 places left by hand. Run again with --write to make the edits", o);
-        Assert.Equal(6, o.Split('\n').Count(l => l.StartsWith("by hand  ")));
+        Assert.Contains("by hand  " + P("src", "MyTool.csproj") + ":7: package Made.Up.Kit [0.3.1]: check that it works on net10.0", o);
+        // 2 packages, 2 lock files, 2 README lines, no RollForward
+        Assert.Contains("RESULT: OK, dry run: would make 3 edits in 3 files; 7 places left by hand. Run again with --write to make the edits", o);
+        Assert.Equal(7, o.Split('\n').Count(l => l.StartsWith("by hand  ")));
         AssertUnchanged(root, before);
     }
 
@@ -86,19 +87,19 @@ public class RetargetTests
         using var t = new TempDir();
         var root = MakeTool(t);
         var before = Snapshot(root);
-        Assert.Equal(0, Move(out var o, root, AllNamed.Append("--write").ToArray()));
-        Assert.Contains("RESULT: OK, made 5 edits in 3 files; 6 places left by hand", o);
+        Assert.Equal(0, Move(out var o, root, Sdk.Append("--write").ToArray()));
+        Assert.Contains("RESULT: OK, made 3 edits in 3 files; 7 places left by hand", o);
         var project = Read(root, "src/MyTool.csproj");
         Assert.Contains("<TargetFramework>net10.0</TargetFramework>", project);
-        Assert.Contains("Version=\"[0.8.0]\"", project);
-        Assert.Equal(Project(Package("xunit", "2.9.3"), "net10.0"), Read(root, "tests/MyTool.Tests.csproj"));
+        Assert.Contains("Version=\"[0.3.1]\"", project);
+        Assert.Equal(Project(Package("xunit", "2.9.2"), "net10.0"), Read(root, "tests/MyTool.Tests.csproj"));
         Assert.Contains("          dotnet-version: \"10.0.405\"   # pinned\n", Read(root, Ci));
         var changed = new[] { P("src", "MyTool.csproj"), P("tests", "MyTool.Tests.csproj"), Ci };
         var after = Snapshot(root);
         Assert.Equal(before.Keys.OrderBy(k => k), after.Keys.OrderBy(k => k));   // no temp file is left
         foreach (var (k, v) in before.Where(kv => !changed.Contains(kv.Key))) Assert.Equal(v, after[k]);
 
-        Assert.Equal(0, Move(out var again, root, AllNamed.Append("--write").ToArray()));
+        Assert.Equal(0, Move(out var again, root, Sdk.Append("--write").ToArray()));
         Assert.Contains("RESULT: OK, nothing to edit;", again);
         Assert.DoesNotContain("changed  ", again);
         AssertUnchanged(root, after);
@@ -128,62 +129,22 @@ public class RetargetTests
     }
 
     [Theory]
-    [InlineData("<PackageReference Include=\"Made.Up.Kit\" Version=\"[0.3.1]\" />", "<PackageReference Include=\"Made.Up.Kit\" Version=\"[0.8.0]\" />")]
-    [InlineData("<PackageReference Version=\"0.3.1\" Include=\"made.up.kit\" />", "<PackageReference Version=\"0.8.0\" Include=\"made.up.kit\" />")]
-    [InlineData("<PackageVersion Include='Made.Up.Kit' Version='0.3.1' />", "<PackageVersion Include='Made.Up.Kit' Version='0.8.0' />")]
-    [InlineData("<GlobalPackageReference Include=\"Made.Up.Kit\" Version=\"0.3.1\" />", "<GlobalPackageReference Include=\"Made.Up.Kit\" Version=\"0.8.0\" />")]
-    [InlineData("<PackageReference Include=\"Made.Up.Kit\"\n   Version=\"0.3.1\">\n<PrivateAssets>all</PrivateAssets></PackageReference>",
-        "<PackageReference Include=\"Made.Up.Kit\"\n   Version=\"0.8.0\">\n<PrivateAssets>all</PrivateAssets></PackageReference>")]
-    public void ANamedPackageIsEditedInPlace(string before, string after)
-    {
-        using var t = new TempDir();
-        t.File("MyTool.csproj", Project(before + "\n"));
-        Assert.Equal(0, Move(out var o, t.Path, "--package", "Made.Up.Kit=0.8.0", "--write"));
-        Assert.Equal(Project(after + "\n", "net10.0"), Read(t.Path, "MyTool.csproj"));
-        Assert.Contains("made 2 edits in 1 file; 0 places left by hand", o);
-    }
-
-    [Theory]
-    [InlineData("<PackageReference Include=\"Made.Up.Kit\" Version=\"[0.3.1,0.4)\" />", "[0.3.1,0.4)")]
-    [InlineData("<PackageReference Include=\"Made.Up.Kit\" Version=\"0.3.*\" />", "0.3.*")]
-    [InlineData("<PackageReference Include=\"Made.Up.Kit\" Version=\"$(KitVersion)\" />", "$(KitVersion)")]
+    [InlineData("<PackageReference Include=\"Made.Up.Kit\" Version=\"[0.3.1]\" />", "[0.3.1]")]
+    [InlineData("<PackageReference Version=\"0.3.1\" Include=\"Made.Up.Kit\" />", "0.3.1")]
+    [InlineData("<PackageVersion Include='Made.Up.Kit' Version='0.3.*' />", "0.3.*")]
+    [InlineData("<PackageReference Include=\"Made.Up.Kit\" VersionOverride=\"0.3.1\" />", "0.3.1")]
+    [InlineData("<GlobalPackageReference Include=\"Made.Up.Kit\" Version=\"$(KitVersion)\" />", "$(KitVersion)")]
     [InlineData("<PackageReference Include=\"Made.Up.Kit\"><Version>0.3.1</Version></PackageReference>", "0.3.1")]
-    public void APackageVersionThatIsNotOneVersionIsAProblemWhenNamedAndListedOtherwise(string element, string version)
+    [InlineData("<PackageReference Include=\"Made.Up.Kit\" />", null)]     // its version is in Directory.Packages.props
+    [InlineData("<!-- <PackageReference Include=\"Made.Up.Kit\" Version=\"0.3.1\" /> -->", null)]
+    public void EachPackageVersionIsListedAndNeverChanges(string element, string? version)
     {
         using var t = new TempDir();
         t.File("MyTool.csproj", Project(element + "\n"));
-        var before = Snapshot(t.Path);
-        Assert.Equal(1, Move(out var o, t.Path, "--package", "Made.Up.Kit=0.8.0", "--write"));
-        Assert.Contains("PROBLEM  MyTool.csproj:5: ", o);
-        Assert.Contains(version, o);
-        Assert.Contains("RESULT: NOT RETARGETED (1 problem; nothing written)", o);
-        AssertUnchanged(t.Path, before);
-        Assert.Equal(0, Move(out o, t.Path));
-        Assert.Contains("by hand  MyTool.csproj:5: package Made.Up.Kit " + version, o);
-    }
-
-    [Fact]
-    public void ANamedPackageNoProjectHasIsAProblemAndAnUnnamedOneIsListed()
-    {
-        using var t = new TempDir();
-        t.File("MyTool.csproj", Project("<!-- <PackageReference Include=\"Made.Up.Old\" Version=\"1.0.0\" /> -->\n" + Package("xunit", "2.9.2")));
-        var before = Snapshot(t.Path);
-        Assert.Equal(1, Move(out var o, t.Path, "--package", "Made.Up.Old=2.0.0", "--write"));
-        Assert.Contains("PROBLEM  no project file has the package Made.Up.Old", o);
-        Assert.Contains("by hand  MyTool.csproj:6: package xunit 2.9.2", o);
-        AssertUnchanged(t.Path, before);
-    }
-
-    /// <summary>Central package management: the project names the package, Directory.Packages.props its version.</summary>
-    [Fact]
-    public void ACentralPackageVersionIsTheOneEdited()
-    {
-        using var t = new TempDir();
-        t.File("src/MyTool.csproj", Project("<ItemGroup><PackageReference Include=\"Made.Up.Kit\" /></ItemGroup>\n"));
-        t.File("Directory.Packages.props", "<Project><ItemGroup><PackageVersion Include=\"Made.Up.Kit\" Version=\"0.3.1\" /></ItemGroup></Project>\n");
-        Assert.Equal(0, Move(out var o, t.Path, "--package", "Made.Up.Kit=0.8.0"));
-        Assert.Contains("changed  Directory.Packages.props: Made.Up.Kit 0.3.1 -> 0.8.0", o);
-        Assert.Contains("would make 2 edits in 2 files; 0 places left by hand", o);
+        Assert.Equal(0, Move(out var o, t.Path, "--write"));
+        Assert.Equal(Project(element + "\n", "net10.0"), Read(t.Path, "MyTool.csproj"));
+        Assert.Equal(version != null, o.Contains($"by hand  MyTool.csproj:5: package Made.Up.Kit {version}: check that it works on net10.0"));
+        Assert.Contains($"made 1 edit in 1 file; {(version != null ? "1 place" : "0 places")} left by hand", o);
     }
 
     [Theory]
@@ -287,22 +248,6 @@ public class RetargetTests
         Assert.Equal("{ \"sdk\": { \"version\": \"10.0.405\", \"rollForward\": \"latestMinor\" } }\n", Read(t.Path, "global.json"));
     }
 
-    /// <summary>A changed package makes a lock file out of date whatever its project's target is.</summary>
-    [Fact]
-    public void ALockFileWithAChangedPackageIsListedForAnotherTargetToo()
-    {
-        using var t = new TempDir();
-        string Lock(string id) => "{ \"version\": 1, \"dependencies\": { \"net8.0\": { \"" + id + "\": { \"type\": \"Direct\", \"resolved\": \"0.3.1\" } } } }\n";
-        t.File("app/App.csproj", Project(""));
-        t.File("lib/Lib.csproj", Project(Package("Made.Up.Kit", "0.3.1"), "net8.0"));
-        t.File("lib/packages.lock.json", Lock("Made.Up.Kit"));
-        t.File("other/Other.csproj", Project(Package("Made.Up.Kit.More", "0.3.1"), "net8.0"));
-        t.File("other/packages.lock.json", Lock("Made.Up.Kit.More"));
-        Assert.Equal(0, Move(out var o, t.Path, "--package", "Made.Up.Kit=0.8.0", "--sdk", "10.0.405"));
-        Assert.Contains($"by hand  {P("lib", "packages.lock.json")}: has the old Made.Up.Kit; run dotnet restore {P("lib", "Lib.csproj")} --force-evaluate with SDK 10.0.405", o);
-        Assert.DoesNotContain(P("other", "packages.lock.json"), o);
-    }
-
     [Fact]
     public void LockFilesAreListedWithTheirProjectAndNeverChange()
     {
@@ -322,17 +267,19 @@ public class RetargetTests
     public void EveryOtherLineThatNamesTheOldVersionIsListedAndNoOther()
     {
         using var t = new TempDir();
-        t.File("MyTool.csproj", Project(Package("Made.Up.Kit", "0.3.1")));
+        t.File("MyTool.csproj", Project(""));
         var named = new[]
         {
             "bin/Release/net9.0/MyTool", "dotnet run -f net9.0", "needs .NET 9", "the .NET 9.0 runtime", "the .NET SDK 9.0 or later", "ASP.NET Core 9",
             "https://dotnet.microsoft.com/download/dotnet/9.0", "FROM mcr.microsoft.com/dotnet/sdk:9.0", "SDK 9.0.x", "SDK 9.0.321.",
-            "`dotnet --version` prints 9.x", "Made.Up.Kit 0.3.1", "Made.Up.Kit v0.3.1, or",
+            "`dotnet --version` prints 9.x",
             "#if NET9_0", "winget install Microsoft.DotNet.SDK.9", "apt-get install -y dotnet-sdk-9.0", "apt-get install aspnetcore-runtime-9.0",
             "brew install dotnet@9", "./dotnet-install.sh --channel 9.0", "./dotnet-install.ps1 -Channel 9.0",
+            "Install dotnet 9 first", "FROM mcr.microsoft.com/dotnet/nightly/sdk:9.0", "FROM mcr.microsoft.com/dotnet/sdk:9",
+            "./dotnet-install.sh --channel=9.0", "./dotnet-install.ps1 -Channel \"9.0\"", "apt-get install dotnet-runtime-9",
         };
-        var other = new[] { ".NET 90", "net9.01", "19.0.321", "9.0.321.4", ".NET 9.5", "net9.0.1", "example.net 9", "node 9.x", "10.3.1", "0.3.10", "0.3.1.2", "a .NET library",
-            "#if NET9_0_OR_GREATER", "#if NET90_0", "Microsoft.DotNet.SDK.90", "dotnet-sdk-8.0", "--channel 9.5" };
+        var other = new[] { ".NET 90", "net9.01", "19.0.321", "9.0.321.4", ".NET 9.5", "net9.0.1", "example.net 9", "node 9.x", "a .NET library",
+            "#if NET9_0_OR_GREATER", "#if NET90_0", "Microsoft.DotNet.SDK.90", "dotnet-sdk-8.0", "--channel 9.5", "python 9.0", "dotnet 90", "actions/setup-dotnet@v9" };
         var text = string.Join("\n", named.Concat(other)) + "\n";
         t.File("README.md", text);
         t.File("tools/release.py", text);
@@ -340,15 +287,15 @@ public class RetargetTests
         t.File("docs/NOTES-old.md", text);
         t.File("HISTORY.md", "Moved to .NET 9.\n");
         var before = Snapshot(t.Path);
-        Assert.Equal(0, Move(out var o, t.Path, "--package", "Made.Up.Kit=0.8.0", "--write"));
+        Assert.Equal(0, Move(out var o, t.Path, "--write"));
         foreach (var file in new[] { "README.md", P("tools", "release.py") })
         {
             for (var i = 0; i < named.Length; i++) Assert.Contains($"by hand  {file}:{i + 1}: {named[i]}{Environment.NewLine}", o);
             for (var i = 0; i < other.Length; i++) Assert.DoesNotContain($"{file}:{named.Length + i + 1}:", o);
         }
         Assert.Contains("by hand  Dockerfile:1: ", o);
-        Assert.Contains($"history  {P("docs", "NOTES-old.md")}: {named.Length} lines name the old .NET or package versions; not listed", o);
-        Assert.Contains("history  HISTORY.md: 1 line names the old .NET or package versions; not listed", o);
+        Assert.Contains($"history  {P("docs", "NOTES-old.md")}: {named.Length} lines name the old .NET version; not listed", o);
+        Assert.Contains("history  HISTORY.md: 1 line names the old .NET version; not listed", o);
         Assert.Contains($"{2 * named.Length + 1} places left by hand", o);
         foreach (var (k, v) in before.Where(kv => kv.Key != "MyTool.csproj")) Assert.Equal(v, File.ReadAllBytes(Path.Combine(t.Path, k)));
     }
@@ -405,6 +352,72 @@ public class RetargetTests
         Assert.DoesNotContain("xxx", o);
     }
 
+    /// <summary>A global.json picks an SDK only with an sdk.version; one with other settings leaves the runner's newest.</summary>
+    [Theory]
+    [InlineData("{ \"test\": { \"runner\": \"Microsoft.Testing.Platform\" } }\n", true)]
+    [InlineData("{ \"sdk\": { \"allowPrerelease\": false } }\n", true)]
+    [InlineData("{ \"sdk\": { \"version\": \"9.0.321\" } }\n", false)]
+    public void AGlobalJsonThatPicksNoSdkDoesNotTurnTheWarningOff(string json, bool warns)
+    {
+        using var t = new TempDir();
+        t.File("MyTool.csproj", Project(""));
+        t.File("global.json", json);
+        t.File(".github/workflows/ci.yml", "    steps:\n      - uses: actions/setup-dotnet@v5\n");
+        Assert.Equal(0, Move(out var o, t.Path, "--sdk", "10.0.405"));
+        Assert.Equal(warns, o.Contains($"WARNING  {Ci} sets up .NET but makes no global.json"));
+    }
+
+    /// <summary>A key that names dotnet may hold a runtime's or a dotnet tool's version, which --sdk isn't.</summary>
+    [Theory]
+    [InlineData("DOTNET_RUNTIME_VERSION: 9.0.x")]
+    [InlineData("dotnet-runtime-version: '9.0.4'")]
+    [InlineData("DOTNET_EF_VERSION: 9.0.4")]
+    [InlineData("dotnet-ef: 9.0.100")]
+    [InlineData("DOTNET_VERSION: 9.0.4")]     // no SDK has this version
+    public void AWorkflowKeyThatIsNotAnSdkVersionIsListed(string line)
+    {
+        using var t = new TempDir();
+        t.File("MyTool.csproj", Project(""));
+        t.File(".github/workflows/ci.yml", $"env:\n  {line}\n");
+        Assert.Equal(0, Move(out var o, t.Path, "--sdk", "10.0.405", "--write"));
+        Assert.Equal($"env:\n  {line}\n", Read(t.Path, Ci));
+        Assert.Contains($"by hand  {Ci}:2: {line}{Environment.NewLine}", o);
+        Assert.Contains("1 place left by hand", o);
+    }
+
+    /// <summary>Moving the rest without it would leave the folder half moved.</summary>
+    [Theory]
+    [InlineData("src/App.csproj", true)]
+    [InlineData("global.json", true)]
+    [InlineData(".github/workflows/ci.yml", true)]
+    [InlineData("README.md", false)]
+    public void AFileToEditThatCannotBeReadIsAProblemAndNothingIsWritten(string name, bool problem)
+    {
+        using var t = new TempDir();
+        t.File("lib/Lib.csproj", Project(""));
+        var file = t.File(name, "net9.0\n");
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Equal(problem ? 1 : 0, Move(out var o, t.Path, "--write"));
+            Assert.Contains((problem ? "PROBLEM  " : "WARNING  ") + Path.GetRelativePath(t.Path, Path.GetFullPath(file)) + " couldn't be read", o);
+        }
+        Assert.Equal(Project("", problem ? "net9.0" : "net10.0"), Read(t.Path, "lib/Lib.csproj"));
+    }
+
+    /// <summary>A Directory.Build.props counts only for the projects in its folder and below.</summary>
+    [Theory]
+    [InlineData("tests", true)]
+    [InlineData("src", false)]
+    [InlineData(".", false)]
+    public void ARollForwardInAPropsFileCountsOnlyForProjectsBelowIt(string folder, bool listed)
+    {
+        using var t = new TempDir();
+        t.File(folder + "/Directory.Build.props", "<Project><PropertyGroup><RollForward>Major</RollForward></PropertyGroup></Project>\n");
+        t.File("src/app/MyTool.csproj", "<Project><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net9.0</TargetFramework></PropertyGroup></Project>\n");
+        Assert.Equal(0, Move(out var o, t.Path));
+        Assert.Equal(listed, o.Contains("by hand  " + P("src", "app", "MyTool.csproj") + ": no RollForward"));
+    }
+
     [Fact]
     public void WriteKeepsLineEndsAndTheByteOrderMark()
     {
@@ -414,8 +427,8 @@ public class RetargetTests
         File.WriteAllBytes(P(t.Path, "MyTool.csproj"), Marked(text));
         File.WriteAllBytes(P(t.Path, "global.json"), Marked("{ \"sdk\": { \"version\": \"9.0.321\" } }\r\n"));
         t.File(".github/workflows/ci.yml", "with:\r\n  dotnet-version: 9.0.x\r\n");
-        Assert.Equal(0, Move(out _, t.Path, "--package", "xunit=2.9.3", "--sdk", "10.0.405", "--write"));
-        Assert.Equal(Marked(text.Replace("net9.0", "net10.0").Replace("2.9.2", "2.9.3")), File.ReadAllBytes(P(t.Path, "MyTool.csproj")));
+        Assert.Equal(0, Move(out _, t.Path, "--sdk", "10.0.405", "--write"));
+        Assert.Equal(Marked(text.Replace("net9.0", "net10.0")), File.ReadAllBytes(P(t.Path, "MyTool.csproj")));
         Assert.Equal(Marked("{ \"sdk\": { \"version\": \"10.0.405\" } }\r\n"), File.ReadAllBytes(P(t.Path, "global.json")));
         Assert.Equal("with:\r\n  dotnet-version: 10.0.405\r\n", Read(t.Path, Ci));
     }
@@ -481,15 +494,15 @@ public class RetargetTests
     {
         using var t = new TempDir();
         var root = MakeTool(t);
-        Assert.Equal(0, Move(out var plan, root, AllNamed));
+        Assert.Equal(0, Move(out var plan, root, Sdk));
         t.File("retarget-plan.txt", plan);
         File.WriteAllBytes(P(root, "retarget-plan-ps5.txt"), Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(plan)).ToArray());
         t.File("sf-mod-build-log.txt", "    0.00s  sf-mod-build 0.10.0 by Richard Bejtlich - GPL-3.0\n    0.01s  command line: sf-mod-build retarget . --from net9.0\n");
-        Assert.Equal(0, Move(out var o, root, AllNamed));
+        Assert.Equal(0, Move(out var o, root, Sdk));
         Assert.Equal(plan, o);
         // and while the shell still holds it open for writing
         using var held = new FileStream(P(root, "retarget-now.txt"), FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite);
-        Assert.Equal(0, Move(out o, root, AllNamed));
+        Assert.Equal(0, Move(out o, root, Sdk));
         Assert.Equal(plan, o);
     }
 
@@ -514,89 +527,6 @@ public class RetargetTests
         Assert.Equal(Project("", "net10.0"), File.ReadAllText(b));
     }
 
-    static string Config(string version = "10.0.0", string? rollForward = null, string shape = "framework")
-    {
-        var fw = $"{{ \"name\": \"Microsoft.NETCore.App\", \"version\": \"{version}\" }}";
-        return "{ \"runtimeOptions\": { " + (rollForward == null ? "" : $"\"rollForward\": \"{rollForward}\", ") +
-            $"\"{shape}\": " + (shape == "framework" ? fw : $"[ {fw} ]") + " } }\n";
-    }
-
-    static int CheckRuntime(out string output, TempDir t, string config, string readme)
-    {
-        t.File("README.md", readme);
-        var file = t.File("bin/MyTool.runtimeconfig.json", config);
-        return RunApp(out output, "retarget", t.Path, "--to", "net10.0", "--runtimeconfig", file);
-    }
-
-    [Theory]
-    [InlineData(null, "framework", false, "needs the .NET 10 runtime; a newer major version alone won't run it")]
-    [InlineData("LatestPatch", "framework", false, "needs the .NET 10 runtime; a newer major version alone won't run it")]
-    [InlineData("Minor", "frameworks", false, "needs the .NET 10 runtime; a newer major version alone won't run it")]
-    [InlineData("latestMinor", "framework", false, "needs the .NET 10 runtime; a newer major version alone won't run it")]
-    [InlineData("Major", "framework", true, "needs the .NET 10 runtime or a newer one")]
-    [InlineData("LatestMajor", "frameworks", true, "needs the .NET 10 runtime or a newer one")]
-    [InlineData("Disable", "framework", false, "needs exactly the .NET 10.0.0 runtime")]
-    [InlineData(null, "includedFrameworks", true, "has .NET 10 inside it; no .NET has to be installed")]
-    public void TheRuntimeCheckSaysWhatTheProgramNeeds(string? rollForward, string shape, bool newerIsFine, string sentence)
-    {
-        using var t = new TempDir();
-        Assert.Equal(0, CheckRuntime(out var o, t, Config(rollForward: rollForward, shape: shape), "MyTool needs the .NET 10 runtime.\n"));
-        Assert.Contains(sentence, o);
-        Assert.Contains("check    README.md:1: MyTool needs the .NET 10 runtime.", o);
-        Assert.Contains("RESULT: OK", o);
-        Assert.Equal(newerIsFine ? 0 : 1, CheckRuntime(out o, t, Config(rollForward: rollForward, shape: shape), "MyTool needs the .NET 10 runtime or newer.\n"));
-        Assert.Equal(!newerIsFine, o.Contains("PROBLEM  README.md:1: "));
-    }
-
-    [Theory]
-    [InlineData("It runs on .NET 10 or later.\n", true)]
-    [InlineData("It needs .NET 10.0 or higher.\n", true)]
-    [InlineData("It needs the .NET 10 runtime or a newer .NET.\n", true)]
-    [InlineData("It needs the .NET\r\n10 runtime or\r\nnewer.\r\n", true)]
-    [InlineData("It runs on .NET 10+.\n", true)]
-    [InlineData("Build it with the .NET SDK 10.0 or later.\n", false)]
-    [InlineData("To build from source, install .NET 10 or newer.\n", false)]
-    [InlineData("It needs .NET 10 on Windows 10 or later.\n", false)]
-    [InlineData("Keep .NET 10 installed and up to date.\n", false)]
-    [InlineData("Build it with the .NET 10 SDK. The program runs on .NET 10 or newer.\n", true)]
-    [InlineData("It does not start on .NET 11 or later.\n", false)]
-    [InlineData("It won't run on .NET 11 or later.\n", false)]
-    [InlineData("It runs on .NET 10 or later, not on .NET Framework.\n", true)]
-    public void OrNewerIsAProblemOnlyAboutRunningTheProgram(string readme, bool problem)
-    {
-        using var t = new TempDir();
-        Assert.Equal(problem ? 1 : 0, CheckRuntime(out var o, t, Config(), readme));
-        Assert.Equal(problem, o.Contains("PROBLEM  README.md:1: "));
-        Assert.Equal(problem ? 0 : 1, o.Split('\n').Count(l => l.StartsWith("check    README.md:1: ")));
-        Assert.Contains(problem ? "RESULT: NOT OK (1 problem)" : "RESULT: OK", o);
-    }
-
-    /// <summary>Under "Build from source" a sentence needs no word about building; the next heading ends that.</summary>
-    [Fact]
-    public void OrNewerUnderAHeadingAboutBuildingIsOnlyListed()
-    {
-        using var t = new TempDir();
-        const string build = "# MyTool\n\n## Build from source\n\nInstall .NET 10 or newer.\n";
-        Assert.Equal(0, CheckRuntime(out var o, t, Config(), build));
-        Assert.Contains("check    README.md:5: Install .NET 10 or newer.", o);
-        Assert.Equal(1, CheckRuntime(out o, t, Config(), build + "\n## Use it\n\nInstall .NET 10 or newer.\n"));
-        Assert.Contains("PROBLEM  README.md:9: ", o);
-        Assert.Contains("RESULT: NOT OK (1 problem)", o);
-    }
-
-    [Fact]
-    public void TheRuntimeCheckFindsAnotherMajorVersionAndWritesNothing()
-    {
-        using var t = new TempDir();
-        t.File("AGENTS.md", "Needs .NET 9 or newer.\n");
-        Assert.Equal(1, CheckRuntime(out var o, t, Config("9.0.0", "Major"), "# MyTool\n"));
-        Assert.Contains("PROBLEM  MyTool.runtimeconfig.json is for .NET 9, not net10.0", o);
-        // a program built for .NET 10 doesn't run where only .NET 9 is installed, whatever its rollForward
-        Assert.Equal(1, CheckRuntime(out o, t, Config(rollForward: "Major"), "# MyTool\n"));
-        Assert.Contains("PROBLEM  AGENTS.md:1: ", o);
-        Assert.Equal("Needs .NET 9 or newer.\n", Read(t.Path, "AGENTS.md"));
-    }
-
     [Theory]
     [InlineData("--from|net9.0", "--to")]
     [InlineData("--to|net10.0", "--from")]
@@ -608,24 +538,12 @@ public class RetargetTests
     [InlineData("--from|net9.0|--to|net9.0", "higher")]
     [InlineData("--from|net9.0|--to|net10.0|--sdk|9.0.321", "--sdk")]
     [InlineData("--from|net9.0|--to|net10.0|--sdk|10.0.x", "10.0.x")]
-    [InlineData("--from|net9.0|--to|net10.0|--package|xunit", "--package xunit=2.9.3")]
-    [InlineData("--from|net9.0|--to|net10.0|--package|xunit=[2.9.3]", "[2.9.3]")]
-    [InlineData("--from|net9.0|--to|net10.0|--package|xunit=2.9.*", "2.9.*")]
-    [InlineData("--from|net9.0|--to|net10.0|--package|xunit=2.9.3|--package|XUnit=2.9.4", "twice")]
-    [InlineData("--from|net9.0|--to|net10.0|--runtimeconfig|MyTool.runtimeconfig.json", "--from")]
-    [InlineData("--to|net10.0|--runtimeconfig|MyTool.runtimeconfig.json|--write", "--write")]
-    [InlineData("--to|net10.0|--runtimeconfig|nope.runtimeconfig.json", "isn't a file")]
-    [InlineData("--to|net10.0|--runtimeconfig|MyTool.csproj", "isn't a runtimeconfig")]
-    [InlineData("--to|net10.0|--runtimeconfig|other.json", "isn't a runtimeconfig")]
     public void BadInputIsRefusedAndNothingIsWritten(string joined, string says)
     {
         using var t = new TempDir();
         t.File("MyTool.csproj", Project(Package("xunit", "2.9.2")));
-        t.File("MyTool.runtimeconfig.json", Config());
-        t.File("other.json", "{ \"runtimeOptions\": { \"tfm\": \"net10.0\" } }\n");
         var before = Snapshot(t.Path);
-        var args = joined.Split('|').Select(a => a.EndsWith(".json") || a.EndsWith(".csproj") ? P(t.Path, a) : a);
-        Assert.Equal(2, RunApp(out var o, new[] { "retarget", t.Path }.Concat(args).ToArray()));
+        Assert.Equal(2, RunApp(out var o, new[] { "retarget", t.Path }.Concat(joined.Split('|')).ToArray()));
         Assert.Contains("RESULT: CANNOT RETARGET (", o);
         Assert.Contains(says, o);
         AssertUnchanged(t.Path, before);
@@ -672,8 +590,6 @@ public class RetargetTests
         Assert.Equal(0, RunApp(out var o, "--help"));
         Assert.Contains("  retarget ", o);
         Assert.Equal(0, RunApp(out var h, "retarget", "--help"));
-        Assert.Contains("--runtimeconfig", h);
-        Assert.Contains("single-file", h);
         Assert.Contains("example: sf-mod-build retarget . --from net9.0 --to net10.0", h);
     }
 }
