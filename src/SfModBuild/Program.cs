@@ -66,8 +66,8 @@ namespace SfModBuild
             "              files and ids.lock.json keys, keeping the names bej-exceptions.txt lists; a dry run\n" +
             "              unless --write\n" +
             "  retarget    move a .NET tool's folder (such as the mod's builder) from one .NET version to the next:\n" +
-            "              edit its target and SDK versions and list every other place that names the old version; a dry\n" +
-            "              run unless --write\n" +
+            "              edit its target and global.json's SDK version and list every other place that names the old\n" +
+            "              version; a dry run unless --write\n" +
             "options for every command:\n" +
             "  --verbose       troubleshooting log on stderr (lines start \"log: \")\n" +
             "  --log <file>    the same log, with times, written to a file\n" +

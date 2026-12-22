@@ -4,8 +4,8 @@ using Xunit;
 namespace SfModBuild.Tests;
 
 /// <summary>0.10.0: sf-mod-build retarget moves a made-up tool's folder (MyTool) from one .NET version to the next: it
-/// edits TargetFramework and the SDK versions in workflows and global.json, only with --write, and lists every other
-/// place that names the old version, and each package.</summary>
+/// edits TargetFramework and global.json's SDK version, only with --write, and lists every other place that names the
+/// old version (workflows too), and each package.</summary>
 public class RetargetTests
 {
     static int RunApp(out string output, params string[] args)
@@ -73,11 +73,11 @@ public class RetargetTests
         Assert.Contains("dry run: nothing is written (add --write to change the files)", o);
         Assert.Contains("changed  " + P("src", "MyTool.csproj") + ": TargetFramework" + Environment.NewLine, o);
         Assert.Contains("changed  " + P("tests", "MyTool.Tests.csproj") + ": TargetFramework" + Environment.NewLine, o);
-        Assert.Contains("changed  " + Ci + ": 1 SDK version", o);
+        Assert.Contains("by hand  " + Ci + ":6: dotnet-version: \"9.0.321\"   # pinned" + Environment.NewLine, o);
         Assert.Contains("by hand  " + P("src", "MyTool.csproj") + ":7: package Made.Up.Kit [0.3.1]: check that it works on net10.0", o);
-        // 2 packages, 2 lock files, 2 README lines, no RollForward
-        Assert.Contains("RESULT: OK, dry run: would make 3 edits in 3 files; 7 places left by hand. Run again with --write to make the edits", o);
-        Assert.Equal(7, o.Split('\n').Count(l => l.StartsWith("by hand  ")));
+        // 2 packages, 2 lock files, 2 README lines, the workflow's SDK, no RollForward
+        Assert.Contains("RESULT: OK, dry run: would make 2 edits in 2 files; 8 places left by hand. Run again with --write to make the edits", o);
+        Assert.Equal(8, o.Split('\n').Count(l => l.StartsWith("by hand  ")));
         AssertUnchanged(root, before);
     }
 
@@ -88,13 +88,12 @@ public class RetargetTests
         var root = MakeTool(t);
         var before = Snapshot(root);
         Assert.Equal(0, Move(out var o, root, Sdk.Append("--write").ToArray()));
-        Assert.Contains("RESULT: OK, made 3 edits in 3 files; 7 places left by hand", o);
+        Assert.Contains("RESULT: OK, made 2 edits in 2 files; 8 places left by hand", o);
         var project = Read(root, "src/MyTool.csproj");
         Assert.Contains("<TargetFramework>net10.0</TargetFramework>", project);
         Assert.Contains("Version=\"[0.3.1]\"", project);
         Assert.Equal(Project(Package("xunit", "2.9.2"), "net10.0"), Read(root, "tests/MyTool.Tests.csproj"));
-        Assert.Contains("          dotnet-version: \"10.0.405\"   # pinned\n", Read(root, Ci));
-        var changed = new[] { P("src", "MyTool.csproj"), P("tests", "MyTool.Tests.csproj"), Ci };
+        var changed = new[] { P("src", "MyTool.csproj"), P("tests", "MyTool.Tests.csproj") };
         var after = Snapshot(root);
         Assert.Equal(before.Keys.OrderBy(k => k), after.Keys.OrderBy(k => k));   // no temp file is left
         foreach (var (k, v) in before.Where(kv => !changed.Contains(kv.Key))) Assert.Equal(v, after[k]);
@@ -147,48 +146,35 @@ public class RetargetTests
         Assert.Contains($"made 1 edit in 1 file; {(version != null ? "1 place" : "0 places")} left by hand", o);
     }
 
+    /// <summary>Only the author knows whether a workflow still needs the old .NET, so its SDK lines are listed and never
+    /// change, with --sdk or without it, whatever else the workflow or the projects name.</summary>
     [Theory]
-    [InlineData("dotnet-version: 9.0.x", null, "dotnet-version: 10.0.x")]
-    [InlineData("dotnet-version: 9.x", null, "dotnet-version: 10.x")]
-    [InlineData("dotnet-version: '9.0.x'  # any 9", null, "dotnet-version: '10.0.x'  # any 9")]
-    [InlineData("dotnet-version: 9.0.x", "10.0.405", "dotnet-version: 10.0.405")]
-    [InlineData("DOTNET_SDK_VERSION: \"9.0.321\" # the SDK", "10.0.405", "DOTNET_SDK_VERSION: \"10.0.405\" # the SDK")]
-    [InlineData("- dotnet-version: 9.0.321", "10.0.405", "- dotnet-version: 10.0.405")]
-    public void AWorkflowsSdkVersionIsEdited(string before, string? sdk, string after)
-    {
-        using var t = new TempDir();
-        t.File("MyTool.csproj", Project(""));
-        t.File(".github/workflows/ci.yaml", $"env:\n  {before}\n");
-        Assert.Equal(0, Move(out var o, t.Path, sdk == null ? new[] { "--write" } : new[] { "--sdk", sdk, "--write" }));
-        Assert.Equal($"env:\n  {after}\n", Read(t.Path, P(".github", "workflows", "ci.yaml")));
-        Assert.Contains("changed  " + P(".github", "workflows", "ci.yaml") + ": 1 SDK version", o);
-    }
-
-    /// <summary>A workflow that sets up both versions, or a project that keeps the old one, still needs the old SDK line.</summary>
-    [Theory]
-    [InlineData("- dotnet-version: 9.0.x\n- dotnet-version: 10.0.x\n", false, null, 1, "also names .NET 10")]
-    [InlineData("- dotnet-version: '10.0.*'\n- dotnet-version: 9.0.321\n", false, "10.0.405", 2, "also names .NET 10")]
-    [InlineData("  dotnet: ['9.0.x', '10.0.x']\n- dotnet-version: 9.0.x\n", false, null, 2, "also names .NET 10")]
-    [InlineData("- dotnet-version: 9.0.x\n- dotnet-version: |\n    9.0\n    10.0\n", false, "10.0.405", 1, "also names .NET 10")]
-    [InlineData("- with: { dotnet-version: 10.0.x }\n- dotnet-version: 9.0.x\n", false, null, 2, "also names .NET 10")]
-    [InlineData("- dotnet-version: 9.0.x\n- dotnet-version: '10'\n", false, null, 1, "also names .NET 10")]
-    [InlineData("- dotnet-version: 9.0.x\n", true, null, 1, "still lists net9.0 in TargetFrameworks")]
-    [InlineData("- dotnet-version: 9.0.321\n", true, null, 1, "still lists net9.0 in TargetFrameworks")]
-    [InlineData("- dotnet-version: 9.0.x\n- dotnet-version: 8.0.x # not 10.0.x\n# dotnet-version: 10.0.x\n", false, null, 0, "")]
-    public void AnSdkVersionThatIsStillNeededIsListedAndStays(string yml, bool keeps, string? sdk, int line, string says)
+    [InlineData("- dotnet-version: 9.0.x\n", false, 1)]
+    [InlineData("- dotnet-version: 9.x\n", false, 1)]
+    [InlineData("- dotnet-version: '9.0.x'  # any 9\n", false, 1)]
+    [InlineData("  DOTNET_SDK_VERSION: \"9.0.321\" # the SDK\n", false, 1)]
+    [InlineData("- dotnet-version: 9.0.x\n- dotnet-version: 9.0.321\n", false, 1, 2)]
+    [InlineData("- dotnet-version: 9.0.x\n- dotnet-version: 10.0.x\n", false, 1)]
+    [InlineData("  dotnet: ['9.0.x', '10.0.x']\n- dotnet-version: 9.0.x\n", false, 1, 2)]
+    [InlineData("- with: { dotnet-version: 10.0.x }\n- with: { dotnet-version: 9.0.x }\n", false, 2)]
+    [InlineData("- dotnet-version: 9.0.x\n", true, 1)]
+    public void AWorkflowsSdkVersionIsListedAndNeverChanges(string yml, bool keeps, params int[] lines)
     {
         using var t = new TempDir();
         t.File("MyTool.csproj", Project(""));
         if (keeps) t.File("lib/MyLib.csproj", "<Project><PropertyGroup><TargetFrameworks>net9.0;net10.0</TargetFrameworks></PropertyGroup></Project>\n");
         t.File(".github/workflows/ci.yml", yml);
-        Assert.Equal(0, Move(out var o, t.Path, sdk == null ? new[] { "--write" } : new[] { "--sdk", sdk, "--write" }));
-        if (line == 0) { Assert.Equal(yml.Replace("9.0.x", "10.0.x"), Read(t.Path, Ci)); return; }
-        Assert.Equal(yml, Read(t.Path, Ci));
-        Assert.Contains(o.Split('\n'), l => l.StartsWith($"by hand  {Ci}:{line}: - dotnet-version: 9.0.") && l.Contains(says));
+        foreach (var options in new[] { new[] { "--write" }, new[] { "--sdk", "10.0.405", "--write" } })
+        {
+            Assert.Equal(0, Move(out var o, t.Path, options));
+            Assert.Equal(yml, Read(t.Path, Ci));
+            Assert.Equal(lines.Select(n => $"by hand  {Ci}:{n}: {yml.Split('\n')[n - 1].Trim()}"),
+                o.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.StartsWith("by hand  " + Ci)));
+        }
     }
 
     [Fact]
-    public void SdkVersionsAWorkflowCannotHaveEditedAreListed()
+    public void EachPlaceAWorkflowNamesTheOldSdkIsListed()
     {
         using var t = new TempDir();
         t.File("MyTool.csproj", Project(""));
@@ -197,7 +183,7 @@ public class RetargetTests
         t.File(".github/workflows/ci.yml", yml);
         Assert.Equal(0, Move(out var o, t.Path, "--write"));
         Assert.Equal(yml, Read(t.Path, Ci));
-        Assert.Contains($"by hand  {Ci}:2: SDK 9.0.321 is an exact version; give --sdk", o);
+        Assert.Contains($"by hand  {Ci}:2: DOTNET_SDK_VERSION: 9.0.321", o);
         foreach (var line in new[] { 5, 10, 11, 13 }) Assert.Contains($"by hand  {Ci}:{line}: ", o);
         foreach (var line in new[] { 6, 9, 14 }) Assert.DoesNotContain($"{Ci}:{line}:", o);
         Assert.Contains("5 places left by hand", o);
@@ -230,7 +216,7 @@ public class RetargetTests
     [InlineData("", false, true)]
     [InlineData("      - run: printf '{}' > global.json\n", false, false)]
     [InlineData("", true, false)]     // the repo's own global.json already picks the SDK
-    public void AWorkflowThatMakesNoGlobalJsonGetsAWarningWithTheSteps(string step, bool ownFile, bool warns)
+    public void AWorkflowWhoseSdkNoGlobalJsonNamesGetsAWarning(string step, bool ownFile, bool warns)
     {
         using var t = new TempDir();
         t.File("MyTool.csproj", Project(""));
@@ -238,9 +224,24 @@ public class RetargetTests
         t.File(".github/workflows/ci.yml", "    steps:\n" + step + "      - uses: actions/setup-dotnet@v5\n        with:\n          dotnet-version: 9.0.x\n");
         t.File(".github/workflows/docs.yml", "    steps:\n      - uses: actions/checkout@v5\n");
         Assert.Equal(0, Move(out var o, t.Path, "--sdk", "10.0.405"));
-        Assert.Equal(warns, o.Contains($"WARNING  {Ci} sets up .NET but makes no global.json"));
-        Assert.Equal(warns, o.Contains("run: printf '{\"sdk\":{\"version\":\"%s\",\"rollForward\":\"disable\"}}\\n' \"10.0.405\" > global.json"));
+        Assert.Equal(warns, o.Contains(NoSdkNamed));
         Assert.DoesNotContain("docs.yml", o);
+    }
+
+    static readonly string NoSdkNamed = $"WARNING  {Ci} sets up .NET, but no global.json in the top folder names an SDK version, so when the runner also has a newer SDK, dotnet uses that one";
+
+    /// <summary>The tests of a net9.0 target need the .NET 9 that the workflow sets up, so the WARNING must not say to
+    /// replace that version.</summary>
+    [Fact]
+    public void TheWarningDoesNotSayToReplaceAnSdkThatIsStillNeeded()
+    {
+        using var t = new TempDir();
+        t.File("MyLib.csproj", "<Project><PropertyGroup><TargetFrameworks>net9.0;net10.0</TargetFrameworks></PropertyGroup></Project>\n");
+        t.File(".github/workflows/ci.yml", "    steps:\n      - uses: actions/setup-dotnet@v5\n        with:\n          dotnet-version: 9.0.x\n");
+        Assert.Equal(0, Move(out var o, t.Path, "--sdk", "10.0.405"));
+        Assert.Contains(NoSdkNamed, o);
+        Assert.DoesNotContain("dotnet-version: 10", o);
+        Assert.DoesNotContain("> global.json", o);
     }
 
     [Fact]
@@ -363,32 +364,6 @@ public class RetargetTests
         Assert.Equal(listed, o.Contains("by hand  " + P("src", "MyTool.csproj") + ": no RollForward"));
     }
 
-    /// <summary>Without --sdk the steps can't name the version, so the WARNING says to put it in.</summary>
-    [Fact]
-    public void TheStepsToPasteSayToPutTheSdkVersionInWhenNoneWasGiven()
-    {
-        using var t = new TempDir();
-        var root = MakeTool(t);
-        Assert.Equal(0, Move(out var o, root));
-        Assert.Contains("\"10.0.xxx\" > global.json", o);
-        Assert.Contains("with your SDK version in place of 10.0.xxx", o);
-        Assert.Equal(0, Move(out o, root, "--sdk", "10.0.405"));
-        Assert.DoesNotContain("xxx", o);
-    }
-
-    /// <summary>The steps allow one exact SDK, so setup-dotnet must install that one: 10.0.x installs the newest.</summary>
-    [Theory]
-    [InlineData("9.0.x", null, "10.0.xxx")]
-    [InlineData("10.0.x", "10.0.405", "10.0.405")]     // moved in an earlier run
-    public void TheStepsToPasteSayToGiveSetupDotnetTheSameVersion(string now, string? sdk, string says)
-    {
-        using var t = new TempDir();
-        t.File("MyTool.csproj", Project(""));
-        t.File(".github/workflows/ci.yml", $"    steps:\n      - uses: actions/setup-dotnet@v5\n        with:\n          dotnet-version: {now}\n");
-        Assert.Equal(0, Move(out var o, t.Path, sdk == null ? Array.Empty<string>() : new[] { "--sdk", sdk }));
-        Assert.Contains($"give setup-dotnet that same version (dotnet-version: {says})", o);
-    }
-
     [Theory]
     [InlineData("<RuntimeFrameworkVersion>9.0.4</RuntimeFrameworkVersion>")]
     [InlineData("<DefineConstants Condition=\"'$(TargetFrameworkVersion)' == 'v9.0'\">OLD</DefineConstants>")]
@@ -452,16 +427,10 @@ public class RetargetTests
         t.File("global.json", json);
         t.File(".github/workflows/ci.yml", "    steps:\n      - uses: actions/setup-dotnet@v5\n");
         Assert.Equal(0, Move(out var o, t.Path, "--sdk", "10.0.405"));
-        Assert.Equal(warns, o.Contains($"WARNING  {Ci} sets up .NET, but global.json names no SDK version"));
-        // the steps to paste make a new global.json, which would replace the settings in this one
-        Assert.DoesNotContain("makes no global.json", o);
-        Assert.DoesNotContain("> global.json", o);
-        Assert.Equal(warns, o.Contains("Add \"version\": \"10.0.405\" to the \"sdk\" section"));
-        Assert.Equal(0, Move(out o, t.Path));
-        Assert.Equal(warns, o.Contains("with your SDK version in place of 10.0.xxx"));
+        Assert.Equal(warns, o.Contains(NoSdkNamed));
     }
 
-    /// <summary>A key that names dotnet may hold a runtime's or a dotnet tool's version, which --sdk isn't.</summary>
+    /// <summary>A key that names dotnet may hold a runtime's or a dotnet tool's version.</summary>
     [Theory]
     [InlineData("DOTNET_RUNTIME_VERSION: 9.0.x")]
     [InlineData("dotnet-runtime-version: '9.0.4'")]
@@ -483,7 +452,7 @@ public class RetargetTests
     [Theory]
     [InlineData("src/App.csproj", true)]
     [InlineData("global.json", true)]
-    [InlineData(".github/workflows/ci.yml", true)]
+    [InlineData(".github/workflows/ci.yml", false)]
     [InlineData("README.md", false)]
     public void AFileToEditThatCannotBeReadIsAProblemAndNothingIsWritten(string name, bool problem)
     {
@@ -520,11 +489,9 @@ public class RetargetTests
         byte[] Marked(string s) => new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes(s)).ToArray();
         File.WriteAllBytes(P(t.Path, "MyTool.csproj"), Marked(text));
         File.WriteAllBytes(P(t.Path, "global.json"), Marked("{ \"sdk\": { \"version\": \"9.0.321\" } }\r\n"));
-        t.File(".github/workflows/ci.yml", "with:\r\n  dotnet-version: 9.0.x\r\n");
         Assert.Equal(0, Move(out _, t.Path, "--sdk", "10.0.405", "--write"));
         Assert.Equal(Marked(text.Replace("net9.0", "net10.0")), File.ReadAllBytes(P(t.Path, "MyTool.csproj")));
         Assert.Equal(Marked("{ \"sdk\": { \"version\": \"10.0.405\" } }\r\n"), File.ReadAllBytes(P(t.Path, "global.json")));
-        Assert.Equal("with:\r\n  dotnet-version: 10.0.405\r\n", Read(t.Path, Ci));
     }
 
     [Theory]

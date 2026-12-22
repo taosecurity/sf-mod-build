@@ -997,21 +997,16 @@ edits only two kinds of place:
 
 - `TargetFramework` in `.csproj`, `.fsproj`, `.vbproj`, `.props` and `.targets` files, when its whole value is
   `--from` (`net9.0-windows` keeps `-windows`);
-- the SDK version in `.github/workflows` (a one-line `dotnet-version`, `dotnet-sdk-version`, `DOTNET_VERSION` or
-  `DOTNET_SDK_VERSION`, such as `dotnet-version: 9.0.x`) and `sdk.version` in `global.json`. `--sdk` is the new one.
-  Without it, `9.0.x` becomes `10.0.x` and an exact version is listed. A workflow's version is listed, not edited,
-  when that workflow also names the new .NET or a project still lists the old one in `TargetFrameworks`, since the
-  old .NET may still be needed there.
+- `sdk.version` in `global.json`: `--sdk` is the new one. Without it, that version is listed.
 
-Every other place it finds that names the old version is listed with its file and line, for you to change: lock files
-(only a restore can make them), docs, scripts, code, output paths, conditions, `TargetFrameworks`, lists of SDKs and
-other workflow keys that name dotnet. So is each package with its version, since it may need a newer one. A workflow
-that sets up .NET but makes no `global.json` gets a WARNING with the steps to paste; they allow one exact SDK, so
-`dotnet-version` must name that same one. When the tool's top folder has a `global.json` that names no SDK version,
-the WARNING says to add one there instead, since the steps would replace that file. It is a dry run unless `--write`,
-uses no network, runs no other program and never looks up a version. Exit codes: 0 edited (or would edit, or nothing
-to edit), 1 a problem stopped it (nothing written), 2 it couldn't run. Example, a made-up tool `MyTool` (folder name
-shortened):
+Every other place it finds that names the old version is listed with its file and line, for you to change: the SDK
+versions in `.github/workflows` (a workflow may still need the old .NET, for example to test a project that keeps it),
+lock files (only a restore can make them), docs, scripts, code, output paths, conditions and `TargetFrameworks`. So is
+each package with its version, since it may need a newer one. A workflow that sets up .NET gets a WARNING when no
+`global.json` in the top folder names an SDK version and the workflow doesn't mention one. It is a dry run unless
+`--write`, uses no network, runs no other program and never looks up a version. Exit codes: 0 edited (or would edit,
+or nothing to edit), 1 a problem stopped it (nothing written), 2 it couldn't run. Example, a made-up tool `MyTool`
+(folder name shortened):
 
 ```
 > sf-mod-build retarget . --from net9.0 --to net10.0 --sdk 10.0.405
@@ -1019,19 +1014,13 @@ retarget: C:\Work\MyTool
   target: net9.0 to net10.0, SDK 10.0.405
   dry run: nothing is written (add --write to change the files)
 changed  MyTool.csproj: TargetFramework
-changed  .github\workflows\ci.yml: 1 SDK version
+by hand  .github\workflows\ci.yml:9: dotnet-version: 9.0.x
 by hand  MyTool.csproj: no RollForward: unless .NET is built in, the program starts only on its own major .NET version, not a newer one. <RollForward>Major</RollForward> allows a newer one; check that the docs say the same
 by hand  MyTool.csproj:7: package Made.Up.Kit [0.3.1]: check that it works on net10.0
 by hand  README.md:3: Needs the .NET 9 runtime or later.
 history  CHANGELOG.md: 1 line names the old .NET version; not listed
-WARNING  .github\workflows\ci.yml sets up .NET but makes no global.json, so when the runner also has a newer SDK, dotnet uses that one. Paste the two steps below, the first before setup-dotnet and the second after it, and give setup-dotnet that same version (dotnet-version: 10.0.405)
-      - name: Pin the .NET SDK (global.json)
-        shell: bash
-        run: printf '{"sdk":{"version":"%s","rollForward":"disable"}}\n' "10.0.405" > global.json
-      - name: The pinned SDK is the one in use
-        shell: bash
-        run: v=$(dotnet --version); [ "$v" = "10.0.405" ] || { echo "dotnet uses SDK $v, not 10.0.405"; exit 1; }
-RESULT: OK, dry run: would make 2 edits in 2 files; 3 places left by hand. Run again with --write to make the edits
+WARNING  .github\workflows\ci.yml sets up .NET, but no global.json in the top folder names an SDK version, so when the runner also has a newer SDK, dotnet uses that one; a global.json that names an SDK version the workflow installs prevents that
+RESULT: OK, dry run: would make 1 edit in 1 file; 4 places left by hand. Run again with --write to make the edits
 ```
 
 ## Known limits
