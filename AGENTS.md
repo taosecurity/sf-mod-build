@@ -30,12 +30,9 @@ background; this file has what to run.
    `[0.55.0]` from nuget.org (the first build downloads them). For sf-mod-build 0.12.2 a full `build` of the
    starter with these pins ran on a Steam PC with .NET SDK 11.0.101 and passed sf-mod-check 0.36.0's release check
    (the built mod was not loaded in the game); don't change the pins unless the person asks. One exception: a
-   project that pins BuildKit `[0.9.0]`, `[0.9.1]`, `[0.10.0]` or `[0.10.1]` and whose builder calls `RecordCopy` can get
-   wrong record links. So can one that pins any version before `[0.10.0]` and whose builder makes an armor addon (ARMA)
-   with bone modifiers (BMOD) of its own. Tell the person and change that line to `[0.10.2]`. If the builder copies a quest, also list each
-   dialogue branch (DLBR) the plugin needs, with the quest as its `Parent`: 0.9.0 and 0.9.1 copied them all along, later
-   versions leave out the ones you don't list, with no message. Then run `sf-mod-build build` and have them ship the new
-   build (the CHANGELOG's 0.12.2 entry has the details).
+   project that pins a BuildKit older than 0.10.2, and whose builder calls `RecordCopy` or makes an armor addon (ARMA)
+   with bone modifiers (BMOD) of its own, can get wrong record links. Tell the person, and follow "Who should act" in the
+   0.12.2 entry of https://github.com/taosecurity/sf-mod-build/blob/main/CHANGELOG.md.
 
 ## 3. Install
 
