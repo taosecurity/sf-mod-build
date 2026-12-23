@@ -226,6 +226,11 @@ internal static class Voice
         var checker = FindChecker(p, project, env, stdout);
         if (checker == null) return ExitCodes.BadInput;
 
+        // the mark comes before the first change to disk (the list of lines), and only a run that ends OK deletes it, so
+        // every failing exit from here on leaves it, and so does a killed run
+        var earlierMark = File.Exists(UnfinishedMark(voice));
+        if (!MarkUnfinished(voice, stdout)) return ExitCodes.BadInput;
+
         // 1. the list of lines
         var data = Path.Combine(game.Folder, "Data");
         var lines = ListLines(project, env, stdout, checker, plugin, project.Plugin, Path.Combine(voice.Out, "lines.tsv"), data, masters);
@@ -268,8 +273,7 @@ internal static class Voice
             var mine = ReadMasters(plugin, out var why);
             if (mine == null)
             {
-                if (MarkUnfinished(voice, stdout))
-                    stdout.WriteLine($"RESULT: CANNOT MAKE VOICE (the masters of {plugin} can't be read: {why}. Fix: build the plugin again with sf-mod-build plugin).");
+                stdout.WriteLine($"RESULT: CANNOT MAKE VOICE (the masters of {plugin} can't be read: {why}. Fix: build the plugin again with sf-mod-build plugin).");
                 return ExitCodes.BadInput;
             }
             foreach (var m in voice.Replace)
@@ -325,9 +329,10 @@ internal static class Voice
         // 4. lines with no WAV and nothing shipped take the recording of the same voice type and number from a
         // voice.reuse plugin, copied as it is
         var reused = new List<Reused>();
+        var reuseRan = false;
         if (voice.Reuse.Count > 0 && unfilled.Count > 0)
         {
-            if (!MarkUnfinished(voice, stdout)) return ExitCodes.BadInput;
+            reuseRan = true;
             if (!Forget(cachePath, cache, unfilled.Select(l => l.Key), stdout)) return ExitCodes.BadInput;
             var found = Reuse(project, voice, env, stdout, checker, data, masters, unfilled, (l, ext) => Path.Combine(voice.Data, Rel(project.Plugin, l, ext)));
             if (found == null) return ExitCodes.BadInput;
@@ -405,9 +410,7 @@ internal static class Voice
                 try { hash = Hash(w.Wav, w.Line.Text, face, voice.Conversion); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    // it may be a new take, so pack must not go on with the old one
-                    if (MarkUnfinished(voice, stdout))
-                        stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({w.Wav} can't be read: {e.Message}. Fix: close any program using it and run again).");
+                    stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({w.Wav} can't be read: {e.Message}. Fix: close any program using it and run again).");
                     return ExitCodes.BadInput;
                 }
                 var key = g.Owner == project.Plugin ? w.Line.Key : g.Owner.ToLowerInvariant() + "\\" + w.Line.Key;
@@ -432,10 +435,13 @@ internal static class Voice
         if (toMake > 0)
         {
             var tools = Path.Combine(game.Folder, "Tools");
-            if (WwiseReady(voice, env, stdout, wwiseChoice, tools) is not { } wwise) return ExitCodes.BadInput;
-            // from here on pack refuses until a run ends OK: these lines were asked for, also when the work folder can't be
-            // emptied or Wwise makes none
-            if (!MarkUnfinished(voice, stdout)) return ExitCodes.BadInput;
+            if (WwiseReady(voice, env, stdout, wwiseChoice, tools) is not { } wwise)
+            {
+                // the one exception: a missing program is a run refused before it starts, and no voice file has changed
+                // (when the mark can't be deleted it stays, and pack refuses)
+                if (wwiseChoice.Missing && !earlierMark && !reuseRan) DeleteMark(voice, TextWriter.Null);
+                return ExitCodes.BadInput;
+            }
             var workDir = Path.Combine(voice.Out, "work");
             if (Common.Empty(workDir) is { } why)
             {
@@ -460,7 +466,6 @@ internal static class Voice
         }
 
         // 7. files no current line has are left from an earlier build: deleted
-        if (!MarkUnfinished(voice, stdout)) return ExitCodes.BadInput;
         var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var w in work)
         {
@@ -525,13 +530,7 @@ internal static class Voice
                     stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({folder} holds console copies from an earlier build and can't be deleted: {e.Message}. Fix: close any program using files there and run again).");
                     return ExitCodes.BadInput;
                 }
-        var mark = UnfinishedMark(voice);
-        try { File.Delete(mark); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({mark} can't be deleted: {e.Message}. Fix: close any program using it and run again).");
-            return ExitCodes.BadInput;
-        }
+        if (!DeleteMark(voice, stdout)) return ExitCodes.BadInput;
         var lipCount = work.Count(w => FaceOf(w.Line) != "none") + reused.Count(x => x.Ffxanim != null);
         stdout.WriteLine($"RESULT: OK, {work.Count + reused.Count} voice line(s) in {voice.Data} ({toMake} made, {work.Count - toMake} unchanged{(reused.Count > 0 ? $", {reused.Count} reused" : "")}; {lipCount} with a lip file{(removed > 0 ? $"; {removed} old file(s) deleted" : "")}){consoleNote}");
         return ExitCodes.Ok;
@@ -753,11 +752,7 @@ internal static class Voice
             if (!Forget(Path.Combine(voice.Out, ConsoleMadeFile), ReadConsoleMade(voice), todo.Select(t => t.Rel.Replace('/', '\\')), stdout)) return ExitCodes.BadInput;
             foreach (var t in todo)
                 foreach (var (platform, folder) in new[] { (platforms[0], voice.DataXbox), (platforms[1], voice.DataPs) })
-                {
-                    var to = Under(folder, t.Rel);
-                    Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                    Common.CopyFile(Under(Path.Combine(output, platform), t.Rel), to, overwrite: true);
-                }
+                    if (!PutInPlace(Under(Path.Combine(output, platform), t.Rel), Under(folder, t.Rel), stdout)) return ExitCodes.BadInput;
         }
 
         // files no current voice file has are left from an earlier build: deleted
@@ -824,19 +819,9 @@ internal static class Voice
     }
 
     /// <summary>Runs voice-lines on a plugin (mine, or a replaced master) into the tsv and reads it. Null (with the
-    /// RESULT line) when it failed. It then leaves the mark: no line was looked at, so there may be new takes that pack
-    /// would leave out.</summary>
+    /// RESULT line) when it failed.</summary>
     static List<Line>? ListLines(SfModProject project, IHostEnv env, TextWriter stdout, string checker, string plugin, string pluginName, string tsv, string data, List<string> masters)
     {
-        var lines = ReadLines(project, env, stdout, checker, plugin, pluginName, tsv, data, masters, out var problem);
-        if (lines == null && MarkUnfinished(project.Voice!, stdout)) stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({problem}");
-        return lines;
-    }
-
-    /// <summary>ListLines without the mark and the RESULT line: null with the rest of that line in problem.</summary>
-    static List<Line>? ReadLines(SfModProject project, IHostEnv env, TextWriter stdout, string checker, string plugin, string pluginName, string tsv, string data, List<string> masters, out string problem)
-    {
-        problem = "";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(tsv)!);
@@ -844,7 +829,7 @@ internal static class Voice
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            problem = $"{tsv} can't be replaced: {e.Message}. Fix: close any program using it and run again).";
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({tsv} can't be replaced: {e.Message}. Fix: close any program using it and run again).");
             return null;
         }
         var line = $"voice-lines {Common.Quote(plugin)} --out {Common.Quote(tsv)} --utf8 --data {Common.Quote(Path.TrimEndingDirectorySeparator(Path.GetFullPath(data)))}";
@@ -855,7 +840,7 @@ internal static class Voice
         Log.Write($"voice-lines exit code {r.ExitCode}{(r.Why != null ? $" ({r.Why})" : "")}; output:\n{r.Output.TrimEnd()}");
         if (r.Why != null)
         {
-            problem = $"{checker} couldn't be run: {r.Why}). Fix: run it by hand to see why, or give another one with --checker.";
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({checker} couldn't be run: {r.Why}). Fix: run it by hand to see why, or give another one with --checker.");
             return null;
         }
         foreach (var l in Common.LastLines(r.Output, int.MaxValue).Where(l => l.StartsWith("WARNING", StringComparison.Ordinal) || l.StartsWith("NOTE", StringComparison.Ordinal)))
@@ -863,20 +848,20 @@ internal static class Voice
         if (r.ExitCode != 0 || !File.Exists(tsv))
         {
             Common.ShowLastLines(stdout, r.Output, 15);
-            problem = $"sf-mod-check voice-lines didn't write the list (exit code {r.ExitCode}; see its message above). Fix: what it says; voice-lines needs sf-mod-check 0.21.0 or later).";
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE (sf-mod-check voice-lines didn't write the list (exit code {r.ExitCode}; see its message above). Fix: what it says; voice-lines needs sf-mod-check 0.21.0 or later).");
             return null;
         }
         string text;
         try { text = File.ReadAllText(tsv, new UTF8Encoding(false)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            problem = $"{tsv} can't be read: {e.Message}. Fix: close any program using it and run again).";
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({tsv} can't be read: {e.Message}. Fix: close any program using it and run again).");
             return null;
         }
         var lines = ParseList(text, out var error, out var skipped);
         if (lines == null)
         {
-            problem = $"{tsv}: {error}. Fix: use sf-mod-check 0.21.0 or later).";
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({tsv}: {error}. Fix: use sf-mod-check 0.21.0 or later).");
             return null;
         }
         foreach (var s in skipped) stdout.WriteLine($"WARNING  {s}");
@@ -1074,8 +1059,7 @@ internal static class Voice
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                if (MarkUnfinished(project.Voice!, stdout))
-                    stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({voiceDir} can't be read: {e.Message}. Fix: check that this account can read it).");
+                stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({voiceDir} can't be read: {e.Message}. Fix: check that this account can read it).");
                 return null;
             }
         }
@@ -1300,9 +1284,9 @@ internal static class Voice
         return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>voice.out\voice-unfinished.txt: there from when a run has a line to make and has found Wwise, or before it first
-    /// changes a file in voice.out\data, data-xbox or data-ps, until a run ends OK. So a failed or killed run leaves it, and pack
-    /// refuses the files. So does a run that couldn't list the lines, or read a WAV or another file it needs.</summary>
+    /// <summary>voice.out\voice-unfinished.txt: there from before a run first changes anything on disk until a run ends OK, so a
+    /// failed or killed run leaves it, and pack refuses the files. The one exception is in Run: a run that has a line to
+    /// make, has changed no voice file and finds no Wwise takes its own mark away again.</summary>
     public static string UnfinishedMark(SfModProject.VoiceSection voice) => Path.Combine(voice.Out, "voice-unfinished.txt");
 
     /// <summary>Writes the mark, unless it is there. False (with the RESULT line) when it can't be written.</summary>
@@ -1312,12 +1296,46 @@ internal static class Voice
         if (File.Exists(mark)) return true;
         try
         {
+            Directory.CreateDirectory(voice.Out);
             File.WriteAllText(mark, "sf-mod-build voice was making the files here and hasn't ended OK since, so pack refuses them. Run sf-mod-build voice again: it deletes this file when it ends OK.\n");
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({mark} can't be written: {e.Message}. Fix: close any program using it and run again).");
+            return false;
+        }
+    }
+
+    /// <summary>Deletes the mark. False (with the RESULT line) when it can't be deleted.</summary>
+    static bool DeleteMark(SfModProject.VoiceSection voice, TextWriter stdout)
+    {
+        var mark = UnfinishedMark(voice);
+        try
+        {
+            File.Delete(mark);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({mark} can't be deleted: {e.Message}. Fix: close any program using it and run again).");
+            return false;
+        }
+    }
+
+    /// <summary>Copies a file the step made to its place in voice.out, over the old one. False (with the RESULT line) when it
+    /// can't be written, such as when a player has the old one open.</summary>
+    static bool PutInPlace(string made, string to, TextWriter stdout)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            Common.CopyFile(made, to, overwrite: true);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({to} can't be written: {e.Message} Fix: {Common.DeleteFix(e)}).");
             return false;
         }
     }
@@ -1400,19 +1418,19 @@ internal static class Voice
     }
 
     /// <summary>The Wwise project: voice.wwiseProject, else a copy of the Creation Kit's Tools\wwise\Starfield in
-    /// voice.out\wwise (made again when the Creation Kit's project file changes). The mark is written before the copy, which can
-    /// fail. Null (with the RESULT line) when neither is there or the copy can't be made.</summary>
-    static string? WwiseProject(SfModProject.VoiceSection voice, string tools, TextWriter stdout)
+    /// voice.out\wwise (made again when the Creation Kit's project file changes). Null (with the RESULT line) when neither is
+    /// there or the copy can't be made.</summary>
+    static string? WwiseProject(SfModProject.VoiceSection voice, WwiseChoice choice, string tools, TextWriter stdout)
     {
         if (voice.WwiseProject != null) return voice.WwiseProject;
         var ck = Path.Combine(tools, "wwise", "Starfield");
         var ckProject = Path.Combine(ck, "Starfield.wproj");
         if (!File.Exists(ckProject))
         {
+            choice.Missing = true;
             stdout.WriteLine($"RESULT: CANNOT MAKE VOICE (the Creation Kit's Wwise project isn't at {ckProject}. {Doctor.CkHowTo} Or give your own copy with voice.wwiseProject).");
             return null;
         }
-        if (!MarkUnfinished(voice, stdout)) return null;
         var copy = Path.Combine(voice.Out, "wwise", "Starfield");
         var stamp = Path.Combine(voice.Out, "wwise", "copied-from.txt");
         var info = new FileInfo(ckProject);
@@ -1447,6 +1465,7 @@ internal static class Voice
         var wwise = FindWwise(choice.Option, env, out var error);
         if (wwise == null)
         {
+            choice.Missing = true;
             stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({error})");
             return null;
         }
@@ -1456,14 +1475,16 @@ internal static class Voice
             choice.Warned = true;
             stdout.WriteLine($"WARNING  {wwise} is Wwise {version}, but the Creation Kit's project is made for Wwise 2021.1, so this one may refuse or change the project. Fix: install Wwise 2021.1 (such as 2021.1.14.8108) and give it with --wwise.");
         }
-        return WwiseProject(voice, tools, stdout) is { } wproj ? (wwise, wproj) : null;
+        return WwiseProject(voice, choice, tools, stdout) is { } wproj ? (wwise, wproj) : null;
     }
 
-    /// <summary>The --wwise option of a run, and whether its version WARNING has been printed (once a run).</summary>
+    /// <summary>The --wwise option of a run, whether its version WARNING has been printed (once a run), and whether
+    /// Wwise or the Creation Kit's Wwise project wasn't there.</summary>
     sealed class WwiseChoice(string? option)
     {
         public string? Option { get; } = option;
         public bool Warned { get; set; }
+        public bool Missing { get; set; }
     }
 
     /// <summary>Converts the WAVs to .wem with WwiseConsole convert-external-source, in one run.</summary>
@@ -1495,9 +1516,7 @@ internal static class Voice
         {
             var made = Path.Combine(output, "Windows", l.VoiceType, l.File + ".wem");
             if (!File.Exists(made)) { missing.Add(l.Key); continue; }
-            var to = Path.Combine(voice.Data, rel(l, ".wem"));
-            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-            Common.CopyFile(made, to, overwrite: true);
+            if (!PutInPlace(made, Path.Combine(voice.Data, rel(l, ".wem")), stdout)) return ExitCodes.BadInput;
         }
         if (missing.Count > 0)
         {
@@ -1583,11 +1602,7 @@ internal static class Voice
                 return ExitCodes.Failed;
             }
             foreach (var (l, _, _) in group)
-            {
-                var to = Path.Combine(voice.Data, rel(l, ".ffxanim"));
-                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                Common.CopyFile(made[l.File], to, overwrite: true);
-            }
+                if (!PutInPlace(made[l.File], Path.Combine(voice.Data, rel(l, ".ffxanim")), stdout)) return ExitCodes.BadInput;
         }
         return ExitCodes.Ok;
     }

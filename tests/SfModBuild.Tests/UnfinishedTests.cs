@@ -791,6 +791,23 @@ public partial class VoiceTests
         BuildFamily(r, r.Env.ExecResult!);
     }
 
+    // compile unpacks the game's scripts before it compiles; when that failed it left no mark, and pack took the old scripts
+    [Fact]
+    public void CompileWritesItsMarkBeforeItUnpacksTheGamesScripts()
+    {
+        using var r = FamilyRig();
+        BuildFamily(r, r.Env.ExecResult!);
+        var vanilla = r.T.Dir(Path.Combine("appdata", "sf-mod-build", "vanilla"));
+        Directory.Delete(vanilla, recursive: true);
+        File.WriteAllText(vanilla, "a file where the folder goes");
+        Assert.True(Command(r, "compile", "", out var output) == ExitCodes.BadInput, output);
+        Assert.Contains("the game's script sources couldn't be unpacked", output);
+        Assert.Equal(ExitCodes.BadInput, Command(r, "pack", "", out var refused));
+        Assert.Contains("(the last compile didn't end OK", refused);
+        File.Delete(vanilla);
+        BuildFamily(r, r.Env.ExecResult!);
+    }
+
     // compile writes its mark before it empties the stage, so a link there (a mod's files may come with one) isn't gone yet
     [Fact]
     public void CompileReplacesALinkInItsMarksPlaceAndKeepsItsTarget()

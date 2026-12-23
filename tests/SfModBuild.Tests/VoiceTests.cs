@@ -1259,7 +1259,7 @@ public partial class VoiceTests
         Assert.Equal("wem of wav one", r.Packed["MyMod - Main.ba2"].Files[@"Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem"]);
     }
 
-    // a killed run prints nothing and cleans nothing up, so the mark must be there before the first file changes
+    // a killed run prints nothing and cleans nothing up, so the mark must be there before anything changes
     [Fact]
     public void TheMarkIsThereWhileVoiceChangesFilesSoAKilledRunLeavesIt()
     {
@@ -1270,12 +1270,9 @@ public partial class VoiceTests
         r.Env.ExecResult = (exe, args, dir) =>
         {
             var name = Path.GetFileNameWithoutExtension(exe);
-            // from the first reused recording on, voice.out holds changed files
-            if (name is "LipGenerator" or "ffxc" or "vgmstream-cli" || args.StartsWith("ba2 extract", StringComparison.Ordinal) || args.Contains("XboxCreation"))
-            {
-                seen.Add(name);
-                if (!File.Exists(Mark(r))) unmarked.Add(name);
-            }
+            // voice.out changes from the list of lines on, which the first program makes
+            seen.Add(name);
+            if (!File.Exists(Mark(r))) unmarked.Add($"{name} {args}");
             return real(exe, args, dir);
         };
         Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
@@ -1470,6 +1467,123 @@ public partial class VoiceTests
         RefusedByTheMark(r);
         r.Env.ExecResult = good;
         r.Tsv = tsv;
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        Assert.Equal(0, Pack(r, out _));
+        Assert.Equal("wem of a new take", r.Packed["MyMod - Main.ba2"].Files[@"Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem"]);
+    }
+
+    /// <summary>While the result lives, the file can be read but not written.</summary>
+    static IDisposable NotWritable(string file)
+    {
+        if (OperatingSystem.IsWindows()) return new Held(file);
+        File.SetUnixFileMode(file, UnixFileMode.UserRead);
+        return new Undo(() => File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite));
+    }
+
+    sealed class Undo(Action undo) : IDisposable
+    {
+        public void Dispose() => undo();
+    }
+
+    // the mark is there from before voice first changes anything, so every exit that isn't OK leaves it, whatever stopped the
+    // run (the tests around this one have the other exits)
+    [Theory]
+    [InlineData("the list can't be read", "lines.tsv can't be read")]
+    [InlineData("the plugin's masters can't be read", "the masters of")]
+    [InlineData("not a master", "but it isn't a master of MyMod.esm")]
+    [InlineData("the master isn't found", "HelperCrew.esm is in voice.replace, but it isn't in a --masters-dir folder")]
+    [InlineData("two sound files", "1 line(s) would have two sound files")]
+    [InlineData("the cache is held", "cache.json can't be written")]
+    [InlineData("an old file is held", "can't be tidied")]
+    [InlineData("an old console folder is held", "holds console copies from an earlier build and can't be deleted")]
+    public void EveryExitOfVoiceAfterItsFirstChangeStopsPack(string how, string says)
+    {
+        using var r = new Rig(ReplaceJson.Replace("\"voice\":", "\"assets\": { \"source\": \"Assets\" }, \"voice\":"));
+        r.Masters("HelperCrew.esm");
+        var masters = r.T.Dir("masters");
+        var master = r.T.File(Path.Combine("masters", "HelperCrew.esm"), "made-up master");
+        r.T.File(Path.Combine("mod", "Voice", "Sound", "Voice", "HelperCrew.esm", "npcfmyvoice", "0001A2B3.wav"), "a take of hers");
+        r.T.File(Path.Combine("mod", "Assets", "meshes", "stone.nif"), "made-up mesh");
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        Assert.Equal(0, Pack(r, out _));
+
+        r.Wav("npcfmyvoice", "0001A2B3", "a new take");
+        var good = r.Env.ExecResult!;
+        IDisposable undo;
+        switch (how)
+        {
+            case "the list can't be read":
+                var tsv = r.Mod(".build", "voice", "lines.tsv");
+                FileStream? open = null;
+                r.Env.ExecResult = (exe, args, dir) =>
+                {
+                    var result = good(exe, args, dir);
+                    if (!args.StartsWith("voice-lines", StringComparison.Ordinal)) return result;
+                    if (OperatingSystem.IsWindows()) open = new FileStream(tsv, FileMode.Open, FileAccess.Read, FileShare.None);
+                    else File.SetUnixFileMode(tsv, UnixFileMode.None);
+                    return result;
+                };
+                undo = new Undo(() => { open?.Dispose(); r.Env.ExecResult = good; });
+                break;
+            case "the plugin's masters can't be read":
+                File.WriteAllText(r.Mod("dist", "MyMod.esm"), "not a plugin");
+                undo = new Undo(() => r.Masters("HelperCrew.esm"));
+                break;
+            case "not a master":
+                r.Masters("Starfield.esm");
+                undo = new Undo(() => r.Masters("HelperCrew.esm"));
+                break;
+            case "the master isn't found":
+                File.Delete(master);
+                undo = new Undo(() => File.WriteAllText(master, "made-up master"));
+                break;
+            case "two sound files":
+                var twice = r.T.File(Path.Combine("mod", "Assets", "Sound", "Voice", "MyMod.esm", "npcfmyvoice", "0001A2B3.wem"), "a second sound file");
+                undo = new Undo(() => File.Delete(twice));
+                break;
+            case "the cache is held":
+                undo = NotWritable(r.Mod(".build", "voice", "cache.json"));
+                break;
+            case "an old file is held":
+                File.Delete(r.Mod("Voice", "npcfmyvoice", "0001A2B4.wav"));
+                undo = new Held(r.Data("npcfmyvoice", "0001A2B4.wem"));
+                break;
+            default:
+                undo = new Held(r.T.File(Path.Combine("mod", ".build", "voice", "data-xbox", "old", "old.wem"), "an old console copy"));
+                break;
+        }
+        using (undo)
+        {
+            Assert.True(r.Run(out var o, "--masters-dir", masters) == ExitCodes.BadInput, o);
+            Assert.Contains("RESULT: CANNOT MAKE VOICE (", o);
+            Assert.Contains(says, o);
+            Assert.Single(o.Split('\n'), x => x.StartsWith("RESULT: CANNOT MAKE", StringComparison.Ordinal));
+        }
+        RefusedByTheMark(r);
+        Assert.True(r.Run(out var again, "--masters-dir", masters) == 0, again);
+        Assert.Equal(0, Pack(r, out _));
+        Assert.Equal("wem of a new take", r.Packed["MyMod - Main.ba2"].Files[@"Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem"]);
+    }
+
+    // a made file that another program (a player) has open ended with a general CANNOT RUN line and no fix
+    [Theory]
+    [InlineData("0001A2B3.wem")]
+    [InlineData("0001A2B3.ffxanim")]
+    [InlineData("console")]
+    public void AMadeFileThatIsHeldIsNamedWithTheFix(string name)
+    {
+        using var r = ConsoleRig(out var masters);
+        Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
+        r.Wav("npcfmyvoice", "0001A2B3", "a new take");
+        var file = name == "console" ? r.Console("data-xbox", "MyMod.esm", "npcfmyvoice", "0001A2B3.wem") : r.Data("npcfmyvoice", name);
+        using (NotWritable(file))
+        {
+            Assert.Equal(ExitCodes.BadInput, r.Run(out var o, "--masters-dir", masters));
+            var result = Assert.Single(o.Split('\n'), x => x.StartsWith("RESULT:", StringComparison.Ordinal));
+            Assert.StartsWith($"RESULT: CANNOT MAKE VOICE ({file} can't be written: ", result);
+            Assert.Contains("close any program using files there", result);
+        }
+        RefusedByTheMark(r);
         Assert.Equal(0, r.Run(out _, "--masters-dir", masters));
         Assert.Equal(0, Pack(r, out _));
         Assert.Equal("wem of a new take", r.Packed["MyMod - Main.ba2"].Files[@"Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem"]);

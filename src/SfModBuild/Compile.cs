@@ -114,6 +114,8 @@ internal static class Compile
                 return ExitCodes.BadInput;
             }
 
+        // the mark comes before the first change to disk: the unpack below can fail too
+        if (checkOut == null && MarkStage(project, Common.GameFolders(game.Folder, env), stdout) is { } refused) return refused;
         var cacheRoot = VanillaCache.Root(env, out error);
         var vanilla = cacheRoot == null ? null : VanillaCache.Ensure(zip, cacheRoot, out error);
         if (vanilla == null)
@@ -219,14 +221,24 @@ internal static class Compile
 
     const string MarkName = "compile-unfinished.txt";
 
-    /// <summary>In the stage from before compile deletes anything there until it ends OK, so a failed or killed run leaves
+    /// <summary>In the stage from before compile first changes anything on disk until it ends OK, so a failed or killed run leaves
     /// it, and pack refuses: old scripts may still be there, and a compiler stopped while it writes leaves a .pex that is
     /// cut short.</summary>
     public static string UnfinishedMark(SfModProject project) => Path.Combine(project.Stage, MarkName);
 
-    /// <summary>Empties the stage (made when it isn't there), but writes the mark first and keeps it. Null when done, else
-    /// why not.</summary>
-    static string? EmptyStage(SfModProject project)
+    /// <summary>Checks that the stage may be emptied, then writes the mark there (the folder is made when it isn't there). Null
+    /// when done, else the exit code (with the RESULT line).</summary>
+    static int? MarkStage(SfModProject project, List<string> games, TextWriter stdout)
+    {
+        if (UnsafeStage(project, games) is { } unsafeWhy)
+            stdout.WriteLine($"RESULT: CANNOT COMPILE ({unsafeWhy}). Fix: {Common.EmptyFix(unsafeWhy, "stage", project.File, ".build/stage")}.");
+        else if (WriteStageMark(project) is { } why)
+            stdout.WriteLine($"RESULT: CANNOT COMPILE ({why}).");
+        else return null;
+        return ExitCodes.BadInput;
+    }
+
+    static string? WriteStageMark(SfModProject project)
     {
         // no mark yet: of a link only the link is deleted, and a --log file in the stage is refused before anything changes
         if ((new DirectoryInfo(project.Stage).LinkTarget != null || Common.LogIn(project.Stage) != null) && Common.Empty(project.Stage) is { } why) return why;
@@ -239,7 +251,7 @@ internal static class Compile
         {
             return $"{UnfinishedMark(project)} can't be written: {e.Message} Fix: check that this account can write there and close any program using it";
         }
-        return Common.Empty(project.Stage, keep: MarkName);
+        return null;
     }
 
     /// <summary>Empties the stage folder, then compiles each script in turn, stopping at the first failure. With
@@ -259,12 +271,8 @@ internal static class Compile
             }
             Log.Write($"check only: compiling into {checkOut}; the stage {project.Stage} is left as it is");
         }
-        else if (UnsafeStage(project, games) is { } unsafeWhy)
-        {
-            stdout.WriteLine($"RESULT: CANNOT COMPILE ({unsafeWhy}). Fix: {Common.EmptyFix(unsafeWhy, "stage", project.File, ".build/stage")}.");
-            return ExitCodes.BadInput;
-        }
-        else if (EmptyStage(project) is { } emptyError)
+        else if (MarkStage(project, games, stdout) is { } refused) return refused;
+        else if (Common.Empty(project.Stage, keep: MarkName) is { } emptyError)
         {
             stdout.WriteLine($"RESULT: CANNOT COMPILE ({emptyError}).");
             return ExitCodes.BadInput;

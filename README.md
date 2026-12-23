@@ -318,7 +318,7 @@ leaves a small mark file:
 |---|---|---|
 | `compile-unfinished.txt` in the stage folder | `compile` (not `--check-only`) | `pack` |
 | `dist-unfinished.txt` beside the dist folder | `plugin`, with its `steps.afterPlugin` commands | `voice`, `pack`, `zip`, `kit`, and `check` when a part has its own zip |
-| `voice-unfinished.txt` in `voice.out` | `voice`, once it has a line to make and has found Wwise (also when it then can't empty its own folders, or Wwise makes none), or before it first changes a voice file; also when it can't list the lines (sf-mod-check failed, or another program has `lines.tsv` open), or can't read a WAV or another file it needs | `pack` |
+| `voice-unfinished.txt` in `voice.out` | `voice`, from before it lists the lines: so also when sf-mod-check can't list them (a forgotten `--masters-dir`, say), when another program has a file open that it needs, and when Wwise makes none | `pack` |
 | `dist-unfinished.txt` beside the dist folder | `pack`, with its `steps.afterPack` commands | `zip` and `kit`, unless `pack` stopped before it changed dist or creations-out (they print a WARNING then); once one of the commands had started, also `voice`, `pack`, and `check` when a part has its own zip |
 
 To clear a mark, run the step it names until it ends OK and then the steps after it, or run `build`. You don't delete
@@ -1398,11 +1398,12 @@ Alpine. The other commands don't need it.
 
 ## Known limits
 
-- If this account may not write to the stage folder (another account made it, say), `compile` ends `CANNOT COMPILE` but can't
-  leave its mark there. `pack` and `zip` run by themselves then use the scripts of the last good `compile`. After any step
-  that failed or was stopped, run `build`, not the single steps: it stops at the step that fails.
-- If `compile` is stopped in its first second or so, before it has written anything, there is no mark either, and `pack`
-  and `zip` run by themselves use the scripts of the last good `compile`. Run `build` here too.
+- If this account may not write to the stage folder or `voice.out` (another account made it, say), `compile` or `voice`
+  ends `CANNOT COMPILE` or `CANNOT MAKE VOICE` but can't leave its mark there. `pack` and `zip` run by themselves then use
+  the scripts or voice files of the last good run. After any step that failed or was stopped, run `build`, not the single
+  steps: it stops at the step that fails.
+- If `compile` or `voice` is stopped in its first second (0.2 to 0.8 seconds in our runs), before it has changed anything,
+  there is no mark either, and `pack` and `zip` run by themselves use the last good run's files. Run `build` here too.
 - `retarget` lists a package's version only in the project file that has it, not in docs or comments, and it doesn't
   look at action versions in workflows.
 - `retarget` searches only these kinds of text file: `.csproj`, `.fsproj`, `.vbproj`, `.props`, `.targets`, `.pubxml`,
