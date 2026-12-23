@@ -16,7 +16,7 @@ Then run `sf-mod-build build`, commit the changed `Builder\packages.lock.json`, 
 
 ### Example
 
-A made-up builder copies an enchantment of `Base.esm` as `Donor.esm` changed it. Its base enchantment is another record of `Base.esm`, and the new plugin lists only `Base.esm`. With BuildKit 0.9.1 the link in the new plugin was `02000804`, a master number past the end of that list. With 0.10.2 it is `00000804`, the record in `Base.esm`.
+A made-up builder copies an enchantment of `Base.esm` as `Donor.esm` changed it. Its base enchantment is another record of `Base.esm`. `Donor.esm` lists two other masters before `Base.esm`, and the new plugin lists only `Base.esm`. With BuildKit 0.9.1 the link in the new plugin was `02000804`, a master number past the end of that list. With 0.10.2 it is `00000804`, the record in `Base.esm`.
 
 ### Changes
 
