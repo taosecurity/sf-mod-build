@@ -1599,11 +1599,24 @@ public partial class VoiceTests
         Assert.Contains("0 made", o);
         Assert.False(File.Exists(Mark(r)));
         Assert.Equal(0, Pack(r, out _));
-        // no Wwise: refused before it starts
-        r.Wav("npcfmyvoice", "0001A2B3", "a new take");
+        // nothing to do needs no Wwise, so a PC without it can still pack voice files that are made
+        var wwiseRoot = r.Env.Vars["WWISEROOT"];
         r.Env.Vars.Remove("WWISEROOT");
-        Assert.Equal(ExitCodes.BadInput, r.Run(out _));
+        Assert.Equal(0, r.Run(out var none));
+        Assert.Contains("0 to make, 2 unchanged", none);
         Assert.False(File.Exists(Mark(r)));
+        Assert.Equal(0, Pack(r, out _));
+        r.Env.Vars["WWISEROOT"] = wwiseRoot;
+        // stopped before anything on disk changes: a new take waits, and there is still no mark
+        r.Wav("npcfmyvoice", "0001A2B3", "a new take");
+        foreach (var (option, value) in new[] { ("--checker", Path.Combine(r.T.Path, "no-checker.exe")), ("--game", Path.Combine(r.T.Path, "no-game")), ("--masters-dir", Path.Combine(r.T.Path, "no-masters")) })
+        {
+            var sw = new StringWriter();
+            var args = new List<string> { "voice", r.Sfmod, option, value };
+            if (option != "--game") args.AddRange(new[] { "--game", r.Game });
+            Assert.Equal(ExitCodes.BadInput, App.Run(args.ToArray(), r.Env, sw));
+            Assert.False(File.Exists(Mark(r)), sw.ToString());
+        }
         Assert.Equal(0, Pack(r, out _));
         Assert.Equal("wem of wav one", r.Packed["MyMod - Main.ba2"].Files[@"Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem"]);
         // a bad project file
@@ -1613,6 +1626,61 @@ public partial class VoiceTests
         File.WriteAllText(r.Sfmod, json);
         Assert.False(File.Exists(Mark(r)));
         Assert.Equal(0, Pack(r, out _));
+    }
+
+    // 0.12.0: voice had listed the lines and left no mark, so pack and zip by themselves shipped the old take and ended OK
+    [Theory]
+    [InlineData("a mistyped --wwise", "there is no WwiseConsole.exe there", true)]
+    [InlineData("no Wwise", "Audiokinetic Wwise wasn't found", true)]
+    [InlineData("no Creation Kit Wwise project", "the Creation Kit's Wwise project isn't at", false)]
+    public void AVoiceRunThatFindsNoWwiseWithANewTakeWaitingStopsPack(string how, string says, bool wwise)
+    {
+        using var r = new Rig();
+        Assert.Equal(0, r.Run(out _));
+        Assert.Equal(0, Pack(r, out _));
+        r.Wav("npcfmyvoice", "0001A2B3", "a new take");
+        var wwiseRoot = r.Env.Vars["WWISEROOT"];
+        var project = Path.Combine(r.Game, "Tools", "wwise", "Starfield", "Starfield.wproj");
+        var more = Array.Empty<string>();
+        if (how == "a mistyped --wwise") more = new[] { "--wwise", Path.Combine(r.T.Path, "Wwize") };
+        else if (wwise) r.Env.Vars.Remove("WWISEROOT");
+        else File.Delete(project);
+
+        Assert.Equal(ExitCodes.BadInput, r.Run(out var o, more));
+        Assert.Contains(says, o);
+        Assert.True(File.Exists(Mark(r)), o);
+        RefusedByTheMark(r);
+        Assert.Equal(ExitCodes.BadInput, Pack(r, out var refused));
+        Assert.Contains("--wwise <folder>", refused);
+        var zip = new StringWriter();
+        Assert.True(App.Run(new[] { "zip", r.Sfmod }, r.Env, zip) == 0, zip.ToString());
+        Assert.Contains("WARNING  the last voice step didn't end OK", zip.ToString());
+
+        if (wwise) r.Env.Vars["WWISEROOT"] = wwiseRoot;
+        else File.WriteAllText(project, "made-up tool");
+        Assert.Equal(0, r.Run(out var again));
+        Assert.False(File.Exists(Mark(r)), again);
+        Assert.Equal(0, Pack(r, out _));
+        Assert.Equal("wem of a new take", r.Packed["MyMod - Main.ba2"].Files[@"Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem"]);
+    }
+
+    // the author takes the new recording away again: voice has nothing to make, needs no Wwise and clears the mark
+    [Fact]
+    public void TakingTheNewRecordingAwayAgainClearsTheMarkWithoutWwise()
+    {
+        using var r = new Rig();
+        Assert.Equal(0, r.Run(out _));
+        r.Wav("npcfmyvoice", "0001A2B3", "a new take");
+        r.Env.Vars.Remove("WWISEROOT");
+        Assert.Equal(ExitCodes.BadInput, r.Run(out _));
+        Assert.True(File.Exists(Mark(r)));
+
+        r.Wav("npcfmyvoice", "0001A2B3", "wav one");
+        Assert.Equal(0, r.Run(out var o));
+        Assert.Contains("0 to make, 2 unchanged", o);
+        Assert.False(File.Exists(Mark(r)), o);
+        Assert.Equal(0, Pack(r, out _));
+        Assert.Equal("wem of wav one", r.Packed["MyMod - Main.ba2"].Files[@"Sound\Voice\MyMod.esm\npcfmyvoice\0001A2B3.wem"]);
     }
 
     // the README says so: with voice.reuse, voice has copied recordings before it looks for Wwise

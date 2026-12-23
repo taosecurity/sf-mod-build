@@ -228,7 +228,6 @@ internal static class Voice
 
         // the mark comes before the first change to disk (the list of lines), and only a run that ends OK deletes it, so
         // every failing exit from here on leaves it, and so does a killed run
-        var earlierMark = File.Exists(UnfinishedMark(voice));
         if (!MarkUnfinished(voice, stdout)) return ExitCodes.BadInput;
 
         // 1. the list of lines
@@ -329,10 +328,8 @@ internal static class Voice
         // 4. lines with no WAV and nothing shipped take the recording of the same voice type and number from a
         // voice.reuse plugin, copied as it is
         var reused = new List<Reused>();
-        var reuseRan = false;
         if (voice.Reuse.Count > 0 && unfilled.Count > 0)
         {
-            reuseRan = true;
             if (!Forget(cachePath, cache, unfilled.Select(l => l.Key), stdout)) return ExitCodes.BadInput;
             var found = Reuse(project, voice, env, stdout, checker, data, masters, unfilled, (l, ext) => Path.Combine(voice.Data, Rel(project.Plugin, l, ext)));
             if (found == null) return ExitCodes.BadInput;
@@ -435,13 +432,8 @@ internal static class Voice
         if (toMake > 0)
         {
             var tools = Path.Combine(game.Folder, "Tools");
-            if (WwiseReady(voice, env, stdout, wwiseChoice, tools) is not { } wwise)
-            {
-                // the one exception: a missing program is a run refused before it starts, and no voice file has changed
-                // (when the mark can't be deleted it stays, and pack refuses)
-                if (wwiseChoice.Missing && !earlierMark && !reuseRan) DeleteMark(voice, TextWriter.Null);
-                return ExitCodes.BadInput;
-            }
+            // the mark stays when Wwise is missing: a new line or take is waiting, and pack must not go on without it
+            if (WwiseReady(voice, env, stdout, wwiseChoice, tools) is not { } wwise) return ExitCodes.BadInput;
             var workDir = Path.Combine(voice.Out, "work");
             if (Common.Empty(workDir) is { } why)
             {
@@ -1285,8 +1277,7 @@ internal static class Voice
     }
 
     /// <summary>voice.out\voice-unfinished.txt: there from before a run first changes anything on disk until a run ends OK, so a
-    /// failed or killed run leaves it, and pack refuses the files. The one exception is in Run: a run that has a line to
-    /// make, has changed no voice file and finds no Wwise takes its own mark away again.</summary>
+    /// failed or killed run leaves it, and pack refuses the files.</summary>
     public static string UnfinishedMark(SfModProject.VoiceSection voice) => Path.Combine(voice.Out, "voice-unfinished.txt");
 
     /// <summary>Writes the mark, unless it is there. False (with the RESULT line) when it can't be written.</summary>
@@ -1427,7 +1418,6 @@ internal static class Voice
         var ckProject = Path.Combine(ck, "Starfield.wproj");
         if (!File.Exists(ckProject))
         {
-            choice.Missing = true;
             stdout.WriteLine($"RESULT: CANNOT MAKE VOICE (the Creation Kit's Wwise project isn't at {ckProject}. {Doctor.CkHowTo} Or give your own copy with voice.wwiseProject).");
             return null;
         }
@@ -1465,7 +1455,6 @@ internal static class Voice
         var wwise = FindWwise(choice.Option, env, out var error);
         if (wwise == null)
         {
-            choice.Missing = true;
             stdout.WriteLine($"RESULT: CANNOT MAKE VOICE ({error})");
             return null;
         }
@@ -1478,13 +1467,11 @@ internal static class Voice
         return WwiseProject(voice, choice, tools, stdout) is { } wproj ? (wwise, wproj) : null;
     }
 
-    /// <summary>The --wwise option of a run, whether its version WARNING has been printed (once a run), and whether
-    /// Wwise or the Creation Kit's Wwise project wasn't there.</summary>
+    /// <summary>The --wwise option of a run, and whether its version WARNING has been printed (once a run).</summary>
     sealed class WwiseChoice(string? option)
     {
         public string? Option { get; } = option;
         public bool Warned { get; set; }
-        public bool Missing { get; set; }
     }
 
     /// <summary>Converts the WAVs to .wem with WwiseConsole convert-external-source, in one run.</summary>

@@ -150,8 +150,10 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   voice section; `pack` doesn't notice when it was left out), `sf-mod-build pack`, `sf-mod-build zip`, `sf-mod-build check`
   (each needs the steps before it to have run).
 - After a step failed or was stopped, the later steps refuse what it left (exit 2) and name the step to run again (not after
-  a step that was refused before it started, such as `voice` with no Wwise: README, "After a step that failed or was stopped"):
-  `pack` after `compile`, `plugin` or `voice`; `voice` after `plugin`, and so does `check` when a part has its own zip;
+  a step that was refused before it changed anything, such as a mistake in `sfmod.json`: README, "After a step that failed or
+  was stopped"):
+  `pack` after `compile`, `plugin` or `voice` (also a `voice` that had a line to make and found no Wwise: give it
+  `--wwise <folder>`); `voice` after `plugin`, and so does `check` when a part has its own zip;
   `zip` and `kit` after `plugin` or `pack` (their `steps` commands included). Run the named step until it ends OK, then the steps after it, or `build`. Never delete the
   mark files (`compile-unfinished.txt`, `voice-unfinished.txt`, `dist-unfinished.txt`). When `plugin` was stopped, the next
   one may name files its builder had made in dist: ask the person before you delete them. After a `steps.afterPack` command

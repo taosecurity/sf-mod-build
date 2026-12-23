@@ -75,7 +75,7 @@ internal static class Pack
         // after a voice run that failed or was killed, voice.out may hold a rejected recording or lack a line
         if (project.Voice is { } voice && Voice.UnfinishedMark(voice) is var mark && File.Exists(mark))
         {
-            stdout.WriteLine($"RESULT: CANNOT PACK (the last voice run didn't end OK, so the voice files in {voice.Out} may be wrong or incomplete; it left {mark}). Fix: run sf-mod-build voice until it ends OK, then pack again (sf-mod-build build does both).");
+            stdout.WriteLine($"RESULT: CANNOT PACK (the last voice run didn't end OK, so the voice files in {voice.Out} may be wrong or incomplete; it left {mark}). Fix: run sf-mod-build voice until it ends OK, then pack again (sf-mod-build build does both). If voice says that Wwise or the Creation Kit's Wwise project isn't there, install it, or give the Wwise folder with --wwise <folder>.");
             return ExitCodes.BadInput;
         }
         if (!project.HasMainArchive && !project.HasTexturesArchive && project.Archives.Count == 0 && !project.Parts.Any(x => x.ArchiveNames.Any()))

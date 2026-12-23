@@ -322,11 +322,14 @@ leaves a small mark file:
 | `dist-unfinished.txt` beside the dist folder | `pack`, with its `steps.afterPack` commands | `zip` and `kit`, unless `pack` stopped before it changed dist or creations-out (they print a WARNING then); once one of the commands had started, also `voice`, `pack`, and `check` when a part has its own zip |
 
 To clear a mark, run the step it names until it ends OK and then the steps after it, or run `build`. You don't delete
-a mark by hand. A step that is refused before it starts (a missing program, a mistake in `sfmod.json`, a file of yours in
-dist) leaves none, so the steps after it still run: when `voice` can't find Wwise, `pack` and `zip` by themselves go on
-with the voice files of the last good run, without the new lines and with the old take of a line you recorded again.
-`voice` can also miss Wwise or vgmstream after it has copied lines from a `voice.reuse` plugin, or when only the console
-copies are left to make. Then it leaves its mark, and `pack` refuses. No mark goes in a zip or a Creations set. Projects
+a mark by hand. A step that is refused before it changes anything (a mistake in `sfmod.json`, a missing sf-mod-check or
+game folder, a file of yours in dist) leaves none, so the steps after it still run.
+
+`voice` needs Wwise only when it has something to make. With nothing to make, it runs on a PC without Wwise, and you can
+still pack voice files that are already made. When a new line or a new recording is waiting and `voice` can't find Wwise
+or the Creation Kit's Wwise project, it leaves its mark: `pack` refuses, and `zip` by itself warns or refuses. Give
+`--wwise` your Wwise folder, or install Wwise and the Creation Kit, then run `voice` or `build` again. Taking the new
+recording away again and running `voice` clears the mark too. No mark goes in a zip or a Creations set. Projects
 made before 0.12.1 should add `dist-unfinished.txt` (your dist folder's name, then `-unfinished.txt`) to `.gitignore`.
 
 - After a failed `compile` or `voice`, `zip` and `kit` run by themselves still take the archives of the last `pack` that
