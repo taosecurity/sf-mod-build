@@ -325,16 +325,22 @@ leaves a small mark file:
 | `voice-unfinished.txt` in `voice.out` | `voice`, from before it lists the lines: so also when sf-mod-check can't list them (a forgotten `--masters-dir`, say), when another program has a file open that it needs, and when Wwise makes none | `pack` |
 | `dist-unfinished.txt` beside the dist folder | `pack`, with its `steps.afterPack` commands | `zip` and `kit`, unless `pack` stopped while it copied files to its staging folder (they print a WARNING then); once one of the commands had started, also `voice`, `pack`, and `check` when a part has its own zip |
 
+`check` looks at a mark only when it finds a checker. With none, it ends `RESULT: OK, not checked (no checker)`, or
+`CANNOT CHECK` when a check is required.
+
 To clear a mark, run the step it names until it ends OK and then the steps after it, or run `build`. You don't delete
 a mark by hand. A step that is refused before it changes anything (a mistake in `sfmod.json`, a missing sf-mod-check or
 game folder, a file of yours in dist) leaves none, so the steps after it still run.
 
 `voice` needs Wwise only when it has something to make. With nothing to make, it runs on a PC without Wwise, and you can
-still pack voice files that are already made. When a new line or a new recording is waiting and `voice` can't find Wwise
-or the Creation Kit's Wwise project, it leaves its mark: `pack` refuses, and `zip` by itself warns or refuses. Give
-`--wwise` your Wwise folder, or install Wwise and the Creation Kit, then run `voice` or `build` again. Taking the new
-recording away again and running `voice` clears the mark too. No mark goes in a zip or a Creations set. Projects
-made before 0.12.1 should add `dist-unfinished.txt` (your dist folder's name, then `-unfinished.txt`) to `.gitignore`.
+still pack voice files that are already made. For that, `voice.out` must still hold its `cache.json` beside them, or the
+files must be in `assets.source` with no WAV for the same line in your recordings folder. When a new line or a new
+recording is waiting and `voice` can't find Wwise or the Creation Kit's Wwise project, it leaves its mark: `pack`
+refuses, and `zip` by itself warns or refuses. Give `--wwise` your Wwise folder, or install Wwise and the Creation Kit,
+then run `voice` or `build` again. Taking the new recording away again and running `voice` clears the mark too. For a
+line you recorded again, put the old WAV back: if you only delete the new one, the line ships silent. No mark goes in a
+zip or a Creations set. Projects made before 0.12.1 should add `dist-unfinished.txt` (your dist folder's name, then
+`-unfinished.txt`) to `.gitignore`.
 
 - After a failed `compile` or `voice`, `zip` and `kit` run by themselves still take the archives of the last `pack` that
   ended OK. So they do after a `pack` that stopped while it copied files to its staging folder (`pack` in the stage
@@ -1408,6 +1414,9 @@ Alpine. The other commands don't need it.
 
 ## Known limits
 
+- `description --check` takes the `allowed` names out of a line before it looks for `forbidden` texts, so it misses a
+  forbidden text that shares only part of an allowed name: with `My Beta` allowed, it doesn't find `beta build` in
+  `My Beta build`.
 - If this account may not write to the stage folder or `voice.out` (another account made it, say), `compile` or `voice`
   ends `CANNOT COMPILE` or `CANNOT MAKE VOICE` but can't leave its mark there. `pack` and `zip` run by themselves then use
   the scripts or voice files of the last good run. After any step that failed or was stopped, run `build`, not the single
