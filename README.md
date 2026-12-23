@@ -1423,6 +1423,8 @@ Alpine. The other commands don't need it.
   steps: it stops at the step that fails.
 - If `compile` or `voice` is stopped in its first second (0.2 to 0.8 seconds in our runs), before it has changed anything,
   there is no mark either, and `pack` and `zip` run by themselves use the last good run's files. Run `build` here too.
+- If a run is stopped while BuildKit is writing the plugin, a folder `buildkit-tmp-<8 characters>` can stay in dist. The
+  next `plugin` or `build` deletes nothing in dist, stops and names that folder: move it out of dist and run `build`.
 - `retarget` lists a package's version only in the project file that has it, not in docs or comments, and it doesn't
   look at action versions in workflows.
 - `retarget` searches only these kinds of text file: `.csproj`, `.fsproj`, `.vbproj`, `.props`, `.targets`, `.pubxml`,
