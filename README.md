@@ -185,6 +185,9 @@ dotnet new install C:\Tools\sfmod-template
 From a clone of this repo, run `dotnet new install templates\sfmod` in the repo's folder instead.
 `dotnet new uninstall <the same full path>` removes it again.
 
+Update the template with each new release too, because `dotnet tool update` doesn't touch it: unzip the new template zip
+into the same folder and replace the files there. You don't need to install it again.
+
 ## Words used here
 
 - **Plugin:** a mod's data file (`.esm`, `.esp` or `.esl`). It adds or changes records in the game.

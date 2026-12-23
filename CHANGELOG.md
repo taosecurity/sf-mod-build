@@ -14,6 +14,8 @@ Do the same if you set the version to 0.9.0, 0.10.0 or 0.10.1 yourself and the b
 
 Then run `sf-mod-build build`, commit the changed `Builder\packages.lock.json`, and ship the new build. Updating sf-mod-build alone doesn't change a project you already have.
 
+**Update the starter template too.** `dotnet tool update` doesn't touch it, and with the old one `dotnet new sfmod` goes on making projects with BuildKit 0.9.1. Unzip `sf-mod-build-template-0.12.2.zip` into the folder you installed the template from and replace the files there.
+
 ### Example
 
 A made-up builder copies an enchantment of `Base.esm` as `Donor.esm` changed it. Its base enchantment is another record of `Base.esm`. `Donor.esm` lists two other masters before `Base.esm`, and the new plugin lists only `Base.esm`. With BuildKit 0.9.1 the link in the new plugin was `02000804`, a master number past the end of that list. With 0.10.2 it is `00000804`, the record in `Base.esm`.
