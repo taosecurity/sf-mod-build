@@ -6,6 +6,12 @@
 
 `<PackageReference Include="Taosecurity.Starfield.BuildKit" Version="[0.10.2]" />`
 
+Do the same if you set the version to 0.9.0, 0.10.0 or 0.10.1 yourself: they can write wrong links too.
+
+**If your builder copies a quest**, also check its dialogue branches (DLBR). BuildKit 0.9.0 and 0.9.1 copied all of a quest's branches along with it. Since 0.10.0 `RecordCopy.Override` copies only the branches you list, and no message names the others. Add a line for each branch your plugin needs, with the quest as its `Parent`:
+
+`new CopyRecord(branchKey, "DLBR", "BranchEditorID") { Parent = questKey },`
+
 Then run `sf-mod-build build`, commit the changed `Builder\packages.lock.json`, and ship the new build. Updating sf-mod-build alone doesn't change a project you already have. A starter whose builder doesn't call `RecordCopy` isn't affected.
 
 ### Example
