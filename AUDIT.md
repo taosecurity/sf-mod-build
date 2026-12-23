@@ -1,5 +1,18 @@
 # sf-mod-build: audits
 
+## Release review of 0.12.2 (2026-12-23)
+
+- Two reviews ran on the changes from v0.12.1 to f578b72: a code review at high effort and a security review, both on Opus. The code review was also told to report small points and problems older than this release. They ran after a bug hunt that found nothing blocking. After f578b72 only this section and the date in the CHANGELOG were added.
+- The code review took 6 rounds (4, 1, 2, 2, 1 and 0 blocking). All 10 blocking findings were about this release's text in the README, CHANGELOG and AGENTS.md. None was about the new BuildKit pin or its tests.
+  - Who should act, and how (rounds 1, 3, 4 and 5): the text didn't name every affected BuildKit version, or the armor addon case that needs no `RecordCopy`. It didn't say that BuildKit 0.10.2 leaves out a copied quest's dialogue branches, that the installed starter template needs its own update, or that a project from an older starter needs three lines changed instead of one. All of this is in the CHANGELOG now.
+  - New README lines on packing voice files that are already made (rounds 1, 2 and 3) were wrong three times in a row, so they were taken out. That paragraph has its 0.12.1 text again.
+- The security review took one round (v0.12.1..f578b72) and found nothing. It read the code and built or ran none of it. The template still pins one exact version of the same package, and nuget.org lists 0.10.2 under the same owner. The change adds no package source, build script or workflow change.
+- The main findings judged not blocking are left in 0.12.2:
+  - BuildKit's warnings about text that may not fit on the screen show only with `--verbose` or `--log`.
+  - A project you already have keeps the comment "BuildKit 0.9.1 is built and tested with ..." above its pins after you change them. It changes nothing in the build.
+  - A builder with the old `Quests.Fragments(quest)` call doesn't compile with BuildKit 0.10.2. The error names the new call.
+  - The test that compares the docs with the pins fails when the built tests are run outside the repo.
+
 ## Release review of 0.12.1 (2026-12-22)
 
 - Two reviews ran on the changes from v0.12.0 to the release: a code review at high effort and a security review, both on Opus. The code review was also told to report small points and problems older than this release. They ran after a bug hunt that found and fixed one problem first: in a mod with voice lines and nothing else to pack, `zip` ended OK with the plugin alone when Wwise had made nothing in the first `voice` run.

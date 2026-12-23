@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.12.2 (not released yet)
+## 0.12.2 (2026-12-23)
 
 **Who should act:** you, if your project pins a BuildKit older than 0.10.2 and its builder calls BuildKit's `RecordCopy`, or makes an armor addon (ARMA) with bone modifiers (BMOD) of its own. The starter template of sf-mod-build 0.10.0 to 0.12.1 pins 0.9.1. The plugin can hold wrong record links, and neither `build` nor sf-mod-check 0.36.0 reports them. Make these three lines of `Builder\<your mod>.Builder.csproj` read as here (a starter of 0.9.0 or later already has the last two):
 
