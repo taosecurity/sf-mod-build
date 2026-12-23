@@ -333,11 +333,19 @@ a mark by hand. A step that is refused before it changes anything (a mistake in 
 game folder, a file of yours in dist) leaves none, so the steps after it still run.
 
 `voice` needs Wwise only when it has something to make. With nothing to make, it runs on a PC without Wwise, and you can
-still pack voice files that are already made. For that, `voice.out` must still hold its `cache.json` beside them, or the
-files must be in `assets.source` with no WAV for the same line in your recordings folder. When a new line or a new
-recording is waiting and `voice` can't find Wwise or the Creation Kit's Wwise project, it leaves its mark: `pack`
-refuses, and `zip` by itself warns or refuses. Give `--wwise` your Wwise folder, or install Wwise and the Creation Kit,
-then run `voice` or `build` again. Taking the new recording away again and running `voice` clears the mark too. For a
+still pack voice files that are already made, in two cases:
+
+- The files are in `voice.out` with its `cache.json`, and the WAV of every line is still in your recordings folder,
+  unchanged, as are the words of the lines. Copy the WAVs along when you move a project: `voice` deletes the finished files
+  of a line whose WAV is gone, prints a WARNING that the line stays silent, and ends `RESULT: OK`.
+- The files are in `assets.source`, and your recordings folder has no WAV for the same lines.
+
+With `"xbox": true`, the console copies of these files must be made already too, and still be in `voice.out`. If not,
+`voice` needs Wwise to make them, and vgmstream for a file with no WAV.
+
+When a new line or a new recording is waiting and `voice` can't find Wwise or the Creation Kit's Wwise project, it leaves
+its mark: `pack` refuses, and `zip` by itself warns or refuses. Give `--wwise` your Wwise folder, or install Wwise and the
+Creation Kit, then run `voice` or `build` again. Taking the new recording away again and running `voice` clears the mark too. For a
 line you recorded again, put the old WAV back: if you only delete the new one, the line ships silent. No mark goes in a
 zip or a Creations set. Projects made before 0.12.1 should add `dist-unfinished.txt` (your dist folder's name, then
 `-unfinished.txt`) to `.gitignore`.
