@@ -2,9 +2,13 @@
 
 ## 0.12.2 (not released yet)
 
-**Who should act:** you, if your project pins a BuildKit older than 0.10.2 and its builder calls BuildKit's `RecordCopy`, or makes an armor addon (ARMA) with bone modifiers (BMOD) of its own. The starter template of sf-mod-build 0.10.0 to 0.12.1 pins 0.9.1. The plugin can hold wrong record links, and neither `build` nor sf-mod-check 0.36.0 reports them. Change the BuildKit line in `Builder\<your mod>.Builder.csproj` to:
+**Who should act:** you, if your project pins a BuildKit older than 0.10.2 and its builder calls BuildKit's `RecordCopy`, or makes an armor addon (ARMA) with bone modifiers (BMOD) of its own. The starter template of sf-mod-build 0.10.0 to 0.12.1 pins 0.9.1. The plugin can hold wrong record links, and neither `build` nor sf-mod-check 0.36.0 reports them. Make these three lines of `Builder\<your mod>.Builder.csproj` read as here (a starter of 0.9.0 or later already has the last two):
 
-`<PackageReference Include="Taosecurity.Starfield.BuildKit" Version="[0.10.2]" />`
+```xml
+<PackageReference Include="Taosecurity.Starfield.BuildKit" Version="[0.10.2]" />
+<PackageReference Include="Mutagen.Bethesda.Starfield" Version="[0.55.0]" />
+<TargetFramework>net10.0</TargetFramework>
+```
 
 **If your builder copies a quest**, also list each dialogue branch (DLBR) your plugin needs, with the quest as its `Parent`. BuildKit 0.10.2 leaves out the ones you don't list, with no message:
 
@@ -12,7 +16,7 @@
 
 Then run `sf-mod-build build`, commit the changed `Builder\packages.lock.json`, and ship the new build. Updating sf-mod-build alone doesn't change a project you already have.
 
-**Update the starter template too**, because `dotnet tool update` doesn't touch it: unzip `sf-mod-build-template-0.12.2.zip` into the folder you installed the template from and replace the files there.
+**Update the starter template too**, because `dotnet tool update` doesn't touch it: unzip `sf-mod-build-template-0.12.2.zip` into the folder you installed the template from and replace the files there, or run `git pull` if that folder is in a clone.
 
 ### Example
 

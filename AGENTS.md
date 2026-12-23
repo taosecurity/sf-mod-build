@@ -66,7 +66,8 @@ dotnet new install templates\sfmod
 
 Or unzip `sf-mod-build-template-<version>.zip` from the release into a folder of its own and run
 `dotnet new install "<that folder>"` (the zip holds the template's files at its top level). Updating the tool doesn't
-update an installed template: unzip the new release's template zip into the same folder and replace the files.
+update an installed template: unzip the new release's template zip into the same folder and replace the files, or run
+`git pull` in the clone.
 
 ## 4. Prove the install works
 

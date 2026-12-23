@@ -186,7 +186,7 @@ From a clone of this repo, run `dotnet new install templates\sfmod` in the repo'
 `dotnet new uninstall <the same full path>` removes it again.
 
 Update the template with each new release too, because `dotnet tool update` doesn't touch it: unzip the new template zip
-into the same folder and replace the files there.
+into the same folder and replace the files there, or run `git pull` in your clone.
 
 ## Words used here
 
@@ -226,7 +226,8 @@ You get these files:
   a full `build` of the starter with these pins ran on a Steam PC with .NET SDK 11.0.101 and passed sf-mod-check
   0.36.0's release check; the built mod was not loaded in the game.
   A project keeps the BuildKit version it was made with. One that pins a BuildKit older than 0.10.2 can write wrong record
-  links: the 0.12.2 entry of [CHANGELOG.md](CHANGELOG.md) says who should change the version, and how.
+  links: the 0.12.2 entry of the
+  [changelog](https://github.com/taosecurity/sf-mod-build/blob/main/CHANGELOG.md) says who should change it, and how.
   The builder needs the .NET 10 SDK. BuildKit 0.6.0 and later have quest helpers you can use for the quests you add (the
   starter's own quest doesn't use them).
 - A commented-out `"assets"` line in `sfmod.json`, for when you add meshes, textures or sounds (see
