@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.12.2 (not released yet)
+
+**Who should act:** if you made a project with the starter template of sf-mod-build 0.10.0 to 0.12.1 and its builder calls BuildKit's `RecordCopy`, change BuildKit's version in `Builder\<your mod>.Builder.csproj` from `[0.9.1]` to `[0.10.2]`:
+
+`<PackageReference Include="Taosecurity.Starfield.BuildKit" Version="[0.10.2]" />`
+
+Then run `sf-mod-build build`, commit the changed `Builder\packages.lock.json`, and ship the new build. Updating sf-mod-build alone doesn't change a project you already have. A starter whose builder doesn't call `RecordCopy` isn't affected.
+
+### Example
+
+A made-up builder copies an enchantment of `Base.esm` as `Donor.esm` changed it. Its base enchantment is another record of `Base.esm`, and the new plugin lists only `Base.esm`. With BuildKit 0.9.1 the link in the new plugin was `02000804`, a master number past the end of that list. With 0.10.2 it is `00000804`, the record in `Base.esm`.
+
+### Changes
+
+- The `sfmod` template's builder pins `Taosecurity.Starfield.BuildKit` `[0.10.2]` (was 0.9.1); `Mutagen.Bethesda.Starfield` stays `[0.55.0]`. BuildKit 0.9.1 can write wrong links into copied records with no message, when your plugin lists a master at another place than the plugin you copy from does. `build` ended `RESULT: OK`, and sf-mod-check 0.36.0 doesn't report such links. The starter itself copies no records, and its plugin is the same byte for byte with both versions.
+- BuildKit 0.10.2 may stop a build that 0.9.1 finished. [BuildKit's changelog](https://github.com/taosecurity/BuildKit/blob/main/CHANGELOG.md) says when.
+
 ## 0.12.1 (2026-12-22)
 
 Fixes only. Most are one kind of fault: a step failed or was stopped, you ran the next step by itself, and it took what the failed step had left and ended `RESULT: OK`. `build` always stopped at the failed step.

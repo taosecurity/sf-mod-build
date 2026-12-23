@@ -12,8 +12,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Exact pins: BuildKit 0.9.1 is built and tested with Mutagen.Bethesda.Starfield 0.55.0. -->
-    <PackageReference Include="Taosecurity.Starfield.BuildKit" Version="[0.9.1]" />
+    <!-- Exact pins: BuildKit 0.10.2 is built and tested with Mutagen.Bethesda.Starfield 0.55.0. -->
+    <PackageReference Include="Taosecurity.Starfield.BuildKit" Version="[0.10.2]" />
     <PackageReference Include="Mutagen.Bethesda.Starfield" Version="[0.55.0]" />
   </ItemGroup>
 

@@ -1,6 +1,6 @@
 # AGENTS.md: sf-mod-build for AI assistants
 
-Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.12.1. The README has the
+Plain steps for an AI assistant helping someone build a Starfield mod with sf-mod-build 0.12.2. The README has the
 background; this file has what to run.
 
 ## 1. What it is for
@@ -26,10 +26,13 @@ background; this file has what to run.
    https://github.com/taosecurity/sf-mod-check/releases (`sf-mod-check.exe`).
    Versions before it was renamed were called sfmodcheck (`sfmodcheck.exe`), and sf-mod-build finds either name.
    Put it on PATH or pass it with `--checker`. `check.movedRefs` needs sf-mod-check 0.31.0 or later.
-5. The starter project's builder pins `Taosecurity.Starfield.BuildKit` `[0.9.1]` and `Mutagen.Bethesda.Starfield`
-   `[0.55.0]` from nuget.org (the first build downloads them). For sf-mod-build 0.12.0 a full `build` of the
-   starter with these pins ran on a Steam PC with .NET SDK 11.0.101 and passed sf-mod-check 0.35.1's release check
-   (the built mod was not loaded in the game); don't change the pins unless the person asks.
+5. The starter project's builder pins `Taosecurity.Starfield.BuildKit` `[0.10.2]` and `Mutagen.Bethesda.Starfield`
+   `[0.55.0]` from nuget.org (the first build downloads them). For sf-mod-build 0.12.2 a full `build` of the
+   starter with these pins ran on a Steam PC with .NET SDK 11.0.101 and passed sf-mod-check 0.36.0's release check
+   (the built mod was not loaded in the game); don't change the pins unless the person asks. One exception: a
+   project that pins BuildKit `[0.9.1]` and whose builder calls `RecordCopy` can get wrong record links. Tell the
+   person, change that line to `[0.10.2]`, run `sf-mod-build build` and have them ship the new build (the
+   CHANGELOG's 0.12.2 entry has the details).
 
 ## 3. Install
 

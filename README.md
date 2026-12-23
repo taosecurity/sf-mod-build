@@ -158,7 +158,7 @@ and press Enter. A Command Prompt window opens in that folder, ready for the com
 
 Pick one way to install the tool:
 
-- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.12.1.nupkg` from the
+- **As a dotnet tool** (needs the .NET SDK, which you need anyway): download `sf-mod-build.0.12.2.nupkg` from the
   [release](https://github.com/taosecurity/sf-mod-build/releases) into a folder of its own, open a Command Prompt
   in that folder, and run:
 
@@ -167,15 +167,15 @@ Pick one way to install the tool:
   ```
 
   Update later with `dotnet tool update --global sf-mod-build --add-source <that folder>`.
-- **As a program**: download `sf-mod-build-0.12.1-win-x64.zip` from the release and check it against
-  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.12.1-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
+- **As a program**: download `sf-mod-build-0.12.2-win-x64.zip` from the release and check it against
+  `SHA256SUMS` (`certutil -hashfile sf-mod-build-0.12.2-win-x64.zip SHA256` prints the hash; in Git Bash or on Linux,
   `sha256sum -c SHA256SUMS` in the download folder checks every file, from 0.2.1 on). Right-click the zip,
   choose **Extract All...**, and put that folder on PATH (or call `sf-mod-build.exe` by its full path). Keep the
   folder's files together: `art` needs the `libSkiaSharp.dll` beside the program.
 - **From source**: `dotnet build src\SfModBuild -c Release`; the program is
   `src\SfModBuild\bin\Release\net10.0\sf-mod-build.exe`.
 
-Then install the starter template. Unzip `sf-mod-build-template-0.12.1.zip` from the release into a folder of its
+Then install the starter template. Unzip `sf-mod-build-template-0.12.2.zip` from the release into a folder of its
 own, for example `C:\Tools\sfmod-template`, and give that folder to `dotnet new install`:
 
 ```
@@ -219,9 +219,13 @@ You get these files:
 
 - `sfmod.json`, the project file.
 - A `Builder` project that makes a small light master with one quest. It uses the nuget packages
-  `Taosecurity.Starfield.BuildKit` 0.9.1 and `Mutagen.Bethesda.Starfield` 0.55.0, both pinned exactly. For sf-mod-build 0.12.0
+  `Taosecurity.Starfield.BuildKit` 0.10.2 and `Mutagen.Bethesda.Starfield` 0.55.0, both pinned exactly. For sf-mod-build 0.12.2
   a full `build` of the starter with these pins ran on a Steam PC with .NET SDK 11.0.101 and passed sf-mod-check
-  0.35.1's release check; the built mod was not loaded in the game.
+  0.36.0's release check; the built mod was not loaded in the game.
+  Each sf-mod-build release pins the BuildKit version it was tested with, and your project keeps the version it was
+  made with. When BuildKit's [changelog](https://github.com/taosecurity/BuildKit/blob/main/CHANGELOG.md) lists a fix
+  for something your builder uses, change that version in `Builder\<your mod>.Builder.csproj` and run
+  `sf-mod-build build`.
   The builder needs the .NET 10 SDK. BuildKit 0.6.0 and later have quest helpers you can use for the quests you add (the
   starter's own quest doesn't use them).
 - A commented-out `"assets"` line in `sfmod.json`, for when you add meshes, textures or sounds (see

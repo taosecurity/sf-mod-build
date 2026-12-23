@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace SfModBuild.Tests;
@@ -65,10 +66,54 @@ public class TemplateTests
     public void TemplateBuilderPinsExactVersions()
     {
         var csproj = Read("Builder", "MyMod.Builder.csproj");
-        Assert.Contains("<PackageReference Include=\"Taosecurity.Starfield.BuildKit\" Version=\"[0.9.1]\" />", csproj);
-        Assert.Contains("<PackageReference Include=\"Mutagen.Bethesda.Starfield\" Version=\"[0.55.0]\" />", csproj);
+        // The numbers live in the project file alone; TheDocsNameTheTemplatesPins compares the docs with it.
+        TemplatePin("Taosecurity.Starfield.BuildKit");
+        TemplatePin("Mutagen.Bethesda.Starfield");
         Assert.Contains("<TargetFramework>net10.0</TargetFramework>", csproj);
         Assert.Contains("<RollForward>Major</RollForward>", csproj);
+    }
+
+    /// <summary>The version the template pins a package to. An exact pin, [x.y.z], or the test fails.</summary>
+    static string TemplatePin(string package)
+    {
+        var m = Regex.Match(Read("Builder", "MyMod.Builder.csproj"),
+            "<PackageReference Include=\"" + Regex.Escape(package) + "\" Version=\"\\[(\\d+\\.\\d+\\.\\d+)\\]\" />");
+        Assert.True(m.Success, $"the template doesn't pin {package} to one exact version, [x.y.z]");
+        return m.Groups[1].Value;
+    }
+
+    /// <summary>BuildKit 0.9.1's RecordCopy can write wrong record links with no message.</summary>
+    [Fact]
+    public void TheTemplatesBuildKitWritesTheLinksOfCopiedRecordsRight()
+    {
+        var pin = TemplatePin("Taosecurity.Starfield.BuildKit");
+        Assert.True(Version.Parse(pin) >= new Version(0, 10, 2), $"the template pins BuildKit {pin}, older than 0.10.2");
+    }
+
+    [Fact]
+    public void TheDocsNameTheTemplatesPins()
+    {
+        var buildKit = TemplatePin("Taosecurity.Starfield.BuildKit");
+        var mutagen = TemplatePin("Mutagen.Bethesda.Starfield");
+
+        DirectoryInfo? root = new(AppContext.BaseDirectory);
+        while (root != null && !(File.Exists(Path.Combine(root.FullName, "README.md")) && Directory.Exists(Path.Combine(root.FullName, "src"))))
+            root = root.Parent;
+        Assert.True(root != null, "README.md and src weren't found above the test output, so the docs can't be checked");
+        // Line breaks and indents become one space, so a sentence may wrap anywhere.
+        string Doc(string name) => Regex.Replace(File.ReadAllText(Path.Combine(root!.FullName, name)), @"\s+", " ");
+
+        Assert.Contains($"BuildKit {buildKit} is built and tested with Mutagen.Bethesda.Starfield {mutagen}.",
+            Read("Builder", "MyMod.Builder.csproj"));
+        Assert.Contains($"`Taosecurity.Starfield.BuildKit` {buildKit} and `Mutagen.Bethesda.Starfield` {mutagen}, both pinned exactly",
+            Doc("README.md"));
+        Assert.Contains($"builder pins `Taosecurity.Starfield.BuildKit` `[{buildKit}]` and `Mutagen.Bethesda.Starfield` `[{mutagen}]`",
+            Doc("AGENTS.md"));
+        // The newest entry is the first in the file.
+        var line = Regex.Match(File.ReadAllText(Path.Combine(root!.FullName, "CHANGELOG.md")),
+            @"^(?:- )?The `sfmod` template's builder pins `Taosecurity\.Starfield\.BuildKit` `\[(\d+\.\d+\.\d+)\]`", RegexOptions.Multiline);
+        Assert.True(line.Success, "CHANGELOG.md has no line that says which BuildKit the template pins");
+        Assert.Equal(buildKit, line.Groups[1].Value);
     }
 
     /// <summary>The starter makes no name in code, so renaming its prefix must not list one (0.9.0 listed the prefix
