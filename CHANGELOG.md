@@ -2,17 +2,17 @@
 
 ## 0.12.2 (not released yet)
 
-**Who should act:** if you made a project with the starter template of sf-mod-build 0.10.0 to 0.12.1 and its builder calls BuildKit's `RecordCopy`, change BuildKit's version in `Builder\<your mod>.Builder.csproj` from `[0.9.1]` to `[0.10.2]`:
+**Who should act:** if you made a project with the starter template of sf-mod-build 0.10.0 to 0.12.1 and its builder calls BuildKit's `RecordCopy`, or makes an armor addon (ARMA) with bone modifiers (BMOD) of its own, change BuildKit's version in `Builder\<your mod>.Builder.csproj` from `[0.9.1]` to `[0.10.2]`:
 
 `<PackageReference Include="Taosecurity.Starfield.BuildKit" Version="[0.10.2]" />`
 
-Do the same if you set the version to 0.9.0, 0.10.0 or 0.10.1 yourself: they can write wrong links too.
+Do the same if you set the version to 0.9.0, 0.10.0 or 0.10.1 yourself and the builder calls `RecordCopy`: they can write wrong links too. For the armor addon, do it with any BuildKit version before 0.10.0, so also in a starter of an older sf-mod-build.
 
 **If your builder copies a quest**, also check its dialogue branches (DLBR). BuildKit 0.9.0 and 0.9.1 copied all of a quest's branches along with it. Since 0.10.0 `RecordCopy.Override` copies only the branches you list, and no message names the others. Add a line for each branch your plugin needs, with the quest as its `Parent`:
 
 `new CopyRecord(branchKey, "DLBR", "BranchEditorID") { Parent = questKey },`
 
-Then run `sf-mod-build build`, commit the changed `Builder\packages.lock.json`, and ship the new build. Updating sf-mod-build alone doesn't change a project you already have. A starter whose builder doesn't call `RecordCopy` isn't affected.
+Then run `sf-mod-build build`, commit the changed `Builder\packages.lock.json`, and ship the new build. Updating sf-mod-build alone doesn't change a project you already have.
 
 ### Example
 
@@ -20,7 +20,7 @@ A made-up builder copies an enchantment of `Base.esm` as `Donor.esm` changed it.
 
 ### Changes
 
-- The `sfmod` template's builder pins `Taosecurity.Starfield.BuildKit` `[0.10.2]` (was 0.9.1); `Mutagen.Bethesda.Starfield` stays `[0.55.0]`. BuildKit 0.9.1 can write wrong links into copied records with no message, when your plugin lists a master at another place than the plugin you copy from does. `build` ended `RESULT: OK`, and sf-mod-check 0.36.0 doesn't report such links. The starter itself copies no records, and its plugin is the same byte for byte with both versions.
+- The `sfmod` template's builder pins `Taosecurity.Starfield.BuildKit` `[0.10.2]` (was 0.9.1); `Mutagen.Bethesda.Starfield` stays `[0.55.0]`. BuildKit 0.9.1 can write wrong links into copied records with no message, when your plugin lists a master at another place than the plugin you copy from does. It can also leave an armor addon pointing at the wrong bone modifier when `IdLock.Apply` gives your own bone modifiers their locked FormIDs back, for example after you added another one above them in the builder. `build` ended `RESULT: OK`, and sf-mod-check 0.36.0 doesn't report such links. The starter itself copies no records, and its plugin is the same byte for byte with both versions.
 - BuildKit 0.10.2 may stop a build that 0.9.1 finished. [BuildKit's changelog](https://github.com/taosecurity/BuildKit/blob/main/CHANGELOG.md) says when.
 
 ## 0.12.1 (2026-12-22)
