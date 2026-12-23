@@ -225,7 +225,9 @@ You get these files:
   Each sf-mod-build release pins the BuildKit version it was tested with, and your project keeps the version it was
   made with. When BuildKit's [changelog](https://github.com/taosecurity/BuildKit/blob/main/CHANGELOG.md) lists a fix
   for something your builder uses, change that version in `Builder\<your mod>.Builder.csproj` and run
-  `sf-mod-build build`.
+  `sf-mod-build build`. Read the entries of all the versions in between first, because a newer version can also change
+  what your builder writes. For example, since BuildKit 0.10.0 a copied quest no longer brings its dialogue branches
+  along, and no message says so: the 0.12.2 entry of `CHANGELOG.md` has the line to add.
   The builder needs the .NET 10 SDK. BuildKit 0.6.0 and later have quest helpers you can use for the quests you add (the
   starter's own quest doesn't use them).
 - A commented-out `"assets"` line in `sfmod.json`, for when you add meshes, textures or sounds (see
