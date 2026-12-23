@@ -1,5 +1,30 @@
 # sf-mod-build: audits
 
+## Release review of 0.12.1 (2026-12-22)
+
+- Two reviews ran on the changes from v0.12.0 to the release: a code review at high effort and a security review, both on Opus. The code review was also told to report small points and problems older than this release. They ran after a bug hunt that found and fixed one problem first: in a mod with voice lines and nothing else to pack, `zip` ended OK with the plugin alone when Wwise had made nothing in the first `voice` run.
+- The code review took 7 rounds (6, 4, 2, 3, 2, 1 and 0 blocking). Most blocking findings were about the marks that a failed or stopped step now leaves, so that the later steps refuse its files.
+  - Older faults of the same kind, found in rounds 1 to 6 and fixed: `compile` that couldn't empty its stage folder, or was stopped while it did; `check` and `voice` that took the plugin a failed step had left or changed; and `voice` that couldn't read a WAV, replace its list of lines or list the lines.
+  - Faults in this release's own new code (rounds 1 to 4), never in a released version: `plugin` could delete a user's file in dist that had the name of an earlier build's file, the builder found a leftover list in dist, `compile` could write its mark through a link to a file outside the mod, and `plugin` could end OK and still leave its mark. These fixes made the code simpler: the marks no longer hold names, commands or paths.
+  - Lines in the README, AGENTS.md and PRIVACY.md that weren't true (rounds 1, 2, 4 and 5).
+- After round 6, `voice` and `compile` were changed to write their marks in one place, before they change anything on disk, instead of at one exit after another. Round 7 (v0.12.0..cb8e582) read that change and found nothing blocking.
+- The security review took one round (v0.12.0..cb8e582) and found nothing. It read the code and ran nothing. It checked these and found each safe:
+  - A link in the place of a mark is removed or refused, so no mark is written through it to another file.
+  - What a mark holds is fixed text with no path or name in it. It is only compared, never used as a path or given to a program.
+  - Emptying a folder removes a link in it as a link and doesn't follow it. The names in dist's made list are still only plain file names, matched against what is really in dist.
+  - `repack` tests an archive inside a zip after its checks of the entry names, and unpacks nothing to do so.
+  - The programs the steps start get their arguments as before, and only a program that sf-mod-build started itself is stopped at its time limit.
+  - The marks sit outside the folders that `pack` and `zip` take files from.
+- The main findings judged not blocking are left in 0.12.1:
+  - `voice` leaves no mark when it finds no Wwise, unless it has changed voice files by then or an earlier run had left one. `pack` run by itself then packs the old take of a line. The README says so.
+  - `pack` doesn't notice that `voice` was never run or that a WAV is newer than its last run, and it takes the `.pex` of a script that was removed from the project after the last `compile`.
+  - `kit` also refuses an older, tested zip while dist has the mark of a failed step.
+  - After a failed `steps.afterPack` command that changed a console archive in creations-out, `plugin` and then `kit --site creations`, with no `pack` between them, takes that archive. The README says so.
+  - `description --check` misses a forbidden text that shares only a part with an allowed name.
+  - By its code, `pack` with nothing to pack can write and delete its mark through a junction in a folder above dist. The mark's name and text are fixed, and `plugin` refuses such a project.
+  - `public-copy --write` copies `dist-unfinished.txt` when dist is inside a shared folder and a step had failed. The next `public-copy` names the file.
+  - A few messages could be clearer, such as the general `CANNOT RUN` line when another program holds `dist-unfinished.txt`.
+
 ## Release review of 0.12.0 (2026-12-22)
 
 - Two reviews ran on the changes from v0.11.0 to the release: a code review at high effort and a security review, both on Opus. The code review was also told to report small points and problems older than this release. They ran after a bug hunt that found and fixed one small problem first: `art` counted a problem with `art.font` twice.

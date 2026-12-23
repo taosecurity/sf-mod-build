@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.12.1 (unreleased)
+## 0.12.1 (2026-12-22)
 
 Fixes only. Most are one kind of fault: a step failed or was stopped, you ran the next step by itself, and it took what the failed step had left and ended `RESULT: OK`. `build` always stopped at the failed step.
 
