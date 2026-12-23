@@ -319,7 +319,7 @@ leaves a small mark file:
 | `compile-unfinished.txt` in the stage folder | `compile` (not `--check-only`) | `pack` |
 | `dist-unfinished.txt` beside the dist folder | `plugin`, with its `steps.afterPlugin` commands | `voice`, `pack`, `zip`, `kit`, and `check` when a part has its own zip |
 | `voice-unfinished.txt` in `voice.out` | `voice`, from before it lists the lines: so also when sf-mod-check can't list them (a forgotten `--masters-dir`, say), when another program has a file open that it needs, and when Wwise makes none | `pack` |
-| `dist-unfinished.txt` beside the dist folder | `pack`, with its `steps.afterPack` commands | `zip` and `kit`, unless `pack` stopped before it changed dist or creations-out (they print a WARNING then); once one of the commands had started, also `voice`, `pack`, and `check` when a part has its own zip |
+| `dist-unfinished.txt` beside the dist folder | `pack`, with its `steps.afterPack` commands | `zip` and `kit`, unless `pack` stopped while it copied files to its staging folder (they print a WARNING then); once one of the commands had started, also `voice`, `pack`, and `check` when a part has its own zip |
 
 To clear a mark, run the step it names until it ends OK and then the steps after it, or run `build`. You don't delete
 a mark by hand. A step that is refused before it changes anything (a mistake in `sfmod.json`, a missing sf-mod-check or
@@ -333,11 +333,14 @@ recording away again and running `voice` clears the mark too. No mark goes in a 
 made before 0.12.1 should add `dist-unfinished.txt` (your dist folder's name, then `-unfinished.txt`) to `.gitignore`.
 
 - After a failed `compile` or `voice`, `zip` and `kit` run by themselves still take the archives of the last `pack` that
-  ended OK. So they do after a `pack` that stopped before it changed dist, such as when another program has a file in its
-  staging folder (`pack` in the stage folder) open. That is on purpose: those are whole, and hold nothing of the failed
-  run. They are older than your sources, so both print a WARNING that names the failed step and says so. The `RESULT` line
-  and the exit code (0) stay the same. To get your newest files, run that step until it ends OK, then `pack` and `zip`.
-  When there is no such archive in dist, `zip` refuses (exit 2).
+  ended OK. So they do after a `pack` that stopped while it copied files to its staging folder (`pack` in the stage
+  folder), such as when another program has a file there open. That is on purpose: those are whole, and hold nothing of
+  the failed run. They are older than your sources, so both print a WARNING that names the failed step and says so. The
+  `RESULT` line and the exit code (0) stay the same. To get your newest files, run that step until it ends OK, then `pack`
+  and `zip`. When there is no such archive in dist, `zip` refuses (exit 2).
+- A `pack` that was refused before it copied or changed anything (a script has no compiled file, say) leaves no mark.
+  `zip` and `kit` run by themselves then take the archives of the last `pack` that ended OK, with no WARNING. Correct what
+  `pack` named and run it until it ends OK before you run `zip`.
 - When a `steps.afterPack` command failed or was stopped, every step in that row refuses until you run `build` (or
   `plugin`, then the steps after it). Only that clears what the command left in dist. When it was stopped, `plugin` may
   name a file it had made there, because nothing tells it from one of yours: delete it and run again.

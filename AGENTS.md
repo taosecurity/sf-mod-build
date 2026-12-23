@@ -159,9 +159,10 @@ Run these in the mod's folder (the one with `sfmod.json`), or pass that folder o
   one may name files its builder had made in dist: ask the person before you delete them. After a `steps.afterPack` command
   failed or was stopped, correct it and run `build`: `voice`, `pack`, `zip` and `kit` refuse until then, and so does `check`
   when a part has its own zip. After a failed `compile`
-  or `voice`, or a `pack` that stopped before it changed dist, `zip` and `kit` by themselves still take the last good
-  archives and end OK, with a `WARNING` that names the
-  failed step: tell the person, run that step until it ends OK, then `pack` and `zip`. A `steps` command can't run
+  or `voice`, or a `pack` that stopped while it copied files to its staging folder, `zip` and `kit` by themselves still
+  take the last good archives and end OK, with a `WARNING` that names the failed step: tell the person, run that step
+  until it ends OK, then `pack` and `zip`. After a `pack` that was refused before it copied anything (a script has no
+  compiled file, say) they do the same with no `WARNING`, so never run `zip` or `kit` after `pack` ended `CANNOT PACK`. A `steps` command can't run
   `sf-mod-build zip` or `kit` itself, nor `pack` or `voice` (nor `check` when a part has its own zip).
 - Troubleshoot: add `--verbose`, or `--log sf-mod-build-log.txt`, to any command.
 - Console voice (0.8.0): with `"xbox": true` and a `voice` section, `sf-mod-build build` (or `voice`) also makes the
